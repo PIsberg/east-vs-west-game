@@ -280,7 +280,7 @@ export type SimCommand =
       offset?: { x: number; y: number }; absolutePos?: { x: number; y: number };
       squadId?: string; lane?: 'top' | 'mid' | 'bot' }
   | { kind: 'command'; team: Team; cmd: TeamCommand }
-  | { kind: 'order'; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
+  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
   // Per-team on purpose: online, each client commands one side — a whole-record
   // stance write from the guest would stomp the host's stance and vice versa.
   | { kind: 'stance'; team: Team; stance: Stance }

@@ -459,7 +459,7 @@ interface GameCanvasProps {
   commandQueue: { team: Team, cmd: TeamCommand }[];
   clearCommandQueue: () => void;
   // Per-unit orders: null order = clear the override (follow team stance)
-  orderQueue: { ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[];
+  orderQueue: { team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[];
   clearOrderQueue: () => void;
   onSelectUnits?: (team: Team, ids: string[]) => void;
   selectedIds?: string[];
@@ -1675,7 +1675,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // Per-unit order overrides and ability triggers (selection panel). Runs
   // inside the tick via the input pipeline below — never directly from React.
-  const applyOrder = ({ ids, order, ability }: Extract<SimCommand, { kind: 'order' }>) => {
+  const applyOrder = ({ team, ids, order, ability }: Extract<SimCommand, { kind: 'order' }>) => {
     {
       {
         const idSet = new Set(ids);
@@ -1683,7 +1683,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const now = tickCountRef.current;
           const sold: Unit[] = []; // removed AFTER the loop — never splice what you iterate
           unitsRef.current.forEach(u => {
-            if (!idSet.has(u.id) || u.health <= 0 || u.boarded) return;
+            if (u.team !== team || !idSet.has(u.id) || u.health <= 0 || u.boarded) return;
             if ((u.abilityReadyAt ?? 0) > now) return;
             if (ability === 'overdrive' && u.type === UnitType.TANK) {
               u.abilityUntil = now + OVERDRIVE_DURATION_TICKS;
@@ -1750,7 +1750,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return;
         }
         unitsRef.current.forEach(u => {
-          if (!idSet.has(u.id)) return;
+          if (u.team !== team || !idSet.has(u.id)) return;
           if (order === null) delete u.orders;
           else if (order !== undefined) u.orders = order;
         });
@@ -1841,7 +1841,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   useEffect(() => {
     if (orderQueue.length > 0) {
-      orderQueue.forEach(({ ids, order, ability }) => scheduleInput({ kind: 'order', ids, order, ability }));
+      orderQueue.forEach(({ team, ids, order, ability }) => scheduleInput({ kind: 'order', team, ids, order, ability }));
       clearOrderQueue();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -22,6 +22,8 @@ import {
   type Transport, type NetMsg, type LobbySettings, type MatchConfig,
 } from './net';
 import { randomSeed } from '../utils/rng';
+import { UNIT_CONFIG } from '../constants';
+import type { SimCommand } from '../types';
 
 export type OnlinePhase = 'connecting' | 'lobby' | 'playing';
 
@@ -52,6 +54,30 @@ const DEFAULT_SETTINGS: LobbySettings = {
 // threshold for this game's pace, and roomy enough for a 150ms-RTT link.
 const STEP_TICKS = 3;
 const INPUT_DELAY_STEPS = 2;
+
+const finitePoint = (p?: { x: number; y: number }) => p === undefined || (Number.isFinite(p?.x) && Number.isFinite(p?.y));
+
+/**
+ * May the peer, who commands `team`, issue this? The engine trusts whatever
+ * reaches it, and past this point nobody knows who sent a command, so this is
+ * the one place that can stop a modified client from steering the other side
+ * or crashing it with nonsense. A dropped command still runs in the sender's
+ * own sim; the checksum exchange reports that as a desync.
+ */
+export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): boolean {
+  if (!cmd || cmd.team !== team) return false;
+  switch (cmd.kind) {
+    case 'spawn':
+      return Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.offset) && finitePoint(cmd.absolutePos)
+        && (cmd.cost === undefined || (Number.isFinite(cmd.cost) && cmd.cost >= 0));
+    case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
+    case 'order': return Array.isArray(cmd.ids);
+    case 'stance': return ['advance', 'hold', 'retreat'].includes(cmd.stance);
+    case 'focus': return typeof cmd.targetId === 'string';
+    case 'card': return Number.isInteger(cmd.stage) && Number.isInteger(cmd.index);
+    default: return false;
+  }
+}
 
 // @lat: [[lat.md/online-play#Online multiplayer (lockstep netcode)#Session / lobby lifecycle]]
 export class OnlineSession {
@@ -242,9 +268,11 @@ export class OnlineSession {
       case 'start':
         if (this.snap.role === 'guest') this.beginMatch(m.config);
         break;
-      case 'cmds':
-        this.scheduler?.onRemote(m.step, m.commands);
+      case 'cmds': {
+        const peerTeam = this.localTeam() === 'WEST' ? 'EAST' : 'WEST';
+        this.scheduler?.onRemote(m.step, Array.isArray(m.commands) ? m.commands.filter(c => peerMayIssue(c, peerTeam)) : []);
         break;
+      }
       case 'checksum':
         this.peerChecksums[m.tick] = m.hash;
         break;

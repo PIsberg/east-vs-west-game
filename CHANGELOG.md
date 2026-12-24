@@ -1,5 +1,9 @@
 # Changelog
 
+## Online: your side is yours (December 2026)
+
+- **An opponent running a modified client can no longer command your army or freeze your game.** Orders that arrive over the wire are checked for who sent them and whether they make sense before your battle runs them.
+
 ## War Cards (December 2026)
 
 - **Three times a battle, both sides are dealt three cards and keep one.** The deals open when either side is 12%, 38% and 62% of the way to a win (or after 36 seconds, 2 minutes and 3:36 if nobody gets there). Thirteen cards bend the rest of the match: tougher machines, four-man squads, recruits who arrive with a star, crews who bail out of a wreck and fight on, strikes that rearm 40% sooner, $400 on the table right now.

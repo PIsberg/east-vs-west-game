@@ -14,6 +14,9 @@
  *      single browser only one page is foreground, so the whole test would
  *      deadlock if that driver broke.
  *
+ *   5. A modified client cannot command the other side or crash it: forged and
+ *      malformed commands sent by the guest are dropped before the host's sim.
+ *
  * Loopback = BroadcastChannel, so both pages MUST share one browser process;
  * the throttling-disable flags keep the background page's timers honest.
  */
@@ -110,6 +113,30 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   }));
   const A = await armies(host);
   const B = await armies(guest);
+
+  // A modified client: the guest (EAST) sends orders for the host's side, and
+  // malformed ones for its own. The host must run none of them.
+  const before = await host.evaluate(() => ({ n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST }));
+  const forged = await guest.evaluate(() => {
+    const s = window.__ewNet.scheduler, step = s.sentThrough + 1;
+    window.__ewNet.transport.send({ v: 1, type: 'cmds', step, commands: [
+      { kind: 'spawn', team: 'WEST', type: 'JEEP', cost: 900 },
+      { kind: 'stance', team: 'WEST', stance: 'retreat' },
+      { kind: 'order', team: 'WEST', ids: window.__ewDebug.unitList.filter(u => u.team === 'WEST').map(u => u.id), ability: 'sell' },
+      { kind: 'spawn', team: 'EAST', type: 'constructor' },
+      { kind: 'spawn', team: 'EAST', type: 'SOLDIER', cost: -5000 },
+      { kind: 'card', team: 'EAST', stage: 0, index: 'length' },
+      null,
+    ] });
+    return { step, tick: (step + 3) * s.stepTicks };
+  });
+  const played = await bothPast(forged.tick + 150, 120000);
+  const after = await host.evaluate((step) => ({
+    n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST,
+    jeep: window.__ewDebug.unitList.some(u => u.type === 'JEEP'),
+    took: window.__ewNet.scheduler.trace.filter(t => t.startsWith(`rx:s${step}n`)),
+    desync: !!document.querySelector('[data-testid="desync-overlay"]'),
+  }), forged.step);
   await b.close();
 
   const common = Object.keys(A.checksums).filter(t => t in B.checksums).map(Number).sort((x, y) => x - y);
@@ -130,6 +157,10 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   if (common.length < 2) fail.push(`only ${common.length} common checkpoints — sims barely ran`);
   if (mismatched.length) fail.push(`DESYNC: checkpoint hashes differ at tick ${mismatched[0]}`);
   if (A.desync || B.desync) fail.push('desync overlay is showing');
+  if (!played) fail.push('the match stopped after the guest sent forged commands');
+  if (after.jeep || after.n < before.n || after.money < before.money) fail.push(`the guest commanded the host's side: ${JSON.stringify({ before, after })}`);
+  if (after.took.length) fail.push(`the host accepted forged commands: ${after.took}`);
+  if (after.desync) fail.push('forged commands desynced the match');
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
 
   if (fail.length) { console.error('FAIL\n - ' + fail.join('\n - ')); process.exit(1); }
