@@ -1,5 +1,9 @@
 # Changelog
 
+## The war waits for you (December 2026)
+
+- **The battle now starts when you press Deploy.** It used to start when the page loaded: the CPU spent the whole time you read the menu buying units and upgrading its economy, so taking a minute to choose a map meant deploying into an army. Match duration no longer counts menu time either.
+
 ## A scoreboard you can read (December 2026)
 
 - **The score is on the battlefield.** Two bars grow from each edge toward the middle, with big numbers, a match clock, who is ahead and by how much, and a notch where match point begins. In Base HP mode the same bars are your bases' health. It used to be 12px text in the header.

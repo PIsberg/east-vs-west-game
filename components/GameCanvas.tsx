@@ -489,6 +489,9 @@ interface GameCanvasProps {
   // them against its own log and calls onDesync on the first mismatch.
   peerChecksumsRef?: React.MutableRefObject<Record<number, number>>;
   onDesync?: (tick: number) => void;
+  // True while the menu covers the field: the scene mounts and warms up, but
+  // the sim does not tick, so the war starts when the player deploys.
+  held?: boolean;
 }
 
 // One weather table per map — the climate has to make sense: Winter snows
@@ -542,6 +545,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   onNetChecksum,
   peerChecksumsRef,
   onDesync,
+  held,
 }) => {
   const requestRef = useRef<number>(0);
   const [gameOver, setGameOver] = useState<Team | null>(null);
@@ -869,6 +873,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
   }, [cpuTeams, cpuDifficulty, cpuPersona]);
   useEffect(() => { speedRef.current = { paused, speed: gameSpeed }; }, [paused, gameSpeed]);
+  const heldRef = useRef(!!held);
+  const heldFramesRef = useRef(0);
+  useEffect(() => {
+    heldRef.current = !!held;
+    if (!held) matchStartRef.current = Date.now(); // menu time is not match time
+  }, [held]);
 
   // End-of-game audio: fanfare when a human side wins (or in spectate),
   // a somber sting when the CPU takes it. Both stop the battle music.
@@ -5681,7 +5691,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // driver below, so backgrounding can't fork the pacing logic in two.
   const runFrame = useCallback(() => {
     try {
-      if (!speedRef.current.paused) {
+      if (heldRef.current) {
+        // Terrain and units reach the scene through React renders, which the
+        // tick drives. Nudge one now and then so the field is built and its
+        // shaders are compiled before the player deploys onto it.
+        if (heldFramesRef.current++ % 30 === 0) setFrame(f => f + 1);
+      } else if (!speedRef.current.paused) {
         // Spectator/balance mode AND online lockstep: catch up on wall-clock
         // time so low frame rates (headless, throttled hidden tab) still
         // simulate at full speed — online the lockstep gate below bounds the
