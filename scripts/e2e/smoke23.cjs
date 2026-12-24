@@ -48,7 +48,8 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const mkPage = async (role) => {
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(`${role}: ${String(e).slice(0, 200)}`));
-    await p.evaluateOnNewDocument((prefs) => {
+    await p.evaluateOnNewDocument((prefs, asym) => {
+      localStorage.setItem('ewv-asym', asym);
       // Real matches go through PeerJS's binarypack, which turns an undefined
       // field into null; BroadcastChannel would keep it. Do the same here, or
       // this test passes while every purchase is lost over the internet.
@@ -60,7 +61,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
       localStorage.setItem('ewv-music', '0');
       localStorage.setItem('ewv-hint-troopctl', '1');
       localStorage.setItem('ewv-prefs', JSON.stringify(prefs));
-    }, PREFS[role]);
+    }, PREFS[role], role === 'join' ? '1' : '0');
     await p.goto(`${BASE}&netrole=${role}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     return p;
   };
@@ -85,6 +86,10 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const guestButtons = await guest.evaluate(() =>
     Array.from(document.querySelectorAll('button')).filter(x => ['SQUAD', 'TANK', 'SNIPER'].includes(x.getAttribute('title'))).length);
   if (guestButtons === 0) { console.error('FAIL\n - guest has no spawn buttons (stale cpuLevel pref hid its panel)'); process.exit(1); }
+
+  // The host plays Classic, so the guest's own Asymmetric setting must not take
+  // the satellite and the cruise missile off its panel.
+  const classicOnly = await guest.evaluate(() => ['SAT LASER', 'CRUISE'].filter(t => document.querySelector(`button[title="${t}"]`)));
 
   // Headless lockstep rates swing wildly with machine load (2-40 ticks/s),
   // so poll for tick milestones instead of sleeping fixed amounts. Both tabs
@@ -169,6 +174,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const fail = [];
   if (!advanced) fail.push(`sims never both reached tick 60 (host ${ticksA1}, guest ${ticksB1}) — lockstep gate stuck or a tab is not ticking`);
   if (!deepEnough) fail.push(`sims never both reached tick 320 (host ${ticksA2}, guest ${ticksB2})`);
+  if (classicOnly.length !== 2) fail.push(`in a Classic match the guest is offered only [${classicOnly}] of SAT LASER and CRUISE: its own menu setting decided`);
   if (A.seed !== B.seed) fail.push(`seeds differ (${A.seed} vs ${B.seed}) — start config did not carry the host seed`);
   if (!hostSpawn || !guestSpawn) fail.push('spawnNet hook refused a spawn');
   if (!A.east.includes('SOLDIER')) fail.push("guest's SOLDIER never appeared in the HOST sim — guest->host commands not crossing");

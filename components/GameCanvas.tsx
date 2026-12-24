@@ -452,6 +452,9 @@ interface GameCanvasProps {
   asymmetry?: boolean; // faction doctrine mode: FACTION_MODS stats + exclusive rosters
   // Campaign plumbing (generic — challenges could use these too):
   onGameOver?: (winner: Team, durSec: number, report: BattleReport | null) => void; // report: null when no single human fought it
+  startCards?: WarCardId[]; // war gear both sides open with (Daily Operation)
+  briefing?: { title: string; sub: string }; // headline as the battle opens
+  rematchAs?: string; // what the Rematch button leaves for App to read after the reload
   debrief?: React.ReactNode; // App's half of the end screen (service record)
   moneyMultByTeam?: Partial<Record<Team, number>>; // opening-funds handicap per side (overrides startMoneyMult)
   bannedUnits?: Partial<Record<Team, UnitType[]>>; // roster locks (e.g. no airbase held → no strikes)
@@ -530,6 +533,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   fogOfWar,
   asymmetry,
   onGameOver,
+  startCards,
+  briefing,
+  rematchAs,
   debrief,
   moneyMultByTeam,
   bannedUnits,
@@ -943,6 +949,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         kills: Object.values(typeStatsRef.current[human].kills).reduce((n, k) => n + k, 0),
         bestStreak: streakRef.current[human].best,
         heroKills: heroRef.current[human]?.kills ?? 0,
+        foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
       };
     }
     onGameOver?.(gameOver, Math.round((Date.now() - matchStartRef.current) / 1000), report);
@@ -2400,6 +2407,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (flashOpacity.current > 0) flashOpacity.current -= 0.02; // Flash decay
     // Spawn queue processed in useEffect now to avoid frame-loop race conditions
 
+    if (tickCountRef.current === 1) {
+      if (cardsOnRef.current) for (const id of startCards ?? []) { playCard(Team.WEST, id); playCard(Team.EAST, id); }
+      if (briefing) callout(3, briefing.title, briefing.sub);
+    }
     if (cardsOnRef.current && !gameOverRef.current) tickCards();
 
     for (const t of [Team.WEST, Team.EAST]) {
@@ -6184,7 +6195,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               {/* Online, an instant local rematch would reload out of the peer
                   session mid-handshake — back to the menu is the honest exit */}
               {!lockstep && <button
-                onClick={() => { try { localStorage.setItem('ewv-rematch', '1'); } catch { /* ignore */ } window.location.reload(); }}
+                onClick={() => { try { localStorage.setItem('ewv-rematch', rematchAs ?? '1'); } catch { /* ignore */ } window.location.reload(); }}
                 className="px-8 py-3 bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-stone-950 font-display font-bold text-lg uppercase tracking-[0.2em] rounded border border-amber-300/70 shadow-lg transition-transform active:scale-95"
               >
                 ⚔ Rematch

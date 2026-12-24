@@ -1,5 +1,14 @@
 # Changelog
 
+## The Daily Operation (December 2026)
+
+- **One battle a day, the same for everyone.** The date picks the map, the terrain, the enemy commander and two twists: a piece of war gear both sides open with (a Colossus each, shells raining on both armies, four-man squads...) and a rule both sides fight under (no aircraft, no bunkers or guns, a third of the usual funds, fog...). It turns over at midnight UTC and needs no server.
+- **Three stars.** One for winning, one for winning inside six minutes, one for keeping the enemy under a quarter of the way to their win. Your best of the day is kept, a run of days won is counted, and Copy result puts a short summary on the clipboard to send to a friend.
+- **It pays.** The first win of the day is worth 100 XP extra, and there is a thirteenth medal for winning on three days.
+- **Your own settings stay as they were.** The daily brings its own rules and leaves the menu alone.
+- **Fixed: Rematch forgot what you were playing.** After a challenge it started a free battle without the challenge's rules. It now fights the same challenge, or the same daily, again.
+- **Fixed: online, the buy buttons follow the host's army setting.** A guest whose own menu said Asymmetric saw the wrong buttons in a Classic match, and the other way round.
+
 ## A record worth keeping (December 2026)
 
 - **Your battles add up.** Every fight against the CPU or an online opponent pays XP toward 12 ranks, from Recruit to Field Marshal. Harder opponents pay more, a run of wins pays extra, and a loss still pays something.

@@ -14,6 +14,7 @@ export interface BattleReport {
   kills: number;
   bestStreak: number;
   heroKills: number;   // kills of the side's best single unit
+  foeProgress: number; // how far the foe got, as a fraction of a win
 }
 
 export interface Career {
@@ -25,6 +26,7 @@ export interface Career {
   kills: number;
   mapsWon: string[];
   medals: string[];
+  dailies: number;     // daily operations won, one per day
 }
 
 export interface Medal { id: string; name: string; icon: string; how: string }
@@ -50,14 +52,16 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on all five battlefields', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },
   { id: 'old-soldier', name: 'Old Soldier', icon: '🪖', how: 'Fight 25 battles', earned: (_r, c) => c.battles >= 25 },
+  { id: 'dispatch', name: 'Dispatch Rider', icon: '📅', how: 'Win the Daily Operation on three days', earned: (_r, c) => c.dailies >= 3 },
 ];
 export const MEDALS: Medal[] = MEDAL_RULES;
 
 const FOE_MULT: Record<Foe, number> = { easy: 1, normal: 1.5, hard: 2, human: 2 };
 const MEDAL_XP = 75;
+const DAILY_XP = 100;
 const KEY = 'ewv-career';
 
-export const newCareer = (): Career => ({ xp: 0, battles: 0, wins: 0, streak: 0, bestStreak: 0, kills: 0, mapsWon: [], medals: [] });
+export const newCareer = (): Career => ({ xp: 0, battles: 0, wins: 0, streak: 0, bestStreak: 0, kills: 0, mapsWon: [], medals: [], dailies: 0 });
 
 export function loadCareer(): Career {
   try {
@@ -79,13 +83,14 @@ export function rankOf(xp: number) {
 export interface Debriefing { before: Career; after: Career; gains: { label: string; xp: number }[]; medals: Medal[] }
 
 /** File one battle: the new record, what it paid and why, and any medals */
-export function fileReport(before: Career, r: BattleReport, foe: Foe): Debriefing {
+export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDailyWin = false): Debriefing {
   const after: Career = {
     ...before,
     battles: before.battles + 1,
     wins: before.wins + (r.won ? 1 : 0),
     streak: r.won ? before.streak + 1 : 0,
     kills: before.kills + r.kills,
+    dailies: before.dailies + (firstDailyWin ? 1 : 0),
     mapsWon: r.won && !before.mapsWon.includes(r.map) ? [...before.mapsWon, r.map] : before.mapsWon,
   };
   after.bestStreak = Math.max(before.bestStreak, after.streak);
@@ -95,6 +100,7 @@ export function fileReport(before: Career, r: BattleReport, foe: Foe): Debriefin
     { label: `${r.won ? 'Victory' : 'Battle fought'} vs ${foe === 'human' ? 'a human' : foe}`, xp: Math.round((r.won ? 100 : 40) * FOE_MULT[foe]) },
     { label: `${r.kills} kills`, xp: Math.min(60, r.kills) },
     { label: `${after.streak} wins in a row`, xp: Math.min(50, Math.max(0, after.streak - 1) * 10) },
+    { label: 'Daily Operation', xp: firstDailyWin ? DAILY_XP : 0 },
     ...medals.map(m => ({ label: m.name, xp: MEDAL_XP })),
   ].filter(g => g.xp > 0);
   after.xp = before.xp + gains.reduce((n, g) => n + g.xp, 0);
