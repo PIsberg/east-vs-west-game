@@ -405,6 +405,17 @@ class SoundService {
     if (big) { this.trumpet(E5, t + 0.21, 0.26, 0.28 * a, o); this.kick(t + 0.21, 0.4 * a, o); }
   }
 
+  // ── Callout stings — a drum hit that grows into a chord with the tier ─────
+  public playCalloutSound(tier: 0 | 1 | 2 | 3) {
+    if (!this.ctx || !this.canPlay('callout', 900)) return;
+    this.ensureContext();
+    const t = this.ctx.currentTime + 0.02;
+    this.kick(t, 0.5 + tier * 0.12); this.snare(t, 0.14 + tier * 0.05);
+    if (tier >= 1) { this.kick(t + 0.13, 0.5); this.trumpet(392, t + 0.13, 0.22, 0.2); }
+    if (tier >= 2) this.trumpet(523.25, t + 0.13, 0.3, 0.22);
+    if (tier >= 3) { this.trumpet(311.1, t + 0.13, 0.7, 0.26); this.kick(t + 0.4, 0.8); }
+  }
+
   // ── Rally Horn — quick ascending bugle call ──────────────────────────────
   public playRallySound() {
     if (!this.ctx || !this.canPlay('rally', 2000)) return;

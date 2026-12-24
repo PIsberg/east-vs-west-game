@@ -204,6 +204,17 @@ export interface GameEvent {
   text: string;
 }
 
+// A headline moment (first blood, a kill streak, an ace). Presentation only:
+// it is derived from the sim but nothing in the sim reads it back.
+export interface Callout {
+  id: number;
+  title: string;
+  sub?: string;
+  team?: Team;
+  tier: 0 | 1 | 2 | 3; // size on screen, and a bigger one outranks a smaller
+  at: number;          // sim ms, compare against simNowMs
+}
+
 export interface GameState {
   units: Unit[];
   projectiles: Projectile[];
@@ -235,6 +246,7 @@ export interface GameState {
   // The side that most recently reached match point, and when (sim ms; compare
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
+  callout?: Callout;
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it
   // Sim clock of this snapshot in ms (tick × SIM_MS_PER_TICK). Every sim-time
   // field in the state (rally, weatherNext, unit stamps) compares against THIS.

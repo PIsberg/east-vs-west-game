@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
 import type { CpuPersona } from './components/GameCanvas';
+import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed } from './constants';
 import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
@@ -1040,7 +1041,8 @@ const App: React.FC = () => {
             <div key={team} className={`flex items-center gap-2 hud-panel rounded-lg border ${compact ? 'px-2 py-1' : 'px-3 py-1.5'} ${cmdHint ? 'border-amber-400 animate-pulse' : 'border-stone-600'}`}>
               <div className={`flex flex-col items-center leading-none ${isWest ? 'text-blue-400' : 'text-red-400'}`}>
                 <span className="text-[11px] font-display font-bold uppercase tracking-[0.2em]">{isWest ? 'West' : 'East'}</span>
-                <span className="text-[8px] font-display text-stone-500 uppercase tracking-[0.2em] mt-0.5">Command</span>
+                {/* The money sits next to the things it buys */}
+                <span data-testid={`cash-${team}`} className={`score-num font-mono font-bold text-amber-300 ${compact ? 'text-xs' : 'text-lg mt-0.5'}`}>${Math.floor(money)}</span>
               </div>
               <button
                 title={econMaxed ? 'Economy fully upgraded' : `Invest $${econCost}: +25% income for the rest of the match`}
@@ -1455,10 +1457,12 @@ const App: React.FC = () => {
               <span className="text-sky-300 text-xs font-bold uppercase animate-pulse">Waiting for opponent… {Math.floor(netWaitMs / 1000)}s</span>
             </div>
           )}
+          <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
+          <CalloutBanner gs={gameState} compact={compact} cb={cb} />
           {/* Armed-strike banner: tells the player what to do next (worded for
               their input device) and offers the only cancel path besides Esc */}
           {targetingInfo && (
-            <div data-testid="targeting-banner" className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-stone-950/90 border border-amber-500 rounded-lg px-3 py-1.5 shadow-2xl">
+            <div data-testid="targeting-banner" className={`absolute ${compact ? 'top-9' : 'top-16'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-stone-950/90 border border-amber-500 rounded-lg px-3 py-1.5 shadow-2xl`}>
               <Crosshair size={13} className="text-amber-400 animate-pulse" />
               <span className="text-[11px] text-amber-200 font-bold uppercase whitespace-nowrap">
                 {targetingInfo.type.replace('_', ' ')} armed — {HAS_TOUCH ? 'tap' : 'click'} the battlefield
@@ -1499,7 +1503,7 @@ const App: React.FC = () => {
             );
           })()}
           {troopHint && !selection && !targetingInfo && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-4 py-2 text-[11px] text-amber-200 shadow-xl text-center leading-snug">
+            <div className={`absolute ${compact ? 'top-9' : 'top-16'} left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-4 py-2 text-[11px] text-amber-200 shadow-xl text-center leading-snug`}>
               💡 <strong>Click one of your units</strong> to give it its own orders — Attack, Hold or Fall Back.<br />
               <span className="text-amber-200/70"><strong>Double-click</strong> selects every unit of that type. Esc or a ground click deselects.</span>
             </div>

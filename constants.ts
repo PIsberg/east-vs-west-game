@@ -844,6 +844,15 @@ export const WRECK_LIFE_TICKS = 3000;    // ~50s on the field
 // One-shot blast lifetime in ticks. Shared by the engine (spawns with this life)
 // and FireFx.tsx (derives the burn progress from it) — they must agree.
 export const FIREBALL_LIFE = 40;
+
+// Kill streaks: this many kills by one side inside the window earn a callout.
+// A squad is three men, so anything under five would fire on every firefight.
+export const STREAK_WINDOW_TICKS = 240; // 4s
+export const STREAK_TIERS = [
+  { kills: 5, title: 'Onslaught' },
+  { kills: 9, title: 'Massacre' },
+  { kills: 14, title: 'Annihilation' },
+] as const;
 export const WRECK_SMOLDER_TICKS = 2300; // below this remaining life the fire dies down
 export const WRECK_MAX = 10;             // field cap — the oldest hulk is cleared first
 

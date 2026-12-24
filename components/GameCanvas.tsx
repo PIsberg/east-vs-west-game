@@ -47,6 +47,8 @@ import {
   ICE_CROSS_MULT,
   WRECK_LIFE_TICKS,
   FIREBALL_LIFE,
+  STREAK_WINDOW_TICKS,
+  STREAK_TIERS,
   WRECK_SMOLDER_TICKS,
   WRECK_MAX,
   AIR_OPS_COOLDOWN_TICKS,
@@ -106,7 +108,7 @@ import {
   factionAllowed,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
-import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
+import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
 import type { LockstepScheduler } from '../services/lockstep';
 import { soundService } from '../services/audio';
 import { GameScene, type Marquee } from './GameScene';
@@ -668,6 +670,47 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     eventsRef.current = [...eventsRef.current.slice(-7), { id: generateId(), time: Date.now(), kind, text, team }];
   };
   const teamName = (t: Team) => t === Team.WEST ? 'West' : 'East';
+
+  // Callouts: the headline line under the scoreboard. A bigger moment replaces
+  // a smaller one; a smaller one never cuts a fresh bigger one off.
+  const calloutRef = useRef<Callout | undefined>(undefined);
+  const callout = (tier: Callout['tier'], title: string, sub?: string, team?: Team) => {
+    const cur = calloutRef.current;
+    if (cur && cur.tier > tier && simNow() - cur.at < 2000) return;
+    calloutRef.current = { id: (cur?.id ?? 0) + 1, title, sub, team, tier, at: simNow() };
+    soundService.playCalloutSound(tier);
+  };
+  // Kill ticks per side inside the streak window, the tier already announced
+  // for the running streak, and the best streak of the match.
+  const streakRef = useRef({
+    [Team.WEST]: { ticks: [] as number[], tier: 0, best: 0 },
+    [Team.EAST]: { ticks: [] as number[], tier: 0, best: 0 },
+  });
+  const firstBloodRef = useRef(false);
+  const creditStreak = (team: Team, victim: UnitType) => {
+    const s = streakRef.current[team];
+    const now = tickCountRef.current;
+    s.ticks = s.ticks.filter(t => now - t < STREAK_WINDOW_TICKS);
+    if (s.ticks.length < STREAK_TIERS[0].kills) s.tier = 0; // the last streak has cooled off
+    s.ticks.push(now);
+    const n = s.ticks.length;
+    s.best = Math.max(s.best, n);
+    if (!firstBloodRef.current) {
+      firstBloodRef.current = true;
+      callout(0, 'First blood', `${teamName(team)} draws it: ${unitLabel(victim)}`, team);
+    }
+    let tier = 0;
+    STREAK_TIERS.forEach((row, i) => { if (n >= row.kills) tier = i + 1; });
+    // Same tier, higher count: refresh the number without replaying the slam
+    if (tier > 0 && tier === s.tier && calloutRef.current?.team === team && calloutRef.current.tier === tier) {
+      calloutRef.current = { ...calloutRef.current, sub: `${teamName(team)}: ${n} kills` };
+    }
+    if (tier > s.tier) {
+      s.tier = tier;
+      callout(tier as Callout['tier'], STREAK_TIERS[tier - 1].title, `${teamName(team)}: ${n} kills`, team);
+      if (tier >= 2) shakeRef.current = Math.max(shakeRef.current, tier);
+    }
+  };
   const unitLabel = (t: UnitType) =>
     t === UnitType.ANTI_AIR ? 'Anti-Air' : t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, ' ');
   const LASER_DESIGNATE = 55; // red targeting beam before the real one fires
@@ -1414,7 +1457,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         shotTimer: 0,
       };
       flyoversRef.current.push(flyover);
-      if (type === UnitType.NUKE) pushEvent('strike', `☢ ${teamName(team)} nuclear strike inbound!`, team);
+      if (type === UnitType.NUKE) {
+        pushEvent('strike', `☢ ${teamName(team)} nuclear strike inbound!`, team);
+        callout(3, '☢ Nuclear launch', `${teamName(team)} has gone nuclear`, team);
+      }
       return;
     }
 
@@ -4847,6 +4893,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         statsRef.current[u.team].lost++;
         const ts = typeStatsRef.current[u.team];
         ts.lost[u.type] = (ts.lost[u.type] || 0) + 1;
+        // A unit that broke through also leaves with health 0, but past the
+        // edge; and a drone dies by doing its job. Neither is the foe's kill.
+        if (u.type !== UnitType.DRONE && u.position.x >= 0 && u.position.x <= CANVAS_WIDTH) {
+          creditStreak(u.team === Team.WEST ? Team.EAST : Team.WEST, u.type);
+        }
         // Credit the killer's unit type (attacker may itself have died this tick — units not filtered yet)
         if (u.lastAttackerId) {
           const attacker = unitsRef.current.find(k => k.id === u.lastAttackerId);
@@ -5010,7 +5061,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (newVet > (killer.veterancy || 0)) {
         killer.veterancy = newVet;
         if (heroRef.current[killer.team]?.id === killer.id) heroRef.current[killer.team]!.veterancy = newVet;
-        if (newVet === 3) pushEvent('kill', `${teamName(killer.team)} ${unitLabel(killer.type)} made ACE: ${killer.kills} kills`, killer.team);
+        if (newVet === 3) {
+          pushEvent('kill', `${teamName(killer.team)} ${unitLabel(killer.type)} made ACE: ${killer.kills} kills`, killer.team);
+          callout(1, 'Ace', `${teamName(killer.team)} ${unitLabel(killer.type)}: ${killer.kills} kills`, killer.team);
+        }
         const bonus = 1 + 0.1 * newVet;
         killer.maxHealth = Math.floor((UNIT_CONFIG[killer.type] as any).health * bonus);
         killer.health = Math.min(killer.health + 18, killer.maxHealth);
@@ -5413,7 +5467,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), callout: calloutRef.current, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -5495,6 +5549,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         },
         flyovers: flyoversRef.current.length,
         hero: { WEST: heroRef.current[Team.WEST] && { ...heroRef.current[Team.WEST] }, EAST: heroRef.current[Team.EAST] && { ...heroRef.current[Team.EAST] } },
+        callout: calloutRef.current,
+        bestStreak: { WEST: streakRef.current[Team.WEST].best, EAST: streakRef.current[Team.EAST].best },
         matchPoint: { ...matchPointRef.current }, // sim ms each side reached match point (null = not yet)
         lastEvents: eventsRef.current.map(e => e.text), // feed is capped at 8, newest last
         wrecks: terrainRef.current.filter(t => t.type === 'wreck').map(w => ({

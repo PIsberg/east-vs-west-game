@@ -89,4 +89,33 @@
     100% { opacity: 0; transform: scale(1.04); }
   }
   .matchpoint-in { animation: matchpoint-slam 5s ease-out forwards; }
+
+  /* Streak and first-blood callouts: same language, smaller and quicker */
+  @keyframes callout-slam {
+    0%   { opacity: 0; transform: scale(1.9) skewX(-8deg); }
+    9%   { opacity: 1; transform: scale(0.94) skewX(0deg); }
+    15%  { transform: scale(1); }
+    75%  { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: translateY(-10px); }
+  }
+  .callout-in { animation: callout-slam 2s ease-out forwards; }
+
+  /* A score that changes is remounted (key = value), so this plays per point */
+  @keyframes score-pop {
+    0%   { transform: scale(1.55); filter: brightness(2.2); }
+    100% { transform: scale(1); filter: brightness(1); }
+  }
+  .score-pop { display: inline-block; animation: score-pop 380ms cubic-bezier(.2,.9,.3,1.2); }
+
+  /* A side at match point: its bar throbs */
+  @keyframes bar-critical {
+    0%, 100% { box-shadow: 0 0 0 rgba(251, 191, 36, 0); }
+    50%      { box-shadow: 0 0 14px rgba(251, 191, 36, 0.9); }
+  }
+  .bar-critical { animation: bar-critical 0.9s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .callout-in, .score-pop, .bar-critical { animation-duration: 1ms; }
+    .callout-in { animation: none; }
+  }
 }

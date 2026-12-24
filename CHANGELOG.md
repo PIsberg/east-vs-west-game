@@ -1,5 +1,11 @@
 # Changelog
 
+## A scoreboard you can read (December 2026)
+
+- **The score is on the battlefield.** Two bars grow from each edge toward the middle, with big numbers, a match clock, who is ahead and by how much, and a notch where match point begins. In Base HP mode the same bars are your bases' health. It used to be 12px text in the header.
+- **Your cash sits next to the buttons that spend it**, in the command bar.
+- **Callouts.** First blood, kill streaks (Onslaught, Massacre, Annihilation), aces and nuclear launches slam in under the scoreboard with a drum sting that grows with the moment.
+
 ## The battlefield, relit (December 2026)
 
 - **You can finally see who is who.** Units used to be dark grey-green lumps with a coloured ring underneath: the 3D models are part metal, and with nothing in the scene to reflect, metal renders black. Soldiers, tanks, guns and aircraft now wear their side's colour, keep their panel lines, and carry a faint rim light that lifts them off the grass.
