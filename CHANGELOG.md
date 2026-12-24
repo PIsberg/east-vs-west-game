@@ -1,5 +1,13 @@
 # Changelog
 
+## A record worth keeping (December 2026)
+
+- **Your battles add up.** Every fight against the CPU or an online opponent pays XP toward 12 ranks, from Recruit to Field Marshal. Harder opponents pay more, a run of wins pays extra, and a loss still pays something.
+- **Twelve medals** for things worth bragging about: a win from a quarter of the match behind, a 14-kill streak, a clean sheet, a victory on all five battlefields. Your rank and medals sit on the menu; hover a medal to see how to earn it. The record lives in this browser only.
+- **The end of a battle feels like one.** The last breakthrough gets a moment on screen before the results come in, a win sets off fireworks (not if your system asks for reduced motion), and the results show what you earned.
+- **Fixed: on phones the results screen was cut off.** The heading and both buttons lay outside the visible area, so there was no way to start a rematch. It now covers the window and scrolls if it must.
+- **Deploy is always in sight on a phone**, directly under the battle settings.
+
 ## A menu that shows you the war (December 2026)
 
 - **Battlefields have pictures.** Each map is a small painted scene instead of a word.

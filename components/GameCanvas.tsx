@@ -3,6 +3,8 @@ import {
   WAR_CARDS, cardMods, dealDue, dealCards, cpuPick, DEALS, CPU_PICK_DELAY, COLOSSUS, COLOSSUS_BOUNTY, CHEST_CASH,
   BAILOUT_CREW, FORTRESS_TICKS, STEEL_RAIN_TICKS, STEEL_RAIN, type WarCardId, type CardMods,
 } from '../warCards';
+import type { BattleReport } from '../career';
+import { Fireworks } from './Fireworks';
 import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, type Rng } from '../utils/rng';
 import {
   CANVAS_WIDTH,
@@ -449,7 +451,8 @@ interface GameCanvasProps {
   fogOfWar?: boolean; // per-team visibility grid; App only enables it for single-human matches
   asymmetry?: boolean; // faction doctrine mode: FACTION_MODS stats + exclusive rosters
   // Campaign plumbing (generic — challenges could use these too):
-  onGameOver?: (winner: Team, durSec: number) => void;
+  onGameOver?: (winner: Team, durSec: number, report: BattleReport | null) => void; // report: null when no single human fought it
+  debrief?: React.ReactNode; // App's half of the end screen (service record)
   moneyMultByTeam?: Partial<Record<Team, number>>; // opening-funds handicap per side (overrides startMoneyMult)
   bannedUnits?: Partial<Record<Team, UnitType[]>>; // roster locks (e.g. no airbase held → no strikes)
   mapType: MapType;
@@ -527,6 +530,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   fogOfWar,
   asymmetry,
   onGameOver,
+  debrief,
   moneyMultByTeam,
   bannedUnits,
   mapType,
@@ -925,7 +929,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (humanWon || cpuRef.current.teams.length === 2) soundService.playVictorySound();
     else soundService.playDefeatSound();
     if (humanWon && challengeId && cpuRef.current.teams.length === 1) onChallengeWon?.(challengeId, Math.round((Date.now() - matchStartRef.current) / 1000));
-    onGameOver?.(gameOver, Math.round((Date.now() - matchStartRef.current) / 1000));
+    const human = localTeam ?? (cpuTeams.length === 1 ? (cpuTeams[0] === Team.WEST ? Team.EAST : Team.WEST) : null);
+    let report: BattleReport | null = null;
+    if (human) {
+      const foe = human === Team.WEST ? Team.EAST : Team.WEST;
+      const mode = gameModeRef.current;
+      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? BASE_HP : WIN_SCORE;
+      report = {
+        won: gameOver === human, map: mapType, mode,
+        durSec: Math.round(tickCountRef.current / (60 * GAME_TEMPO)),
+        shutout: mode === 'basehp' ? baseHPRef.current[human] >= BASE_HP : scoreRef.current[foe] === 0,
+        worstDeficit: Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
+        kills: Object.values(typeStatsRef.current[human].kills).reduce((n, k) => n + k, 0),
+        bestStreak: streakRef.current[human].best,
+        heroKills: heroRef.current[human]?.kills ?? 0,
+      };
+    }
+    onGameOver?.(gameOver, Math.round((Date.now() - matchStartRef.current) / 1000), report);
     // Record the result for the splash screen's Recent Battles panel
     try {
       const rec = {
@@ -6083,71 +6103,82 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </div>
       )}
 
+      {/* The veil covers the whole window and scrolls: boxed to the canvas, the
+          heading and both buttons fell outside it on phones. */}
       {gameOver && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-6 p-12 hud-panel border-2 border-amber-500/50 rounded-xl animate-in fade-in zoom-in duration-300">
-            <h2 className="text-6xl font-display font-bold uppercase tracking-[0.25em] hud-title leading-none">
-              {/* Online and vs-CPU both have a defined "you" — speak to them.
-                  Hotseat/spectate keep the neutral banner. */}
-              {localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
-                : cpuTeams.length === 1 ? (gameOver !== cpuTeams[0] ? 'VICTORY' : 'DEFEAT')
-                : (gameOver === Team.WEST ? 'WEST WINS' : 'EAST WINS')}
-            </h2>
-            <div className={`text-2xl font-display font-bold uppercase tracking-[0.15em] ${gameOver === Team.WEST ? 'text-blue-300' : 'text-red-300'}`}>
-              {gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!
-            </div>
-
-            {/* Post-game stats */}
-            <div className="grid grid-cols-3 gap-x-6 gap-y-1 text-sm text-stone-300 border border-stone-700 rounded-lg p-4 bg-stone-950/60">
-              <div></div>
-              <div className="font-bold text-blue-400 text-center uppercase">West</div>
-              <div className="font-bold text-red-400 text-center uppercase">East</div>
-              <div className="text-stone-500 uppercase text-xs pt-0.5">{gameMode === 'basehp' ? 'Base HP' : 'Score'}</div>
-              <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.WEST] : scoreRef.current[Team.WEST]}</div>
-              <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
-              <div className="text-stone-500 uppercase text-xs pt-0.5">Units Built</div>
-              <div className="text-center font-mono">{statsRef.current[Team.WEST].built}</div>
-              <div className="text-center font-mono">{statsRef.current[Team.EAST].built}</div>
-              <div className="text-stone-500 uppercase text-xs pt-0.5">Units Lost</div>
-              <div className="text-center font-mono">{statsRef.current[Team.WEST].lost}</div>
-              <div className="text-center font-mono">{statsRef.current[Team.EAST].lost}</div>
-              <div className="text-stone-500 uppercase text-xs pt-0.5">Economy Lvl</div>
-              <div className="text-center font-mono">{incomeLevelRef.current[Team.WEST]}</div>
-              <div className="text-center font-mono">{incomeLevelRef.current[Team.EAST]}</div>
-              <div className="text-stone-500 uppercase text-xs pt-0.5" title="Unit type with the most kills">MVP Unit</div>
-              {[Team.WEST, Team.EAST].map(t => {
-                const kills = typeStatsRef.current[t].kills;
-                const mvp = Object.entries(kills).sort((a, b) => b[1] - a[1])[0];
-                return (
-                  <div key={t} className="text-center font-mono text-xs pt-0.5">
-                    {mvp ? `${mvp[0].replace('_', ' ')} · ${mvp[1]}` : '—'}
-                  </div>
-                );
-              })}
-              <div className="text-stone-500 uppercase text-xs pt-0.5" title="The single unit with the most kills">Hero</div>
-              {[Team.WEST, Team.EAST].map(t => {
-                const h = heroRef.current[t];
-                return (
-                  <div key={t} data-testid={`hero-${t}`} className="text-center font-mono text-xs pt-0.5">
-                    {h ? <>
-                      {h.veterancy > 0 && <span className="text-amber-400">{'★'.repeat(h.veterancy)} </span>}
-                      {unitLabel(h.type)} · {h.kills} kills
-                      <span className={h.alive ? 'text-emerald-400' : 'text-stone-500'}>{h.alive ? ' · survived' : ' · fell'}</span>
-                    </> : '—'}
-                  </div>
-                );
-              })}
-              <div className="text-stone-500 uppercase text-xs pt-0.5">Duration</div>
-              <div className="text-center font-mono col-span-2">{Math.floor((Date.now() - matchStartRef.current) / 60000)}m {Math.floor(((Date.now() - matchStartRef.current) % 60000) / 1000)}s</div>
-            </div>
-
-            {/* How the battle unfolded */}
-            {scoreHistoryRef.current.length >= 2 && (
-              <div className="flex flex-col items-center gap-1">
-                <TimelineGraph history={scoreHistoryRef.current} />
-                <div className="text-[9px] uppercase tracking-wider text-stone-500">{gameMode === 'basehp' ? 'Base HP' : 'Score'} over time</div>
+        <div className="debrief-veil fixed inset-0 z-[60] flex bg-black/80 backdrop-blur-sm overflow-y-auto">
+          {!(cpuTeams.length === 1 && gameOver === cpuTeams[0]) && (!localTeam || gameOver === localTeam) &&
+            <Fireworks colors={gameOver === Team.WEST ? ['#60a5fa', '#93c5fd', '#fbbf24'] : [cb ? '#fbbf24' : '#f87171', '#fca5a5', '#fbbf24']} />}
+          <div data-testid="end-screen" className={`relative m-auto flex flex-col items-center hud-panel border-2 border-amber-500/50 rounded-xl ${compact ? 'gap-2 p-3' : 'gap-4 p-6'}`}>
+            <div className={`flex items-baseline justify-center ${compact ? 'gap-4' : 'flex-col items-center gap-2'}`}>
+              <h2 className={`${compact ? 'text-2xl' : 'text-6xl'} font-display font-bold uppercase tracking-[0.25em] hud-title leading-none`}>
+                {/* Online and vs-CPU both have a defined "you" — speak to them.
+                    Hotseat/spectate keep the neutral banner. */}
+                {localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
+                  : cpuTeams.length === 1 ? (gameOver !== cpuTeams[0] ? 'VICTORY' : 'DEFEAT')
+                  : (gameOver === Team.WEST ? 'WEST WINS' : 'EAST WINS')}
+              </h2>
+              <div className={`${compact ? 'text-sm' : 'text-xl'} font-display font-bold uppercase tracking-[0.15em] ${gameOver === Team.WEST ? 'text-blue-300' : 'text-red-300'}`}>
+                {gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!
               </div>
-            )}
+            </div>
+
+            <div className={`flex items-center justify-center ${compact ? 'gap-3' : 'gap-5'}`}>
+                {/* Post-game stats */}
+                <div className={`grid grid-cols-[auto_1fr_1fr] gap-x-6 gap-y-1 text-stone-300 border border-stone-700 rounded-lg bg-stone-950/60 ${compact ? 'text-xs p-2' : 'text-sm p-4'}`}>
+                  <div></div>
+                  <div className="font-bold text-blue-400 text-center uppercase">West</div>
+                  <div className="font-bold text-red-400 text-center uppercase">East</div>
+                  <div className="text-stone-500 uppercase text-xs pt-0.5">{gameMode === 'basehp' ? 'Base HP' : 'Score'}</div>
+                  <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.WEST] : scoreRef.current[Team.WEST]}</div>
+                  <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
+                  <div className="text-stone-500 uppercase text-xs pt-0.5">Units Built</div>
+                  <div className="text-center font-mono">{statsRef.current[Team.WEST].built}</div>
+                  <div className="text-center font-mono">{statsRef.current[Team.EAST].built}</div>
+                  <div className="text-stone-500 uppercase text-xs pt-0.5">Units Lost</div>
+                  <div className="text-center font-mono">{statsRef.current[Team.WEST].lost}</div>
+                  <div className="text-center font-mono">{statsRef.current[Team.EAST].lost}</div>
+                  <div className="text-stone-500 uppercase text-xs pt-0.5">Economy Lvl</div>
+                  <div className="text-center font-mono">{incomeLevelRef.current[Team.WEST]}</div>
+                  <div className="text-center font-mono">{incomeLevelRef.current[Team.EAST]}</div>
+                  <div className="text-stone-500 uppercase text-xs pt-0.5" title="Unit type with the most kills">MVP Unit</div>
+                  {[Team.WEST, Team.EAST].map(t => {
+                    const kills = typeStatsRef.current[t].kills;
+                    const mvp = Object.entries(kills).sort((a, b) => b[1] - a[1])[0];
+                    return (
+                      <div key={t} className="text-center font-mono text-xs pt-0.5">
+                        {mvp ? `${mvp[0].replace('_', ' ')} · ${mvp[1]}` : '—'}
+                      </div>
+                    );
+                  })}
+                  <div className="text-stone-500 uppercase text-xs pt-0.5" title="The single unit with the most kills">Hero</div>
+                  {[Team.WEST, Team.EAST].map(t => {
+                    const h = heroRef.current[t];
+                    return (
+                      <div key={t} data-testid={`hero-${t}`} className="text-center font-mono text-xs pt-0.5">
+                        {h ? <>
+                          {h.veterancy > 0 && <span className="text-amber-400">{'★'.repeat(h.veterancy)} </span>}
+                          {unitLabel(h.type)} · {h.kills} kills
+                          <span className={h.alive ? 'text-emerald-400' : 'text-stone-500'}>{h.alive ? ' · survived' : ' · fell'}</span>
+                        </> : '—'}
+                      </div>
+                    );
+                  })}
+                  <div className="text-stone-500 uppercase text-xs pt-0.5">Duration</div>
+                  <div className="text-center font-mono col-span-2">{Math.floor((Date.now() - matchStartRef.current) / 60000)}m {Math.floor(((Date.now() - matchStartRef.current) % 60000) / 1000)}s</div>
+                </div>
+
+              <div className={`flex flex-col items-center ${compact ? 'gap-2 w-64' : 'gap-3 w-80'}`}>
+                {debrief}
+                {/* How the battle unfolded */}
+                {scoreHistoryRef.current.length >= 2 && !(compact && debrief) && (
+                  <div className="flex flex-col items-center gap-1">
+                    <TimelineGraph history={scoreHistoryRef.current} />
+                    <div className="text-[9px] uppercase tracking-wider text-stone-500">{gameMode === 'basehp' ? 'Base HP' : 'Score'} over time</div>
+                  </div>
+                )}
+              </div>
+            </div>
 
             <div className="flex gap-3">
               {/* Online, an instant local rematch would reload out of the peer
