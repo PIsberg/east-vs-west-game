@@ -110,6 +110,7 @@ import {
   CRATER_SLOW,
   FACTION_MODS,
   factionAllowed,
+  canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
@@ -438,7 +439,7 @@ const TimelineGraph: React.FC<{ history: { t: number, w: number, e: number }[] }
 
 interface GameCanvasProps {
   onGameStateChange: (state: GameState) => void;
-  spawnQueue: { team: Team, type: UnitType, cost?: number, offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane }[];
+  spawnQueue: { team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: SpawnLane }[];
   clearSpawnQueue: () => void;
   onCanvasClick: (x: number, y: number) => void;
   targetingInfo: { team: Team, type: UnitType } | null;
@@ -1782,17 +1783,27 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const execInput = (cmd: SimCommand) => {
     switch (cmd.kind) {
       case 'spawn': {
-        const ok = spawnUnit(cmd.team, cmd.type, { offset: cmd.offset, absolutePos: cmd.absolutePos, squadId: cmd.squadId, lane: cmd.lane });
-        // Deduction lives HERE, not at enqueue: a vetoed spawn (gunboat on dry
-        // land, locked air command) must charge nothing, and money is sim
-        // state — it only ever moves inside the tick.
-        if (ok !== false && cmd.cost) {
-          moneyRef.current[cmd.team] = Math.max(0, moneyRef.current[cmd.team] - cmd.cost);
-          // Conscription: the paid-for man of a squad brings a friend
-          if (cmd.type === UnitType.SOLDIER && cardModsRef.current[cmd.team].extraRifleman) {
-            spawnUnit(cmd.team, UnitType.SOLDIER, { squadId: cmd.squadId, lane: cmd.lane, offset: { x: 0, y: 12 } });
+        const { team, type, lane } = cmd;
+        const pos = cmd.absolutePos && {
+          x: Math.max(0, Math.min(CANVAS_WIDTH, cmd.absolutePos.x)),
+          y: Math.max(0, Math.min(CANVAS_HEIGHT, cmd.absolutePos.y)),
+        };
+        // The shop is sim state too: price, purse and placement are decided
+        // here, on both peers, never taken from the message.
+        const price = UNIT_CONFIG[type].cost;
+        if (!canPlace(team, type, pos) || moneyRef.current[team] < price) break;
+        let ok: void | false = undefined;
+        if (type === UnitType.SOLDIER) {
+          const squadId = simId();
+          const men = 3 + (cardModsRef.current[team].extraRifleman ? 1 : 0);
+          for (let i = 0; i < men; i++) {
+            ok = spawnUnit(team, type, { squadId, lane, offset: { x: (i % 2 ? 8 : -8) + srand() * 4 - 2, y: Math.floor(i / 2) * 15 - 10 + srand() * 4 - 2 } });
           }
+        } else {
+          ok = spawnUnit(team, type, { absolutePos: pos, lane, squadId: type === UnitType.AIRBORNE ? simId() : undefined });
         }
+        // A vetoed spawn (gunboat on dry land, locked air command) is free
+        if (ok !== false) moneyRef.current[team] -= price;
         break;
       }
       case 'command': runCommand(cmd.team, cmd.cmd); break;
@@ -1849,7 +1860,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   useEffect(() => {
     if (spawnQueue.length > 0) {
-      spawnQueue.forEach(req => scheduleInput({ kind: 'spawn', team: req.team, type: req.type, cost: req.cost, offset: req.offset, absolutePos: req.absolutePos, squadId: req.squadId, lane: req.lane }));
+      spawnQueue.forEach(req => scheduleInput({ kind: 'spawn', ...req }));
       clearSpawnQueue();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

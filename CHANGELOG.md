@@ -8,7 +8,7 @@
 
 ## Online: your side is yours (December 2026)
 
-- **An opponent running a modified client can no longer command your army or freeze your game.** Orders that arrive over the wire are checked for who sent them and whether they make sense before your battle runs them.
+- **An opponent running a modified client can no longer command your army or freeze your game.** Orders that arrive over the wire are checked for who sent them and whether they make sense before your battle runs them. Prices, squad sizes and placement are decided by both games instead of being sent along, so nobody can field free tanks or drop them on your base line.
 
 ## War Cards (December 2026)
 

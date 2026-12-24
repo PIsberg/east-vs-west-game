@@ -15,7 +15,8 @@
  *      deadlock if that driver broke.
  *
  *   5. A modified client cannot command the other side or crash it: forged and
- *      malformed commands sent by the guest are dropped before the host's sim.
+ *      malformed commands sent by the guest are dropped before the host's sim, and the sim itself sets prices and
+ *      placement, so a unit cannot be had free or delivered to the enemy edge.
  *
  * Loopback = BroadcastChannel, so both pages MUST share one browser process;
  * the throttling-disable flags keep the background page's timers honest.
@@ -124,9 +125,16 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
       { kind: 'stance', team: 'WEST', stance: 'retreat' },
       { kind: 'order', team: 'WEST', ids: window.__ewDebug.unitList.filter(u => u.team === 'WEST').map(u => u.id), ability: 'sell' },
       { kind: 'spawn', team: 'EAST', type: 'constructor' },
-      { kind: 'spawn', team: 'EAST', type: 'SOLDIER', cost: -5000 },
+      { kind: 'spawn', team: 'EAST', type: 'TANK', lane: '__proto__' },
+      { kind: 'order', team: 'EAST', ids: [{}], ability: 'nonsense' },
       { kind: 'card', team: 'EAST', stage: 0, index: 'length' },
       null,
+    ] });
+    // Well-formed, but no shop sells it: a tank delivered to West's doorstep,
+    // and the canister an airstrike drops
+    window.__ewNet.transport.send({ v: 1, type: 'cmds', step: step + 1, commands: [
+      { kind: 'spawn', team: 'EAST', type: 'TANK', absolutePos: { x: 40, y: 250 } },
+      { kind: 'spawn', team: 'EAST', type: 'NAPALM', absolutePos: { x: 40, y: 250 } },
     ] });
     return { step, tick: (step + 3) * s.stepTicks };
   });
@@ -134,6 +142,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const after = await host.evaluate((step) => ({
     n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST,
     jeep: window.__ewDebug.unitList.some(u => u.type === 'JEEP'),
+    smuggled: window.__ewDebug.unitList.filter(u => u.team === 'EAST' && u.type !== 'SOLDIER').map(u => u.type),
     took: window.__ewNet.scheduler.trace.filter(t => t.startsWith(`rx:s${step}n`)),
     desync: !!document.querySelector('[data-testid="desync-overlay"]'),
   }), forged.step);
@@ -159,6 +168,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   if (A.desync || B.desync) fail.push('desync overlay is showing');
   if (!played) fail.push('the match stopped after the guest sent forged commands');
   if (after.jeep || after.n < before.n || after.money < before.money) fail.push(`the guest commanded the host's side: ${JSON.stringify({ before, after })}`);
+  if (after.smuggled.length) fail.push(`the guest fielded what it cannot buy: ${after.smuggled}`);
   if (after.took.length) fail.push(`the host accepted forged commands: ${after.took}`);
   if (after.desync) fail.push('forged commands desynced the match');
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);

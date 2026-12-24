@@ -55,8 +55,8 @@ This split is intentional. Never move hot-path game data into React state.
 
 ### Game logic flow
 
-1. `App.tsx` validates affordability and pushes to `spawnQueue` (React state).
-2. `GameCanvas` consumes `spawnQueue` each frame, spawns units into `unitsRef`.
+1. `App.tsx` greys out what you cannot afford and pushes purchase orders to `spawnQueue` (React state).
+2. `GameCanvas` consumes `spawnQueue` each frame and spawns units into `unitsRef`. **The sim is the shop**: `execInput` looks up the price, checks the purse and the placement (`canPlace`), and forms the rifle squad. A command never carries its own cost.
    The sim is **held while the menu is up** (`held` prop): the scene mounts and warms, no tick runs, and `__ewDebug` does not exist until the player deploys. It used to tick behind the splash, so the CPU built an army while you read the menu (smoke29).
 3. The `tick()` loop updates refs → passes snapshot to `onGameStateChange` → React HUD re-renders.
 4. `GameScene` receives the snapshot and renders 3D meshes via R3F.

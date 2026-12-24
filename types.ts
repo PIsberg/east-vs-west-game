@@ -276,9 +276,9 @@ export type Stance = 'advance' | 'hold' | 'retreat';
 // deterministic lockstep needs both clients to run a command on the SAME
 // tick. Everything here must stay plain JSON (it goes over the wire online).
 export type SimCommand =
-  | { kind: 'spawn'; team: Team; type: UnitType; cost?: number;
-      offset?: { x: number; y: number }; absolutePos?: { x: number; y: number };
-      squadId?: string; lane?: 'top' | 'mid' | 'bot' }
+  // A purchase order, nothing more: the sim looks up the price, forms the squad
+  // and checks the placement, so neither side has to trust the other's numbers.
+  | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot' }
   | { kind: 'command'; team: Team; cmd: TeamCommand }
   | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
   // Per-team on purpose: online, each client commands one side — a whole-record

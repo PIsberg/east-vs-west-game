@@ -98,6 +98,21 @@ export const factionAllowed = (team: Team, type: UnitType, asym: boolean): boole
   const other = team === Team.WEST ? Team.EAST : Team.WEST;
   return !FACTION_EXCLUSIVES[other].includes(type);
 };
+// Bought with a second click that says where; everything else musters at its edge
+export const TARGETED_TYPES = new Set<UnitType>([
+  UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
+  UnitType.NUKE, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.GUNSHIP, UnitType.SATELLITE, UnitType.CRUISE, UnitType.SMOKE,
+]);
+// May `team` buy this, there? The HUD asks so a bad click does nothing; the sim
+// asks again because its answer is the one both lockstep peers agree on.
+export const canPlace = (team: Team, type: UnitType, pos?: { x: number; y: number }): boolean => {
+  if (type === UnitType.NAPALM) return false; // the airstrike's canister, not for sale
+  if (TARGETED_TYPES.has(type) !== !!pos) return false;
+  const ownHalf = !pos || (team === Team.WEST ? pos.x <= 400 : pos.x >= 400);
+  if (type === UnitType.BUNKER) return ownHalf;
+  if (type === UnitType.NUKE) return !ownHalf || pos!.x === 400;
+  return true;
+};
 // West wheeled hulls shrug off this fraction of the hill climb penalty
 export const WEST_WHEELED_HILL_RELIEF = 0.5;
 

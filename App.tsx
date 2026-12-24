@@ -5,7 +5,7 @@ import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
-import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed } from './constants';
+import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
 import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
@@ -212,7 +212,7 @@ const App: React.FC = () => {
   // ad environment, so the "watch ad" button only appears where ads actually serve.
   const [adCashBonus, setAdCashBonus] = useState(false);
   const [adsReady, setAdsReady] = useState(false);
-  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, cost?: number, offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: 'top' | 'mid' | 'bot' }[]>([]);
+  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
@@ -715,7 +715,7 @@ const App: React.FC = () => {
     if (AIR_OPS_UI.has(type) && (gameState.airOpsReadyIn?.[team] ?? 0) > 0) return; // Air Command rearming (also guards hotkeys)
     const cost = UNIT_CONFIG[type].cost;
     if (gameState.money[team] >= cost) {
-      if ([UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NUKE, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.GUNSHIP, UnitType.SATELLITE, UnitType.CRUISE, UnitType.SMOKE].includes(type)) setTargetingInfo({ team, type });
+      if (TARGETED_TYPES.has(type)) setTargetingInfo({ team, type });
       else processSpawn(team, type);
     }
   };
@@ -776,18 +776,9 @@ const App: React.FC = () => {
   }, [showSplash, playerSide]);
 
   const processSpawn = (team: Team, type: UnitType, absolutePos?: { x: number, y: number }) => {
-    const cost = UNIT_CONFIG[type].cost;
-    const squadId = Math.random().toString(36).substr(2, 5);
     const lane = laneChoice[team] === 'random' ? undefined : laneChoice[team] as 'top' | 'mid' | 'bot';
-    if (type === UnitType.SOLDIER) {
-      const squad = Array.from({ length: 3 }, (_, i) => ({
-        team, type, squadId, lane,
-        cost: i === 0 ? cost : 0, // Assign full cost to the first unit
-        offset: { x: (i % 2 === 0 ? -8 : 8) + (Math.random() * 4 - 2), y: (Math.floor(i / 2) * 15 - 10) + (Math.random() * 4 - 2) }
-      }));
-      setSpawnQueue(prev => [...prev, ...squad]);
-    } else setSpawnQueue(prev => [...prev, { team, type, cost, absolutePos, lane, squadId: type === UnitType.AIRBORNE ? squadId : undefined }]);
-    // Removed local money deduction; GameCanvas handles it via moneyRef
+    // The sim charges for it and forms the squad (execInput in GameCanvas)
+    setSpawnQueue(prev => [...prev, { team, type, absolutePos, lane }]);
   };
 
   // Stable identity (recreated only when targeting/lane state changes) so the
@@ -800,17 +791,7 @@ const App: React.FC = () => {
     if (targetingInfo) {
       // In 3D, any click returned by onCanvasClick is a valid ground position (x, z).
       // We accept it directly to allow spawning anywhere on the map.
-      if (targetingInfo.type === UnitType.NUKE) {
-        const isWest = targetingInfo.team === Team.WEST;
-        if (isWest && x < 400) return;
-        if (!isWest && x > 400) return;
-      }
-      if (targetingInfo.type === UnitType.BUNKER) {
-        // Bunker must be placed on own side
-        const isWest = targetingInfo.team === Team.WEST;
-        if (isWest && x > 400) return;
-        if (!isWest && x < 400) return;
-      }
+      if (!canPlace(targetingInfo.team, targetingInfo.type, { x, y })) return; // nukes go across the line, bunkers behind it
       processSpawn(targetingInfo.team, targetingInfo.type, { x, y });
       setTargetingInfo(null);
     }
