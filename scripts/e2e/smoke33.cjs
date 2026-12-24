@@ -11,6 +11,8 @@
  *   - Hotseat files nothing: there is no "you" to credit.
  *   - The heading and both buttons of the end screen can be seen and pressed at
  *     desktop and phone size (on phones they used to lie outside the canvas).
+ *   - Duration is time fought: a pause does not count, on the end screen or in
+ *     the match history.
  *   - Fireworks fly for a win, not for a loss, and not under reduced motion.
  */
 const puppeteer = require('puppeteer-core');
@@ -61,6 +63,9 @@ const PORT = process.env.EW_PORT || 3000;
       if (fw && fw.width) { const d = fw.getContext('2d').getImageData(0, 0, fw.width, fw.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) lit++; }
       return {
         career: JSON.parse(localStorage.getItem('ewv-career') || 'null'),
+        fought: Math.round(__ewDebug.tickCount / 75), // 75 ticks to the second
+        duration: (m => m ? Number(m[1]) * 60 + Number(m[2]) : null)(/Duration\s*(\d+)m (\d+)s/i.exec(q('[data-testid="end-screen"]').textContent)),
+        history: JSON.parse(localStorage.getItem('ewv-history') || '[]')[0]?.dur,
         gains: Array.from(document.querySelectorAll('[data-testid="debrief"] li span:last-child')).map(x => Number(x.textContent)),
         medals: Array.from(document.querySelectorAll('[data-medal]')).map(x => x.dataset.medal).sort(),
         promoted: q('[data-testid="promoted"]')?.textContent ?? null,
@@ -90,12 +95,17 @@ const PORT = process.env.EW_PORT || 3000;
   const back = await battle({
     size: [844, 390], motion: 'reduce',
     play: async p => {
+      const press = t => p.evaluate(x => Array.from(document.querySelectorAll('[data-testid="hud-header"] button')).find(b => b.textContent.trim() === x).click(), t);
+      await press('Pause');
+      await new Promise(r => setTimeout(r, 6000));
+      await press('Resume');
       await p.evaluate(() => __ewDebug.setScore('EAST', 40));
       await p.waitForFunction(t => __ewDebug.tickCount > t + 420, { timeout: 90000 }, await p.evaluate(() => __ewDebug.tickCount)); // the score is sampled now and then
       await p.evaluate(() => __ewDebug.setScore('WEST', 90));
     },
   });
   check(back.medals.includes('comeback') && !back.medals.includes('shutout'), `a comeback from 0-40 earned ${JSON.stringify(back.medals)}`);
+  check(back.duration !== null && Math.abs(back.duration - back.fought) <= 1 && Math.abs(back.history - back.fought) <= 1, `${back.fought}s fought and 6s paused: the end screen says ${back.duration}s, the history ${back.history}s`);
   check(back.lit === 0, 'fireworks ignore reduced motion');
   for (const [name, r] of [['1200x760', win], ['844x390', back]]) for (const [what, ok] of Object.entries(r.visible)) check(ok === true, `${name}: the end screen's ${what} cannot be reached (${ok})`);
 

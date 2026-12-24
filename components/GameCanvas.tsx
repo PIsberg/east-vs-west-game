@@ -817,6 +817,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     [Team.EAST]: { kills: {}, killValue: {}, lost: {}, spawned: {} },
   });
   const matchStartRef = useRef(Date.now());
+  // Time fought: what the scoreboard clock shows, so a pause does not count
+  const playedSec = () => Math.round(tickCountRef.current / (60 * GAME_TEMPO));
   // Score-over-time samples for the victory-screen timeline (one every ~5s)
   const scoreHistoryRef = useRef<{ t: number, w: number, e: number }[]>([]);
   const lastSampleRef = useRef(0);
@@ -935,6 +937,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (humanWon || cpuRef.current.teams.length === 2) soundService.playVictorySound();
     else soundService.playDefeatSound();
     if (humanWon && challengeId && cpuRef.current.teams.length === 1) onChallengeWon?.(challengeId, Math.round((Date.now() - matchStartRef.current) / 1000));
+    const fought = playedSec();
     const human = localTeam ?? (cpuTeams.length === 1 ? (cpuTeams[0] === Team.WEST ? Team.EAST : Team.WEST) : null);
     let report: BattleReport | null = null;
     if (human) {
@@ -943,7 +946,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? BASE_HP : WIN_SCORE;
       report = {
         won: gameOver === human, map: mapType, mode,
-        durSec: Math.round(tickCountRef.current / (60 * GAME_TEMPO)),
+        durSec: fought,
         shutout: mode === 'basehp' ? baseHPRef.current[human] >= BASE_HP : scoreRef.current[foe] === 0,
         worstDeficit: Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
         kills: Object.values(typeStatsRef.current[human].kills).reduce((n, k) => n + k, 0),
@@ -952,7 +955,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
       };
     }
-    onGameOver?.(gameOver, Math.round((Date.now() - matchStartRef.current) / 1000), report);
+    onGameOver?.(gameOver, fought, report);
     // Record the result for the splash screen's Recent Battles panel
     try {
       const rec = {
@@ -962,7 +965,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         winner: gameOver,
         w: stand(Team.WEST),
         e: stand(Team.EAST),
-        dur: Math.round((Date.now() - matchStartRef.current) / 1000),
+        dur: fought,
         spectate: cpuRef.current.teams.length === 2,
       };
       const hist = JSON.parse(localStorage.getItem('ewv-history') || '[]');
@@ -6176,7 +6179,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     );
                   })}
                   <div className="text-stone-500 uppercase text-xs pt-0.5">Duration</div>
-                  <div className="text-center font-mono col-span-2">{Math.floor((Date.now() - matchStartRef.current) / 60000)}m {Math.floor(((Date.now() - matchStartRef.current) % 60000) / 1000)}s</div>
+                  <div className="text-center font-mono col-span-2">{Math.floor(playedSec() / 60)}m {playedSec() % 60}s</div>
                 </div>
 
               <div className={`flex flex-col items-center ${compact ? 'gap-2 w-64' : 'gap-3 w-80'}`}>

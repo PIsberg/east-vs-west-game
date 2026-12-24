@@ -6,6 +6,7 @@
 - **Three stars.** One for winning, one for winning inside six minutes, one for keeping the enemy under a quarter of the way to their win. Your best of the day is kept, a run of days won is counted, and Copy result puts a short summary on the clipboard to send to a friend.
 - **It pays.** The first win of the day is worth 100 XP extra, and there is a thirteenth medal for winning on three days.
 - **Your own settings stay as they were.** The daily brings its own rules and leaves the menu alone.
+- **Fixed: a pause no longer counts toward the battle's duration** on the results screen or in Recent Battles.
 - **Fixed: Rematch forgot what you were playing.** After a challenge it started a free battle without the challenge's rules. It now fights the same challenge, or the same daily, again.
 - **Fixed: online, the buy buttons follow the host's army setting.** A guest whose own menu said Asymmetric saw the wrong buttons in a Classic match, and the other way round.
 
