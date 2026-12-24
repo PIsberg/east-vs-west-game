@@ -22,6 +22,8 @@ import {
   type Transport, type NetMsg, type LobbySettings, type MatchConfig,
 } from './net';
 import { randomSeed } from '../utils/rng';
+import { UNIT_CONFIG } from '../constants';
+import type { SimCommand } from '../types';
 
 export type OnlinePhase = 'connecting' | 'lobby' | 'playing';
 
@@ -44,7 +46,7 @@ export interface OnlineSnapshot {
 }
 
 const DEFAULT_SETTINGS: LobbySettings = {
-  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, hostTeam: 'WEST',
+  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, warCards: true, hostTeam: 'WEST',
 };
 
 // Lockstep parameters (plan.md §Phase 4). stepTicks 3 ≈ 40ms of sim per
@@ -52,6 +54,32 @@ const DEFAULT_SETTINGS: LobbySettings = {
 // threshold for this game's pace, and roomy enough for a 150ms-RTT link.
 const STEP_TICKS = 3;
 const INPUT_DELAY_STEPS = 2;
+
+const STANCES = ['advance', 'hold', 'retreat'];
+const oneOf = (v: unknown, allowed: unknown[]) => allowed.includes(v);
+const finitePoint = (p?: { x: number; y: number }) => p === undefined || (Number.isFinite(p?.x) && Number.isFinite(p?.y));
+
+/**
+ * May the peer, who commands `team`, issue this? The engine trusts whatever
+ * reaches it, and past this point nobody knows who sent a command, so this is
+ * the one place that can stop a modified client from steering the other side
+ * or crashing it with nonsense. (What a side may buy, and for how much, is a
+ * rule of the game: execInput decides that in the sim.) A dropped command still runs in the sender's
+ * own sim; the checksum exchange reports that as a desync.
+ */
+export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): boolean {
+  if (!cmd || cmd.team !== team) return false;
+  switch (cmd.kind) {
+    case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']);
+    case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
+    case 'order': return Array.isArray(cmd.ids) && cmd.ids.every(id => typeof id === 'string')
+      && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell']);
+    case 'stance': return oneOf(cmd.stance, STANCES);
+    case 'focus': return typeof cmd.targetId === 'string';
+    case 'card': return Number.isInteger(cmd.stage) && Number.isInteger(cmd.index);
+    default: return false;
+  }
+}
 
 // @lat: [[lat.md/online-play#Online multiplayer (lockstep netcode)#Session / lobby lifecycle]]
 export class OnlineSession {
@@ -150,7 +178,9 @@ export class OnlineSession {
 
   // ── Internals ─────────────────────────────────────────────────────────────
 
-  private send(m: NetMsg) { this.transport.send(m); }
+  // Through JSON first: it drops undefined fields, where PeerJS's binarypack
+  // would deliver them as null and fail peerMayIssue on the other side.
+  private send(m: NetMsg) { this.transport.send(JSON.parse(JSON.stringify(m))); }
 
   private update(fn: (draft: OnlineSnapshot) => void) {
     const draft = { ...this.snap };
@@ -242,9 +272,11 @@ export class OnlineSession {
       case 'start':
         if (this.snap.role === 'guest') this.beginMatch(m.config);
         break;
-      case 'cmds':
-        this.scheduler?.onRemote(m.step, m.commands);
+      case 'cmds': {
+        const peerTeam = this.localTeam() === 'WEST' ? 'EAST' : 'WEST';
+        this.scheduler?.onRemote(m.step, Array.isArray(m.commands) ? m.commands.filter(c => peerMayIssue(c, peerTeam)) : []);
         break;
+      }
       case 'checksum':
         this.peerChecksums[m.tick] = m.hash;
         break;

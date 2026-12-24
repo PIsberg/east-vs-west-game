@@ -98,6 +98,21 @@ export const factionAllowed = (team: Team, type: UnitType, asym: boolean): boole
   const other = team === Team.WEST ? Team.EAST : Team.WEST;
   return !FACTION_EXCLUSIVES[other].includes(type);
 };
+// Bought with a second click that says where; everything else musters at its edge
+export const TARGETED_TYPES = new Set<UnitType>([
+  UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
+  UnitType.NUKE, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.GUNSHIP, UnitType.SATELLITE, UnitType.CRUISE, UnitType.SMOKE,
+]);
+// May `team` buy this, there? The HUD asks so a bad click does nothing; the sim
+// asks again because its answer is the one both lockstep peers agree on.
+export const canPlace = (team: Team, type: UnitType, pos?: { x: number; y: number }): boolean => {
+  if (type === UnitType.NAPALM) return false; // the airstrike's canister, not for sale
+  if (TARGETED_TYPES.has(type) !== !!pos) return false;
+  const ownHalf = !pos || (team === Team.WEST ? pos.x <= 400 : pos.x >= 400);
+  if (type === UnitType.BUNKER) return ownHalf;
+  if (type === UnitType.NUKE) return !ownHalf || pos!.x === 400;
+  return true;
+};
 // West wheeled hulls shrug off this fraction of the hill climb penalty
 export const WEST_WHEELED_HILL_RELIEF = 0.5;
 
@@ -841,6 +856,18 @@ export const AIR_OPS_NUKE_TICKS = 3600;     // ~60s of silence after a nuke
 // take cover behind it like a rock, vehicles steer around it. It burns hard,
 // then smolders, then sinks away. Life is in ticks (60/s at 1x speed).
 export const WRECK_LIFE_TICKS = 3000;    // ~50s on the field
+// One-shot blast lifetime in ticks. Shared by the engine (spawns with this life)
+// and FireFx.tsx (derives the burn progress from it) — they must agree.
+export const FIREBALL_LIFE = 40;
+
+// Kill streaks: this many kills by one side inside the window earn a callout.
+// A squad is three men, so anything under five would fire on every firefight.
+export const STREAK_WINDOW_TICKS = 240; // 4s
+export const STREAK_TIERS = [
+  { kills: 5, title: 'Onslaught' },
+  { kills: 9, title: 'Massacre' },
+  { kills: 14, title: 'Annihilation' },
+] as const;
 export const WRECK_SMOLDER_TICKS = 2300; // below this remaining life the fire dies down
 export const WRECK_MAX = 10;             // field cap — the oldest hulk is cleared first
 

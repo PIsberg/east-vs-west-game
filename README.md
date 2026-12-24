@@ -21,6 +21,13 @@ The first team to reach **100 Points** wins.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
 - **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost.
 
+### War Cards
+Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, or artillery that never stops.
+- Click a card or press **Q / W / E** (in hotseat, East uses **U / I / O**). The battle keeps running while you choose.
+- A hand you leave unanswered is settled by the next deal, on its first card.
+- The chips under the scoreboard show what each side has in play. Hover one to read it.
+- Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
+
 ### 🕹️ Controls
 
 #### Mouse
@@ -38,6 +45,8 @@ The first team to reach **100 Points** wins.
 - **Sound & Music**: Toggle SFX mute and the procedural battle-march from the top bar; settings and your menu choices (map, side, CPU level, win mode) are remembered between visits.
 - **Minimap** (top-right of the battlefield): live unit dots, capture rings and the camera's current view — **click it to jump the camera** anywhere.
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
+- **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside six minutes, keep the enemy under a quarter of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 13 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Mobile**: Play on your phone in **landscape** — the layout switches to a compact battle view (slim header, scrollable unit panels) and the field manual is tucked behind the **Manual** button in the top bar (toggleable on desktop too). Portrait shows a rotate prompt.

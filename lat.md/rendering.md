@@ -31,11 +31,25 @@ Module-level texture builders (ground, bump, puff, planks, grass) run at import
 time, so any helper they call — `lcg`, the seeded generator — must be declared
 **above** them or it throws from its temporal dead zone at boot.
 
+## Fire and the grade
+
+All fire is one instanced layer, `FireLayer` in `components/FireFx.tsx`. A
+`<Flame/>` anchor makes a spot burn; an `isFireball` particle is a one-shot
+blast pushed by the engine's `fireball()` helper.
+
+`GradeEffect` restores the tone curve that `<EffectComposer>` removes by forcing
+`NoToneMapping`. Glowing materials push colour past 1.0 so bloom and the filmic
+shoulder pick them up.
+
 ## GLB unit models
 
 Units are cloned per unit with `SkeletonUtils.clone` and recolored through
 `useTintedClone`. **A clone must dispose its own `Skeleton` on unmount** — it
 allocates a GPU bone texture that `<primitive>` never auto-frees.
+
+Team colour is the `withTeamPaint` shader patch: metalness off (the pack ships
+0.4 and there is no environment map, which rendered units near-black), atlas
+luminance kept as shading, hue from the team, plus a rim term.
 
 Long matches once leaked ~8 bone textures per unit death; `useTintedClone`
 now disposes the skeleton, while geometry and materials stay shared with the

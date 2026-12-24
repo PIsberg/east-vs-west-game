@@ -1,0 +1,105 @@
+import React from 'react';
+import { Team, GameState, GameMode } from '../types';
+import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
+import { CardsInPlay } from './WarCards';
+
+// Heads-up display drawn over the battlefield: the scoreboard and the
+// callouts. Pure presentation, fed by the 10fps React snapshot.
+
+const TEAM_BAR = {
+  [Team.WEST]: 'linear-gradient(180deg, #93c5fd 0%, #3b82f6 45%, #1d4ed8 100%)',
+  [Team.EAST]: 'linear-gradient(180deg, #fca5a5 0%, #ef4444 45%, #b91c1c 100%)',
+};
+const EAST_BAR_CB = 'linear-gradient(180deg, #fde68a 0%, #f59e0b 45%, #b45309 100%)';
+
+export const teamText = (team: Team, cb?: boolean) =>
+  team === Team.WEST ? 'text-blue-300' : cb ? 'text-amber-300' : 'text-red-300';
+
+/**
+ * Both sides' standing. Each bar grows from its own edge toward the middle:
+ * in points mode a full bar is a win, in base-HP mode it is the health your
+ * base has left. The notch marks match point.
+ */
+export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: boolean; cb: boolean }> = ({ gs, mode, compact, cb }) => {
+  if (mode === 'ctf') return null; // the flag clock is that mode's scoreboard
+  const hp = mode === 'basehp';
+  const value = (t: Team) => hp ? (gs.baseHP?.[t] ?? BASE_HP) : gs.score[t];
+  const full = hp ? BASE_HP : WIN_SCORE;
+  // Points fill toward the goal; hit points drain, so their danger line is the
+  // other end of the bar.
+  const notch = (hp ? 1 - MATCH_POINT_FRAC : MATCH_POINT_FRAC) * 100;
+  const secs = Math.floor((gs.simNowMs ?? 0) / 1000);
+  const lead = value(Team.WEST) - value(Team.EAST);
+
+  const side = (t: Team) => {
+    const west = t === Team.WEST;
+    const v = value(t);
+    const frac = Math.max(0, Math.min(1, v / full));
+    const critical = hp ? frac <= 1 - MATCH_POINT_FRAC : frac >= MATCH_POINT_FRAC;
+    return (
+      <div className={`flex items-center flex-1 min-w-0 ${compact ? 'gap-1.5' : 'gap-2.5'} ${west ? '' : 'flex-row-reverse'}`}>
+        <span
+          key={v}
+          data-testid={`score-${t}`}
+          className={`score-pop score-num font-display font-bold leading-none text-center ${compact ? 'text-lg min-w-[1.6em]' : 'text-[34px] min-w-[1.7em]'} ${teamText(t, cb)}`}
+          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}
+        >{v}</span>
+        <div className={`relative flex-1 rounded-sm overflow-hidden bg-black/60 border border-white/15 ${compact ? 'h-2' : 'h-3.5'} ${critical ? 'bar-critical' : ''}`}>
+          <div
+            data-testid={`bar-${t}`}
+            className="absolute inset-y-0"
+            style={{ [west ? 'left' : 'right']: 0, width: `${frac * 100}%`, background: !west && cb ? EAST_BAR_CB : TEAM_BAR[t], transition: 'width 450ms cubic-bezier(.2,.9,.3,1)' }}
+          />
+          <div className="absolute inset-y-0 w-px bg-amber-300/80" style={{ [west ? 'left' : 'right']: `${notch}%` }} />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+    <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
+      <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
+      <span />
+      <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
+    </div>
+    <div
+      data-testid="scoreboard"
+      className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center rounded-lg ${compact ? 'gap-1.5 px-2 py-0.5 w-[52%]' : 'gap-3 px-3 py-1 w-[56%] max-w-[660px]'}`}
+      style={{ background: 'linear-gradient(180deg, rgba(12,10,9,0.78), rgba(12,10,9,0.5))', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}
+    >
+      {side(Team.WEST)}
+      <div className="flex flex-col items-center leading-none">
+        <span className={`font-mono score-num text-stone-200 font-bold ${compact ? 'text-[10px]' : 'text-sm'}`}>
+          {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+        </span>
+        {!compact && (
+          <span className={`font-display uppercase tracking-[0.18em] text-[9px] mt-0.5 whitespace-nowrap ${lead === 0 ? 'text-stone-400' : teamText(lead > 0 ? Team.WEST : Team.EAST, cb)}`}>
+            {lead === 0 ? 'Even' : `${lead > 0 ? 'West' : 'East'} +${Math.abs(lead)}`}
+          </span>
+        )}
+      </div>
+      {side(Team.EAST)}
+    </div>
+    </>
+  );
+};
+
+/** The line that slams in when something worth cheering happens. */
+export const CalloutBanner: React.FC<{ gs: GameState; compact: boolean; cb: boolean }> = ({ gs, compact, cb }) => {
+  const c = gs.callout;
+  if (!c) return null;
+  const age = (gs.simNowMs ?? 0) - c.at;
+  // Match point owns the middle of the screen while it is up
+  if (age > CALLOUT_MS || (gs.matchPoint && (gs.simNowMs ?? 0) - gs.matchPoint.since < 5000)) return null;
+  const size = compact ? ['text-sm', 'text-base', 'text-lg', 'text-xl'] : ['text-xl', 'text-3xl', 'text-4xl', 'text-5xl'];
+  return (
+    <div key={c.id} data-testid="callout" className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none text-center whitespace-nowrap callout-in ${compact ? 'top-9' : 'top-[74px]'}`}>
+      <div className={`font-display font-bold uppercase tracking-[0.2em] leading-none ${size[c.tier] ?? size[0]} ${c.team ? teamText(c.team, cb) : 'text-amber-300'}`} style={{ textShadow: '0 2px 10px rgba(0,0,0,0.95), 0 0 24px currentColor' }}>
+        {c.title}
+      </div>
+      {c.sub && <div className={`font-display uppercase tracking-[0.15em] text-stone-100 mt-1 ${compact ? 'text-[9px]' : 'text-xs'}`} style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}>{c.sub}</div>}
+    </div>
+  );
+};
+export const CALLOUT_MS = 2400; // sim time on screen; the CSS animation is wall time and shorter

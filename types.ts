@@ -124,6 +124,8 @@ export interface Unit {
   lastProgressPos?: Vector2D; // sampled periodically for stuck detection
   stuckSamples?: number;  // consecutive samples with no meaningful progress
   deployed?: boolean;     // APC has already put its squad on the ground
+  hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
+  colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
   // only on those ticks let him drift back toward the enemy in between, so he
@@ -190,6 +192,7 @@ export interface Particle {
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isCorpse?: boolean; // Fallen infantry body / burnt vehicle wreck
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
+  isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
   text?: string; // For floating text (e.g. Dollar Sign)
@@ -201,6 +204,17 @@ export interface GameEvent {
   kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint';
   team?: Team; // team the event concerns (colors the feed line); undefined = neutral
   text: string;
+}
+
+// A headline moment (first blood, a kill streak, an ace). Presentation only:
+// it is derived from the sim but nothing in the sim reads it back.
+export interface Callout {
+  id: number;
+  title: string;
+  sub?: string;
+  team?: Team;
+  tier: 0 | 1 | 2 | 3; // size on screen, and a bigger one outranks a smaller
+  at: number;          // sim ms, compare against simNowMs
 }
 
 export interface GameState {
@@ -234,6 +248,8 @@ export interface GameState {
   // The side that most recently reached match point, and when (sim ms; compare
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
+  callout?: Callout;
+  cards?: { [Team.WEST]: CardHand; [Team.EAST]: CardHand }; // undefined = War Cards off
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it
   // Sim clock of this snapshot in ms (tick × SIM_MS_PER_TICK). Every sim-time
   // field in the state (rally, weatherNext, unit stamps) compares against THIS.
@@ -260,16 +276,23 @@ export type Stance = 'advance' | 'hold' | 'retreat';
 // deterministic lockstep needs both clients to run a command on the SAME
 // tick. Everything here must stay plain JSON (it goes over the wire online).
 export type SimCommand =
-  | { kind: 'spawn'; team: Team; type: UnitType; cost?: number;
-      offset?: { x: number; y: number }; absolutePos?: { x: number; y: number };
-      squadId?: string; lane?: 'top' | 'mid' | 'bot' }
+  // A purchase order, nothing more: the sim looks up the price, forms the squad
+  // and checks the placement, so neither side has to trust the other's numbers.
+  | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot' }
   | { kind: 'command'; team: Team; cmd: TeamCommand }
-  | { kind: 'order'; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
+  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
   // Per-team on purpose: online, each client commands one side — a whole-record
   // stance write from the guest would stomp the host's stance and vice versa.
   | { kind: 'stance'; team: Team; stance: Stance }
   // Focus fire is sim state (targeting reads it), so the click becomes a command
-  | { kind: 'focus'; team: Team; targetId: string };
+  | { kind: 'focus'; team: Team; targetId: string }
+  // War Cards: keep card `index` of deal `stage`. The stage makes a click that
+  // lands after the next deal opened a no-op instead of a pick from it.
+  | { kind: 'card'; team: Team; stage: number; index: number };
+
+// A deal on the table (three card ids from warCards.ts)
+export interface CardOffer { stage: number; ids: string[]; at: number /* sim ms */ }
+export interface CardHand { owned: string[]; offer: CardOffer | null }
 
 export interface CapturePoint {
   x: number;

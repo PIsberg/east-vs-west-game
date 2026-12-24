@@ -22,8 +22,15 @@
  * (smoke21), determinism + loopback online play (smoke22/23), match point
  * and the defender's last-stand surge (smoke24), battle heroes tracked and
  * named on the victory screen (smoke25), the breakthrough burst, bigger for
- * a tank (smoke26), and the victory-screen
- * battle timeline (timeline-test).
+ * a tank (smoke26), units readable in their team colour plus fireballs and
+ * flames actually drawn (smoke27), the battlefield scoreboard and kill-streak
+ * callouts (smoke28), no sim behind the menu (smoke29), War Cards: the deal,
+ * the pick and what each card does (smoke30), the menu: nothing cut off,
+ * and a newcomer gets an opponent (smoke31), box-select and the order panel
+ * (smoke32), the service record, its medals and an end screen that can be
+ * reached at every size (smoke33), the Daily Operation and Rematch returning to
+ * the battle just fought (smoke34), and the victory-screen battle timeline
+ * (timeline-test).
  *
  * Notes for writing new tests (hard-won):
  *  - Pin localStorage 'ewv-fx' to 'high' unless testing the auto-drop — the
@@ -49,7 +56,9 @@ for (const t of tests) {
     console.log('PASS');
   } catch (e) {
     failed++;
-    const out = (e.stdout?.toString() || '') + (e.stderr?.toString() || '');
+    // Edge's shutdown chatter would otherwise push the test's own message out
+    const out = ((e.stdout?.toString() || '') + (e.stderr?.toString() || '')).split('\n')
+      .filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).join('\n');
     console.log('FAIL');
     console.log(out.split('\n').slice(-6).join('\n'));
   }

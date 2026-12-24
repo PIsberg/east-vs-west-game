@@ -1,8 +1,15 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
 import type { CpuPersona } from './components/GameCanvas';
+import { ScoreBoard, CalloutBanner } from './components/BattleHud';
+import { CardDraft, cardKeysFor } from './components/WarCards';
+import { MapThumb } from './components/MapThumb';
+import { DebriefCard, ServiceCard } from './components/ServiceRecord';
+import { DailyCard, DailyResult } from './components/DailyOperation';
+import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
+import { fileReport, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
-import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed } from './constants';
+import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
 import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
@@ -136,13 +143,17 @@ const TeslaIcon = ({ size = 20 }: { size?: number }) => (
 const URL_PARAMS = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const SPECTATE = URL_PARAMS.has('spectate');
 // One-shot flag set by the victory screen's Rematch button: skip the splash
-// and drop straight into a fresh battle with the same settings.
-const REMATCH = (() => {
+// and drop straight into the same battle again. 'daily' and 'challenge:<id>'
+// bring back that battle; anything else is free play with the same settings.
+const REMATCH: string | null = (() => {
   try {
-    if (localStorage.getItem('ewv-rematch')) { localStorage.removeItem('ewv-rematch'); return true; }
-  } catch { /* ignore */ }
-  return false;
+    const r = localStorage.getItem('ewv-rematch');
+    localStorage.removeItem('ewv-rematch');
+    return r;
+  } catch { return null; }
 })();
+// The day's battle for any moment, for tests that need to look at many days
+if (typeof window !== 'undefined') (window as any).__ewDaily = dailyOp;
 const PARAM_MAP = (URL_PARAMS.get('map') || '').toUpperCase();
 // ?seed=12345 pins the deterministic match seed (terrain, weather, combat
 // rolls) — the determinism harness runs two instances on one seed and demands
@@ -194,6 +205,14 @@ const SAVED_PREFS: { playerSide?: string, cpuLevel?: string, gameMode?: string, 
   try { return JSON.parse(localStorage.getItem('ewv-prefs') || '{}') || {}; } catch { return {}; }
 })();
 
+/** One labelled row of buttons in the menu's setup panel */
+const MenuGroup: React.FC<{ label: string; compact: boolean; testId?: string; children: React.ReactNode }> = ({ label, compact, testId, children }) => (
+  <div data-testid={testId}>
+    <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-0.5' : 'mb-1.5'}`}>{label}</p>
+    <div className={`flex flex-wrap justify-center ${compact ? 'gap-1' : 'gap-1.5'}`}>{children}</div>
+  </div>
+);
+
 const App: React.FC = () => {
   const [gameKey, setGameKey] = useState(0);
   // Rewarded-ad bonus: armed on the splash, grants +50% starting cash for the next
@@ -201,10 +220,15 @@ const App: React.FC = () => {
   // ad environment, so the "watch ad" button only appears where ads actually serve.
   const [adCashBonus, setAdCashBonus] = useState(false);
   const [adsReady, setAdsReady] = useState(false);
-  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, cost?: number, offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: 'top' | 'mid' | 'bot' }[]>([]);
+  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
-  const [orderQueue, setOrderQueue] = useState<{ ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
+  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
+  const menuBtn = (on: boolean, tint = false) => `rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${on ? `border-amber-400 bg-amber-900/60${tint ? ' text-amber-300' : ''}` : `border-stone-600 hover:border-stone-400 bg-black/40${tint ? ' text-stone-400' : ''}`}`;
+  // Service record (career.ts), and what the battle just fought added to it
+  const [career, setCareer] = useState(loadCareer);
+  const [debrief, setDebrief] = useState<Debriefing | null>(null);
+  const [cardQueue, setCardQueue] = useState<{ team: Team, stage: number, index: number }[]>([]);
   const [selection, setSelection] = useState<{ team: Team, ids: string[] } | null>(null);
   const [stances, setStances] = useState<Record<Team, Stance>>({ [Team.WEST]: 'advance', [Team.EAST]: 'advance' });
   const [gameState, setGameState] = useState<GameState>({
@@ -222,8 +246,10 @@ const App: React.FC = () => {
   const [muted, setMuted] = useState(() => soundService.isMuted());
   const [musicOn, setMusicOn] = useState(() => soundService.isMusicOn());
   const [playerSidePref, setPlayerSide] = useState<Team>(SAVED_PREFS.playerSide === Team.EAST ? Team.EAST : Team.WEST);
+  // First visit: a gentle opponent. The default used to be hotseat, so a new
+  // player pressed Deploy and stood alone on an empty field.
   const [cpuLevel, setCpuLevel] = useState<'off' | 'easy' | 'normal' | 'hard'>(
-    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'off')
+    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'easy')
   );
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const fromUrl = URL_PARAMS.get('mode');
@@ -237,8 +263,12 @@ const App: React.FC = () => {
     (['random', ...CPU_PERSONA_IDS].includes(SAVED_PREFS.cpuPersona as string) ? SAVED_PREFS.cpuPersona as CpuPersona : 'random')
   );
   // Active challenge (null = free play) + persisted completion badges
-  const [challenge, setChallenge] = useState<string | null>(null);
-  const challengeStartRef = useRef(0);
+  const [challenge, setChallenge] = useState<string | null>(REMATCH?.startsWith('challenge:') ? REMATCH.slice(10) : null);
+  const challengeStartRef = useRef(Date.now());
+  // The Daily Operation being fought (null = any other battle), and its log
+  const [daily, setDaily] = useState<DailyOp | null>(() => REMATCH === 'daily' ? dailyOp(Date.now()) : null);
+  const [dailyLog, setDailyLog] = useState(loadDaily);
+  const [dailyStars, setDailyStars] = useState(0);
   const [challengesDone, setChallengesDone] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('ewv-challenges') || '[]'); } catch { return []; }
   });
@@ -263,6 +293,11 @@ const App: React.FC = () => {
     try { return localStorage.getItem('ewv-asym') === '1'; } catch { return false; }
   });
   const setAsymPersist = (v: boolean) => { setAsym(v); try { localStorage.setItem('ewv-asym', v ? '1' : '0'); } catch { /* ignore */ } };
+  // War Cards: three mid-match drafts per side (warCards.ts). On by default.
+  const [warCards, setWarCards] = useState<boolean>(() => {
+    try { return localStorage.getItem('ewv-cards') !== '0'; } catch { return true; }
+  });
+  const toggleWarCards = () => setWarCards(v => { const n = !v; try { localStorage.setItem('ewv-cards', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   // Colorblind-assist: East reads as amber across rings/minimap/pips/flags
   const [cb, setCb] = useState<boolean>(() => {
     try { return localStorage.getItem('ewv-cb') === '1'; } catch { return false; }
@@ -336,11 +371,11 @@ const App: React.FC = () => {
   // The host's regular menu picks ARE the lobby settings — stream them over
   useEffect(() => {
     session?.setSettings({
-      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow,
+      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow, warCards,
       hostTeam: playerSidePref === Team.EAST ? 'EAST' : 'WEST',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, mapType, gameMode, asym, fow, playerSidePref]);
+  }, [session, mapType, gameMode, asym, fow, warCards, playerSidePref]);
 
   // lobby -> playing: boot the engine on the shared config (fresh mount = the
   // seed, banlists and lockstep all apply cleanly; same pattern as challenges)
@@ -397,6 +432,7 @@ const App: React.FC = () => {
   const clearSpawnQueueCb = useCallback(() => setSpawnQueue([]), []);
   const clearCommandQueueCb = useCallback(() => setCommandQueue([]), []);
   const clearOrderQueueCb = useCallback(() => setOrderQueue([]), []);
+  const clearCardQueueCb = useCallback(() => setCardQueue([]), []);
   const onSelectUnitsCb = useCallback((team: Team, ids: string[]) => {
     setSelection(ids.length ? { team, ids } : null);
     if (ids.length) {
@@ -412,10 +448,15 @@ const App: React.FC = () => {
   // Mount-captured refs (ctf flag grid, opening weather forecast) then never
   // heal, and the sims diverge from tick 1 (found in the field: "diverged at
   // tick 150" on the first real cross-machine match).
-  const effMapType = onlinePlaying ? (online!.config!.map as MapType) : mapType;
-  const effGameMode = onlinePlaying ? (online!.config!.mode as GameMode) : gameMode;
+  const effMapType = onlinePlaying ? (online!.config!.map as MapType) : daily?.map ?? mapType;
+  const effGameMode = onlinePlaying ? (online!.config!.mode as GameMode) : daily?.mode ?? gameMode;
+  // Same for the rest of what the menu decides. A daily brings its own rules
+  // and must not touch the player's saved settings.
+  const effCpu = daily ? 'normal' as const : cpuLevel;
+  const effAsym = onlinePlaying ? online!.config!.asymmetry : daily?.asymmetry ?? asym;
+  const banned = useMemo(() => daily ? dailySides(daily) : campaignBattle?.banned, [daily, campaignBattle]);
 
-  const playerSide = campaignBattle ? Team.WEST : (onlineTeam ?? playerSidePref);
+  const playerSide = campaignBattle || daily ? Team.WEST : (onlineTeam ?? playerSidePref);
 
   // Remember menu choices for the next visit
   useEffect(() => {
@@ -426,7 +467,7 @@ const App: React.FC = () => {
   // a guest whose last local game was vs the CPU used to get BOTH panels
   // hidden (its own side computed as "the CPU's").
   const cpuTeam = onlinePlaying ? null
-    : campaignBattle ? Team.EAST
+    : campaignBattle || daily ? Team.EAST
     : (cpuLevel === 'off' ? null : (playerSidePref === Team.WEST ? Team.EAST : Team.WEST));
   const cpuTeams = SPECTATE ? [Team.WEST, Team.EAST] : (cpuTeam ? [cpuTeam] : []);
   // A CPU side's spawn panel is all disabled buttons — dead space. Hide it and
@@ -541,6 +582,12 @@ const App: React.FC = () => {
 
   // Launch a challenge: apply its settings, remount the engine fresh (the
   // money handicap only applies at mount), and start the battle
+  const startDaily = () => {
+    setDaily(dailyOp(Date.now())); // asked again on the click: the menu may have been open past midnight
+    setChallenge(null);
+    setGameKey(prev => prev + 1);
+    handleStartClick();
+  };
   const startChallenge = (c: typeof CHALLENGES[number]) => {
     setMapType(c.map);
     setGameMode(c.mode);
@@ -565,11 +612,13 @@ const App: React.FC = () => {
   }, []);
 
   const resetGame = () => {
-    setChallenge(null); // leaving a challenge returns to free play
+    setChallenge(null); // leaving a challenge or the daily returns to free play
+    setDaily(null);
+    setDebrief(null);
     setAdCashBonus(false);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
   };
 
   // ── Campaign actions ─────────────────────────────────────────────────────
@@ -591,7 +640,7 @@ const App: React.FC = () => {
     setCampaignReturn(null);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
     handleStartClick();
   };
 
@@ -666,15 +715,32 @@ const App: React.FC = () => {
   // Every match ends here: hand off to the campaign resolver (a no-op outside a
   // campaign battle), tell CrazyGames gameplay stopped, then show a midgame ad at
   // this natural break — but never during an online match or a spectate run.
-  const handleGameOver = useCallback((winner: Team, durSec: number) => {
+  const handleGameOver = useCallback((winner: Team, durSec: number, report: BattleReport | null) => {
     handleCampaignGameOver(winner);
+    if (report) {
+      const foe = onlinePlayingRef.current ? 'human' : effCpu === 'off' ? 'normal' : effCpu;
+      let firstDailyWin = false;
+      if (daily) {
+        const log = loadDaily(), stars = rateDaily(report.won, report.durSec, report.foeProgress);
+        firstDailyWin = stars > 0 && log.lastWon !== daily.no;
+        const next = fileDaily(log, daily, stars, report.durSec);
+        saveDaily(next);
+        setDailyLog(next);
+        setDailyStars(stars);
+      }
+      const d = fileReport(loadCareer(), report, foe, firstDailyWin); // from storage: another tab may have fought too
+      saveCareer(d.after);
+      setCareer(d.after);
+      setDebrief(d);
+    }
     crazyAds.gameplayStop();
     setAdCashBonus(false); // one-battle bonus is spent
     if (!onlinePlayingRef.current && !SPECTATE) crazyAds.midgame();
     void durSec;
-  }, [handleCampaignGameOver]);
+  }, [handleCampaignGameOver, effCpu, daily]);
 
   const continueCampaign = () => {
+    setDebrief(null);
     setCampaignReturn(null);
     setCampaignBattle(null);
     const s = campaignRef.current;
@@ -689,12 +755,12 @@ const App: React.FC = () => {
   const handleSpawnRequest = (team: Team, type: UnitType) => {
     if (team === cpuTeam) return; // CPU-controlled side is off-limits to the player
     if (activeChallenge?.infantryOnly && team === playerSide && !INFANTRY_ALLOWED.has(type)) return; // Boots Only
-    if (!factionAllowed(team, type, asym)) return; // other doctrine's exclusive (also guards hotkeys)
-    if (campaignBattle?.banned[team]?.includes(type)) return; // campaign roster lock (hold the harbor/airbase/silo to unlock)
+    if (!factionAllowed(team, type, effAsym)) return; // other doctrine's exclusive (also guards hotkeys)
+    if (banned?.[team]?.includes(type)) return; // roster lock: campaign ground not held, or the daily's rules
     if (AIR_OPS_UI.has(type) && (gameState.airOpsReadyIn?.[team] ?? 0) > 0) return; // Air Command rearming (also guards hotkeys)
     const cost = UNIT_CONFIG[type].cost;
     if (gameState.money[team] >= cost) {
-      if ([UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NUKE, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.GUNSHIP, UnitType.SATELLITE, UnitType.CRUISE, UnitType.SMOKE].includes(type)) setTargetingInfo({ team, type });
+      if (TARGETED_TYPES.has(type)) setTargetingInfo({ team, type });
       else processSpawn(team, type);
     }
   };
@@ -716,6 +782,20 @@ const App: React.FC = () => {
     return () => { clearTimeout(t); cancelAnimationFrame(raf); };
   }, [showSplash]);
 
+  // War Cards hotkeys. The deal is read through a ref so the listener does not
+  // re-bind on every 10fps snapshot.
+  const humanTeams = SPECTATE ? [] : [Team.WEST, Team.EAST].filter(t => t !== cpuTeam && t !== onlineFoe);
+  const playWarCard = (team: Team, stage: number, index: number) => setCardQueue(prev => [...prev, { team, stage, index }]);
+  const cardKeyRef = useRef<(code: string) => boolean>(() => false);
+  cardKeyRef.current = (code) => {
+    for (const team of humanTeams) {
+      const offer = gameState.cards?.[team].offer;
+      const i = cardKeysFor(team, humanTeams).findIndex(([c]) => c === code);
+      if (offer && i >= 0) { playWarCard(team, offer.stage, i); return true; }
+    }
+    return false;
+  };
+
   // Keyboard spawning: number row buys for the player's side. Ref keeps the
   // listener stable while handleSpawnRequest is recreated every render.
   const spawnReqRef = useRef(handleSpawnRequest);
@@ -729,6 +809,7 @@ const App: React.FC = () => {
       // Match by physical key position (e.code), not the emitted character, so the
       // number-row hotkeys work on AZERTY/QWERTZ and other layouts where the top row
       // emits &é"'(- etc. rather than 1-0. CrazyGames requires layout-agnostic keys.
+      if (cardKeyRef.current(e.code)) return;
       if (e.code === 'KeyP') { setPaused(prev => !prev); return; }
       const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
       const type = digit ? SPAWN_HOTKEYS[digit] : undefined;
@@ -740,18 +821,9 @@ const App: React.FC = () => {
   }, [showSplash, playerSide]);
 
   const processSpawn = (team: Team, type: UnitType, absolutePos?: { x: number, y: number }) => {
-    const cost = UNIT_CONFIG[type].cost;
-    const squadId = Math.random().toString(36).substr(2, 5);
     const lane = laneChoice[team] === 'random' ? undefined : laneChoice[team] as 'top' | 'mid' | 'bot';
-    if (type === UnitType.SOLDIER) {
-      const squad = Array.from({ length: 3 }, (_, i) => ({
-        team, type, squadId, lane,
-        cost: i === 0 ? cost : 0, // Assign full cost to the first unit
-        offset: { x: (i % 2 === 0 ? -8 : 8) + (Math.random() * 4 - 2), y: (Math.floor(i / 2) * 15 - 10) + (Math.random() * 4 - 2) }
-      }));
-      setSpawnQueue(prev => [...prev, ...squad]);
-    } else setSpawnQueue(prev => [...prev, { team, type, cost, absolutePos, lane, squadId: type === UnitType.AIRBORNE ? squadId : undefined }]);
-    // Removed local money deduction; GameCanvas handles it via moneyRef
+    // The sim charges for it and forms the squad (execInput in GameCanvas)
+    setSpawnQueue(prev => [...prev, { team, type, absolutePos, lane }]);
   };
 
   // Stable identity (recreated only when targeting/lane state changes) so the
@@ -764,17 +836,7 @@ const App: React.FC = () => {
     if (targetingInfo) {
       // In 3D, any click returned by onCanvasClick is a valid ground position (x, z).
       // We accept it directly to allow spawning anywhere on the map.
-      if (targetingInfo.type === UnitType.NUKE) {
-        const isWest = targetingInfo.team === Team.WEST;
-        if (isWest && x < 400) return;
-        if (!isWest && x > 400) return;
-      }
-      if (targetingInfo.type === UnitType.BUNKER) {
-        // Bunker must be placed on own side
-        const isWest = targetingInfo.team === Team.WEST;
-        if (isWest && x > 400) return;
-        if (!isWest && x < 400) return;
-      }
+      if (!canPlace(targetingInfo.team, targetingInfo.type, { x, y })) return; // nukes go across the line, bunkers behind it
       processSpawn(targetingInfo.team, targetingInfo.type, { x, y });
       setTargetingInfo(null);
     }
@@ -882,13 +944,13 @@ const App: React.FC = () => {
       <div className="flex flex-col gap-0.5">
         <div className="text-[8px] font-display font-bold text-stone-400 uppercase tracking-[0.2em] text-center border-b border-stone-700/70 pb-0.5">{title}</div>
         <div className="grid grid-cols-2 gap-0.5">
-          {units.filter(({ type }) => factionAllowed(team, type, asym)).map(({ type, label, icon, special }) => (
+          {units.filter(({ type }) => factionAllowed(team, type, effAsym)).map(({ type, label, icon, special }) => (
             <button
               key={type}
               title={label}
               className={`group unit-card ${targetingInfo?.team === team && targetingInfo.type === type ? 'bg-amber-600 animate-pulse' : special ? (isWest ? 'bg-indigo-700' : 'bg-rose-700') : `bg-${colorClass}-800`} hover:opacity-100 text-white px-0.5 py-1 rounded shadow transition-all active:scale-95 flex flex-col items-center border border-white/10 disabled:opacity-30 relative overflow-visible w-11`}
               onClick={() => handleSpawnRequest(team, type)}
-              disabled={money < UNIT_CONFIG[type].cost || cpuTeam === team || (airWait > 0 && AIR_OPS_UI.has(type)) || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(type)) || (campaignBattle?.banned[team]?.includes(type) ?? false)}
+              disabled={money < UNIT_CONFIG[type].cost || cpuTeam === team || (airWait > 0 && AIR_OPS_UI.has(type)) || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(type)) || (banned?.[team]?.includes(type) ?? false)}
             >
               <span className="[&>svg]:w-[13px] [&>svg]:h-[13px]">{icon}</span>
               <span className="font-display font-bold text-[7px] uppercase leading-none mt-0.5 tracking-wide whitespace-nowrap">{label}</span>
@@ -1019,7 +1081,6 @@ const App: React.FC = () => {
   // Commander powers: one prominent group per human-controlled team, centered
   // under the battlefield where they can't be missed.
   const renderCommandBar = () => {
-    const humanTeams = SPECTATE ? [] : [Team.WEST, Team.EAST].filter(t => t !== cpuTeam && t !== onlineFoe);
     if (humanTeams.length === 0) return null;
     // Rally timestamps are SIM time — the sim clock freezes on pause and scales
     // with game speed, so wall-clock comparisons would drift the countdowns.
@@ -1040,7 +1101,8 @@ const App: React.FC = () => {
             <div key={team} className={`flex items-center gap-2 hud-panel rounded-lg border ${compact ? 'px-2 py-1' : 'px-3 py-1.5'} ${cmdHint ? 'border-amber-400 animate-pulse' : 'border-stone-600'}`}>
               <div className={`flex flex-col items-center leading-none ${isWest ? 'text-blue-400' : 'text-red-400'}`}>
                 <span className="text-[11px] font-display font-bold uppercase tracking-[0.2em]">{isWest ? 'West' : 'East'}</span>
-                <span className="text-[8px] font-display text-stone-500 uppercase tracking-[0.2em] mt-0.5">Command</span>
+                {/* The money sits next to the things it buys */}
+                <span data-testid={`cash-${team}`} className={`score-num font-mono font-bold text-amber-300 ${compact ? 'text-xs' : 'text-lg mt-0.5'}`}>${Math.floor(money)}</span>
               </div>
               <button
                 title={econMaxed ? 'Economy fully upgraded' : `Invest $${econCost}: +25% income for the rest of the match`}
@@ -1072,6 +1134,15 @@ const App: React.FC = () => {
       </div>
     );
   };
+
+  const deployButton = (
+    <button
+      className={`font-display cta-pulse bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-95 text-stone-950 font-bold uppercase tracking-[0.25em] rounded border-2 border-amber-300/80 transition-all ${compact ? 'px-6 py-1.5 text-sm' : 'px-12 py-3 text-xl mt-1'}`}
+      onClick={handleStartClick}
+    >
+      ▶ DEPLOY FORCES
+    </button>
+  );
 
   return (
     <div className={`min-h-screen hud-bg text-stone-100 flex flex-col items-center font-serif overflow-hidden ${compact ? 'p-1 justify-start' : 'p-4 justify-center'}`}>
@@ -1117,83 +1188,75 @@ const App: React.FC = () => {
                   <button
                     key={m.type}
                     onClick={() => setMapType(m.type)}
-                    className={`rounded border text-center transition-all ${compact ? 'px-1.5 py-1' : 'px-3 py-2'} ${mapType === m.type ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}
+                    className={`rounded border text-center transition-all overflow-hidden ${compact ? '' : 'pb-1.5'} ${mapType === m.type ? 'border-amber-400 bg-amber-900/60 ring-1 ring-amber-400' : 'border-stone-600 hover:border-stone-300 bg-black/40'}`}
                   >
-                    <div className={`font-display font-bold uppercase tracking-wider whitespace-nowrap ${compact ? 'text-[10px]' : 'text-xs'} ${m.color}`}>{m.label}</div>
-                    {!compact && <div className="text-stone-500 text-[9px] mt-0.5">{m.desc}</div>}
+                    <MapThumb map={m.type} className={`block w-full ${compact ? 'h-4' : 'h-12 mb-1.5'} ${mapType === m.type ? '' : 'opacity-70'}`} />
+                    <div className={`font-display font-bold uppercase tracking-wider whitespace-nowrap ${compact ? 'text-[10px] px-1.5' : 'text-xs px-2'} ${m.color}`}>{m.label}</div>
+                    {!compact && <div className="text-stone-400 text-[9px] mt-0.5 px-1 leading-tight">{m.desc}</div>}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Side & CPU Opponent Selection */}
-            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 flex items-center ${compact ? 'p-1.5 gap-3' : 'p-3 gap-6'}`}>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>Play As</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  <button onClick={() => setPlayerSide(Team.WEST)} className={`rounded border font-bold uppercase text-blue-400 transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'} ${playerSide === Team.WEST ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}>West</button>
-                  <button onClick={() => setPlayerSide(Team.EAST)} className={`rounded border font-bold uppercase text-red-400 transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'} ${playerSide === Team.EAST ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}>East</button>
-                </div>
-              </div>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>Win Mode</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  <button onClick={() => setGameMode('points')} title="First to 100 points wins" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'points' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Points</button>
-                  <button onClick={() => setGameMode('basehp')} title={`Breakthroughs damage the enemy base (${BASE_HP} HP)`} className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'basehp' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Base HP</button>
-                  <button onClick={() => setGameMode('ctf')} title="Nine neutral flags on the field — stand near one to seize it instantly (it turns your colour). Most flags when the 4-minute clock runs out wins (ties go to overtime)" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'ctf' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>⚑ Flags</button>
-                </div>
-                <div data-testid="doctrine" className={`flex justify-center ${compact ? 'gap-1 mt-1' : 'gap-2 mt-2'}`}>
-                  <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${!asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Classic</button>
-                  <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Asymmetric</button>
-                </div>
-              </div>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>CPU Opponent</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  {(['off', 'easy', 'normal', 'hard'] as const).map(l => (
+            {/* Side, opponent and rules. Groups wrap: a fixed row pushed the side
+                picker off the left edge on windows narrower than ~1300px */}
+            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 max-w-full flex flex-wrap items-start justify-center ${compact ? 'p-1.5 gap-x-3 gap-y-1' : 'p-3 gap-x-5 gap-y-3'}`}>
+              <MenuGroup label="Play As" compact={compact}>
+                <button onClick={() => setPlayerSide(Team.WEST)} className={`${menuBtn(playerSide === Team.WEST)} text-blue-400`}>West</button>
+                <button onClick={() => setPlayerSide(Team.EAST)} className={`${menuBtn(playerSide === Team.EAST)} text-red-400`}>East</button>
+              </MenuGroup>
+              <MenuGroup label="CPU Opponent" compact={compact}>
+                {(['off', 'easy', 'normal', 'hard'] as const).map(l => (
+                  <button
+                    key={l}
+                    onClick={() => setCpuLevel(l)}
+                    title={{
+                      off: 'No computer opponent — two-player hotseat',
+                      easy: 'Slow to act, rarely counters your army, never uses commands',
+                      normal: 'Reads your composition, counter-picks and calls strikes',
+                      hard: 'Fast and ruthless: perfect counters, economy & rally usage, and battlefield maneuvers',
+                    }[l]}
+                    className={menuBtn(cpuLevel === l, true)}
+                  >{l}</button>
+                ))}
+              </MenuGroup>
+              <MenuGroup label="Extras" compact={compact}>
+                <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={menuBtn(warCards, true)}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
+                {cpuLevel !== 'off' && (
+                  <button data-testid="fow-toggle" onClick={toggleFow} title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)" className={menuBtn(fow, true)}><Eye size={10} className="inline mr-1 -mt-0.5" />Fog {fow ? 'ON' : 'OFF'}</button>
+                )}
+              </MenuGroup>
+              <MenuGroup label="Win Mode" compact={compact}>
+                <button onClick={() => setGameMode('points')} title="First to 100 points wins" className={menuBtn(gameMode === 'points', true)}>Points</button>
+                <button onClick={() => setGameMode('basehp')} title={`Breakthroughs damage the enemy base (${BASE_HP} HP)`} className={menuBtn(gameMode === 'basehp', true)}>Base HP</button>
+                <button onClick={() => setGameMode('ctf')} title="Nine neutral flags on the field — stand near one to seize it instantly (it turns your colour). Most flags when the 4-minute clock runs out wins (ties go to overtime)" className={menuBtn(gameMode === 'ctf', true)}>⚑ Flags</button>
+              </MenuGroup>
+              <MenuGroup label="Armies" compact={compact} testId="doctrine">
+                <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={menuBtn(!asym, true)}>Classic</button>
+                <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={menuBtn(asym, true)}>Asymmetric</button>
+              </MenuGroup>
+              {cpuLevel !== 'off' && (
+                <MenuGroup label="Enemy Commander" compact={compact} testId="cpu-persona">
+                  {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={l}
-                      onClick={() => setCpuLevel(l)}
-                      title={{
-                        off: 'No computer opponent — two-player hotseat',
-                        easy: 'Slow to act, rarely counters your army, never uses commands',
-                        normal: 'Reads your composition, counter-picks and calls strikes',
-                        hard: 'Fast and ruthless: perfect counters, economy & rally usage, and battlefield maneuvers',
-                      }[l]}
-                      className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${cpuLevel === l ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                    >{l}</button>
+                      key={p}
+                      onClick={() => setCpuPersona(p)}
+                      title={p === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[p].blurb}
+                      className={menuBtn(cpuPersona === p, true)}
+                    >{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : CPU_PERSONALITY[p].name.replace(/[“”]/g, '').split(' ')[0]}</button>
                   ))}
-                </div>
-                {cpuLevel !== 'off' && (
-                  <div className="flex justify-center mt-1.5">
-                    <button
-                      data-testid="fow-toggle"
-                      onClick={toggleFow}
-                      title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)"
-                      className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${fow ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                    ><Eye size={10} className="inline mr-1 -mt-0.5" />Fog of War {fow ? 'ON' : 'OFF'}</button>
-                  </div>
-                )}
-                {cpuLevel !== 'off' && (
-                  <div data-testid="cpu-persona" className={`flex flex-wrap justify-center ${compact ? 'gap-1 mt-1' : 'gap-1.5 mt-2'}`}>
-                    {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
-                      <button
-                        key={p}
-                        onClick={() => setCpuPersona(p)}
-                        title={p === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[p].blurb}
-                        className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-1 text-[10px]'} ${cpuPersona === p ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                      >{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : CPU_PERSONALITY[p].name.replace(/[“”]/g, '').split(' ')[0]}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                </MenuGroup>
+              )}
             </div>
+            {compact && deployButton /* above the fold on a phone */}
           </div>
           <div className={`flex flex-col items-center ${compact ? 'gap-1.5' : 'gap-3 lg:items-start'}`}>
+            <DailyCard op={dailyOp(Date.now())} log={dailyLog} compact={compact} onStart={startDaily} />
+            <ServiceCard career={career} compact={compact} />
             {/* Challenge missions */}
             <div data-testid="challenges" className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 ${compact ? 'p-1.5' : 'p-2.5'}`}>
               <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-1.5'}`}>Challenges</p>
-              <div className={`flex flex-wrap justify-center ${compact ? 'gap-1' : 'gap-2'}`}>
+              <div className={compact ? 'flex flex-wrap justify-center gap-1' : 'grid grid-cols-3 gap-1.5'}>
                 {CHALLENGES.map(c => {
                   const done = challengesDone.includes(c.id);
                   return (
@@ -1201,10 +1264,10 @@ const App: React.FC = () => {
                       key={c.id}
                       onClick={() => startChallenge(c)}
                       title={c.desc}
-                      className={`rounded border text-center transition-all ${compact ? 'px-1.5 py-1' : 'px-3 py-1.5'} ${done ? 'border-green-500/70 bg-green-950/50' : 'border-stone-600 hover:border-amber-400 bg-black/40'}`}
+                      className={`rounded border text-center transition-all ${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'} ${done ? 'border-green-500/70 bg-green-950/50' : 'border-stone-600 hover:border-amber-400 bg-black/40'}`}
                     >
                       <div className={`font-bold uppercase ${compact ? 'text-[9px]' : 'text-[11px]'} ${done ? 'text-green-400' : 'text-stone-200'}`}>{done ? '✓ ' : ''}{c.name}</div>
-                      {!compact && <div className="text-[8px] text-stone-500">{c.desc}</div>}
+                      {!compact && <div className="text-[9px] leading-tight text-stone-400">{c.desc}</div>}
                     </button>
                   );
                 })}
@@ -1263,7 +1326,7 @@ const App: React.FC = () => {
                 <div className="flex flex-col items-center gap-1.5">
                   <span className="text-stone-300 text-[11px]">
                     <span className="text-green-400 font-bold">Opponent connected.</span>
-                    {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
+                    {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
                   </span>
                   {online.role === 'host'
                     ? <span className="text-stone-500 text-[10px]">Map, mode and side follow your menu choices above</span>
@@ -1304,12 +1367,7 @@ const App: React.FC = () => {
             </button>
           </div>
           </div>
-            <button
-              className={`font-display cta-pulse bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-95 text-stone-950 font-bold uppercase tracking-[0.25em] rounded border-2 border-amber-300/80 transition-all ${compact ? 'px-6 py-1.5 text-sm' : 'px-12 py-3 text-xl mt-1'}`}
-              onClick={handleStartClick}
-            >
-              ▶ DEPLOY FORCES
-            </button>
+            {!compact && deployButton}
             {adsReady && (adCashBonus ? (
               <span className="text-emerald-400 text-[11px] font-bold uppercase tracking-widest">✓ +50% starting cash armed for this battle</span>
             ) : (
@@ -1321,9 +1379,9 @@ const App: React.FC = () => {
             {/* These two sit over the brightest part of the painting, so they
                 carry their own ground rather than relying on a text shadow */}
             {!compact && <span className="font-display text-stone-200 text-xs tracking-[0.3em] uppercase bg-black/55 rounded px-3 py-1">Click anywhere to start</span>}
-            <span className={`text-stone-300 tracking-wide text-center bg-black/50 rounded px-3 py-1 ${compact ? 'text-[8px] max-w-sm' : 'text-[10px] max-w-md'}`}>
+            {career.battles === 0 && <span className={`text-stone-300 tracking-wide text-center bg-black/50 rounded px-3 py-1 ${compact ? 'text-[8px] max-w-sm' : 'text-[10px] max-w-md'}`}>
               Buy units from the side panels · click <span className="text-stone-300">your</span> units to give Attack/Hold/Fall Back orders (double-click = all of that type) · click <span className="text-stone-300">enemy</span> units to focus fire
-            </span>
+            </span>}
             {/* Recent battles */}
             {!compact && history.length > 0 && (
               <div data-testid="recent-battles" className="bg-black/70 backdrop-blur-sm rounded-lg border border-stone-700 px-3 py-1.5 flex flex-col gap-0.5 max-w-md">
@@ -1346,7 +1404,7 @@ const App: React.FC = () => {
       )}
 
       <div ref={headerRef} data-testid="hud-header" className={`w-full max-w-5xl flex justify-between items-center hud-panel rounded-lg ${compact ? 'mb-1 p-1.5' : 'mb-3 p-3'}`}>
-        <div className="flex items-center gap-3 text-blue-400"><Shield className={compact ? 'w-4 h-4' : 'w-6 h-6'} /><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>West</h2><p className="text-xs score-num text-blue-200/90 whitespace-nowrap">{gameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.west ?? 0}` : gameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.WEST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.WEST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.WEST])}</p></div></div>
+        <div className="flex items-center gap-3 text-blue-400"><Shield className={compact ? 'w-4 h-4' : 'w-6 h-6'} /><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>West</h2><p className="text-xs score-num text-blue-200/90 whitespace-nowrap">{effGameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.west ?? 0}` : effGameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.WEST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.WEST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.WEST])}</p></div></div>
         <div className="text-center flex flex-col items-center">
           {!compact && <h1 className="text-xl font-display font-bold tracking-[0.2em] hud-title uppercase leading-none mb-1 whitespace-nowrap">East vs West 3D</h1>}
           <div className={`flex items-center ${compact ? 'gap-1' : 'gap-4'}`}>
@@ -1373,9 +1431,14 @@ const App: React.FC = () => {
             )}
             <button onClick={toggleMusic} title={musicOn ? 'Stop battle music' : 'Play battle music'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${musicOn ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Music size={10} />Music</button>
             <button onClick={() => setShowManual(m => !m)} title={showManual ? 'Hide the field manual (objectives & unit intel)' : 'Show the field manual (objectives & unit intel)'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${showManual ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><BookOpen size={10} />Manual</button>
-            <button onClick={cycleCpuLevel} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${cpuLevel !== 'off' ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Cpu size={10} />CPU {cpuLevel.toUpperCase()}</button>
+            <button onClick={cycleCpuLevel} disabled={!!daily} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${effCpu !== 'off' ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Cpu size={10} />CPU {effCpu.toUpperCase()}</button>
             <button onClick={() => setFxPersist(fx === 'high' ? 'low' : 'high')} title={fx === 'high' ? 'Switch to low graphics (no shadows/bloom) for weak devices' : 'Switch to full graphics'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${fx === 'low' ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Sparkles size={10} />FX {fx.toUpperCase()}</button>
             <button onClick={toggleCb} title={cb ? 'Standard team colors' : 'Colorblind assist: East shows as amber in rings, minimap and indicators'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${cb ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Eye size={10} />CB</button>
+            {daily && !showSplash && (
+              <div data-testid="daily-chip" className="flex items-center gap-1 text-amber-300 whitespace-nowrap" title={daily.twists.map(t => t.text).join(' · ')}>
+                <Target size={12} /><span className="text-[10px] font-bold uppercase">Daily #{daily.no}</span>
+              </div>
+            )}
             {activeChallenge && !showSplash && (
               <div data-testid="challenge-chip" className="flex items-center gap-1 text-amber-300" title={activeChallenge.desc}>
                 <Target size={12} />
@@ -1406,7 +1469,7 @@ const App: React.FC = () => {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-3 text-red-400 text-right"><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>East</h2><p className="text-xs score-num text-red-200/90 whitespace-nowrap">{gameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.east ?? 0}` : gameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.EAST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.EAST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.EAST])}</p></div><Sword className={compact ? 'w-4 h-4' : 'w-6 h-6'} /></div>
+        <div className="flex items-center gap-3 text-red-400 text-right"><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>East</h2><p className="text-xs score-num text-red-200/90 whitespace-nowrap">{effGameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.east ?? 0}` : effGameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.EAST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.EAST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.EAST])}</p></div><Sword className={compact ? 'w-4 h-4' : 'w-6 h-6'} /></div>
       </div>
       <div className="relative flex items-center justify-center">
         {!westIsCpu && renderUnitButtons(Team.WEST, westPanelRef)}
@@ -1420,7 +1483,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={cpuLevel === 'off' ? 'normal' : cpuLevel} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : (fow && cpuTeams.length === 1)} asymmetry={onlinePlaying ? online!.config!.asymmetry : asym} onGameOver={handleGameOver} moneyMultByTeam={campaignBattle?.mult} bannedUnits={campaignBattle?.banned} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? undefined} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} />
+          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} debrief={debrief && <>{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} briefing={daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? undefined} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : daily ? true : (warCards && !activeChallenge)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1455,10 +1518,16 @@ const App: React.FC = () => {
               <span className="text-sky-300 text-xs font-bold uppercase animate-pulse">Waiting for opponent… {Math.floor(netWaitMs / 1000)}s</span>
             </div>
           )}
+          <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
+          <CalloutBanner gs={gameState} compact={compact} cb={cb} />
+          {/* Boxed to the canvas: this wrapper also holds the command bar */}
+          <div className="absolute top-0 left-0 pointer-events-none" style={{ width: viewSize.w, height: viewSize.h }}>
+            <CardDraft gs={gameState} humans={humanTeams} compact={compact} onPick={playWarCard} />
+          </div>
           {/* Armed-strike banner: tells the player what to do next (worded for
               their input device) and offers the only cancel path besides Esc */}
           {targetingInfo && (
-            <div data-testid="targeting-banner" className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-stone-950/90 border border-amber-500 rounded-lg px-3 py-1.5 shadow-2xl">
+            <div data-testid="targeting-banner" className={`absolute ${compact ? 'top-9' : 'top-16'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-stone-950/90 border border-amber-500 rounded-lg px-3 py-1.5 shadow-2xl`}>
               <Crosshair size={13} className="text-amber-400 animate-pulse" />
               <span className="text-[11px] text-amber-200 font-bold uppercase whitespace-nowrap">
                 {targetingInfo.type.replace('_', ' ')} armed — {HAS_TOUCH ? 'tap' : 'click'} the battlefield
@@ -1473,7 +1542,7 @@ const App: React.FC = () => {
           )}
           {/* One-time tutorial toast for troop control */}
           {/* CTF scoreboard: flag tallies flanking the match clock */}
-          {gameMode === 'ctf' && gameState.ctf && (
+          {effGameMode === 'ctf' && gameState.ctf && (
             <div data-testid="ctf-clock" className="absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-3 py-1 text-center shadow-xl">
               <span className="text-blue-400 font-black text-sm">⚑ {gameState.ctf.west}</span>
               <span className={`mx-2 font-mono font-bold text-sm ${gameState.ctf.overtime ? 'text-red-400 animate-pulse' : gameState.ctf.timeLeftSec <= 30 ? 'text-amber-300' : 'text-stone-200'}`}>
@@ -1499,7 +1568,7 @@ const App: React.FC = () => {
             );
           })()}
           {troopHint && !selection && !targetingInfo && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-4 py-2 text-[11px] text-amber-200 shadow-xl text-center leading-snug">
+            <div className={`absolute ${compact ? 'top-9' : 'top-16'} left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-4 py-2 text-[11px] text-amber-200 shadow-xl text-center leading-snug`}>
               💡 <strong>Click one of your units</strong> to give it its own orders — Attack, Hold or Fall Back.<br />
               <span className="text-amber-200/70"><strong>Double-click</strong> selects every unit of that type. Esc or a ground click deselects.</span>
             </div>
@@ -1509,8 +1578,8 @@ const App: React.FC = () => {
             const liveIds = selection.ids.filter(id => gameState.units.some(u => u.id === id && u.health > 0));
             if (liveIds.length === 0) return null;
             const isWest = selection.team === Team.WEST;
-            const issue = (order: Stance | null) => setOrderQueue(prev => [...prev, { ids: liveIds, order }]);
-            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell') => setOrderQueue(prev => [...prev, { ids: liveIds, ability }]);
+            const issue = (order: Stance | null) => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, order }]);
+            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell') => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability }]);
             const btn = 'hud-chip px-2 py-1 rounded border text-[10px] font-display font-bold uppercase tracking-wide transition-colors active:scale-95';
             // Ability buttons appear when the selection contains a capable type;
             // disabled (with a countdown) while every such unit is on cooldown
@@ -1526,7 +1595,7 @@ const App: React.FC = () => {
             const c4 = abilityState(UnitType.ENGINEER);
             const hasBunker = selUnits.some(u => u.type === UnitType.BUNKER);
             return (
-              <div className="absolute bottom-[70px] left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl">
+              <div className={`absolute ${humanTeams.length === 1 && gameState.cards?.[humanTeams[0]].offer ? (compact ? 'bottom-[84px]' : 'bottom-[168px]') : 'bottom-[70px]'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl`}>
                 <span className={`text-[11px] font-display font-bold uppercase tracking-wide mr-1 ${isWest ? 'text-blue-400' : 'text-red-400'}`}>
                   {liveIds.length} unit{liveIds.length > 1 ? 's' : ''}
                 </span>
@@ -1557,7 +1626,7 @@ const App: React.FC = () => {
             );
           })()}
           {/* Battle event feed — newest at the bottom, entries fade out after ~8s */}
-          <div data-testid="event-feed" className="absolute bottom-2 left-2 z-40 pointer-events-none flex flex-col gap-0.5 max-w-[46%]">
+          <div data-testid="event-feed" className={`absolute bottom-2 left-2 z-40 pointer-events-none flex-col gap-0.5 max-w-[46%] ${compact && humanTeams.some(t => gameState.cards?.[t].offer) ? 'hidden' : 'flex'}`}>
             {(gameState.events ?? []).slice(-5).map(ev => {
               const age = Date.now() - ev.time;
               if (age > 8000) return null;
@@ -1580,13 +1649,13 @@ const App: React.FC = () => {
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-amber-500 font-bold border-b border-stone-700 pb-1"><Target size={14} /><h3>MISSION OBJECTIVES</h3></div>
           <ul className="text-stone-400 space-y-1 list-disc pl-3">
-            {gameMode === 'basehp' ? (
+            {effGameMode === 'basehp' ? (
               <li><strong className="text-white">Victory:</strong> Break through to damage the enemy base — first base to <span className="text-amber-400">0 HP</span> loses.</li>
             ) : (
               <li><strong className="text-white">Victory:</strong> First team to <span className="text-amber-400">100 Points</span> wins.</li>
             )}
-            <li><strong className="text-white">Scoring:</strong> Units reaching enemy edge {gameMode === 'basehp' ? 'damage the base' : 'score points'} (Tank: 3, Others: 1).</li>
-            <li><strong className="text-white">Match point:</strong> When a side gets {gameMode === 'basehp' ? 'the enemy base down to 15%' : 'to 85 points'}, the side about to lose makes a <span className="text-amber-400">last stand</span>: a free 12s rally surge.</li>
+            <li><strong className="text-white">Scoring:</strong> Units reaching enemy edge {effGameMode === 'basehp' ? 'damage the base' : 'score points'} (Tank: 3, Others: 1).</li>
+            <li><strong className="text-white">Match point:</strong> When a side gets {effGameMode === 'basehp' ? 'the enemy base down to 15%' : 'to 85 points'}, the side about to lose makes a <span className="text-amber-400">last stand</span>: a free 12s rally surge.</li>
             <li><strong className="text-white">Resources:</strong> Money generates automatically over time.</li>
             <li><strong className="text-white">Terrain:</strong> Hills provide <span className="text-amber-400">1.3x Range</span> and <span className="text-amber-400">20% Faster Reload</span>.</li>
             <li><strong className="text-white">Cover:</strong> Trees & Hills provide <span className="text-amber-400">Protection</span>. Units will hide behind trees.</li>

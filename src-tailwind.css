@@ -89,4 +89,66 @@
     100% { opacity: 0; transform: scale(1.04); }
   }
   .matchpoint-in { animation: matchpoint-slam 5s ease-out forwards; }
+
+  /* Streak and first-blood callouts: same language, smaller and quicker */
+  @keyframes callout-slam {
+    0%   { opacity: 0; transform: scale(1.9) skewX(-8deg); }
+    9%   { opacity: 1; transform: scale(0.94) skewX(0deg); }
+    15%  { transform: scale(1); }
+    75%  { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: translateY(-10px); }
+  }
+  .callout-in { animation: callout-slam 2s ease-out forwards; }
+
+  /* A score that changes is remounted (key = value), so this plays per point */
+  @keyframes score-pop {
+    0%   { transform: scale(1.55); filter: brightness(2.2); }
+    100% { transform: scale(1); filter: brightness(1); }
+  }
+  .score-pop { display: inline-block; animation: score-pop 380ms cubic-bezier(.2,.9,.3,1.2); }
+
+  /* A side at match point: its bar throbs */
+  @keyframes bar-critical {
+    0%, 100% { box-shadow: 0 0 0 rgba(251, 191, 36, 0); }
+    50%      { box-shadow: 0 0 14px rgba(251, 191, 36, 0.9); }
+  }
+  .bar-critical { animation: bar-critical 0.9s ease-in-out infinite; }
+
+  /* End screen: the last breakthrough gets a beat on screen before the panel.
+     Opacity starts at 0 but the panel is in the DOM (and readable) at once. */
+  @keyframes debrief-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+  .debrief-veil { animation: debrief-in 700ms ease-out 900ms backwards; }
+  @keyframes medal-in {
+    0%   { opacity: 0; transform: scale(2.4) rotate(-20deg); }
+    70%  { opacity: 1; transform: scale(0.92) rotate(3deg); }
+    100% { opacity: 1; transform: none; }
+  }
+  .medal-in { animation: medal-in 380ms ease-out backwards; }
+  .callout-hold { animation: medal-in 420ms ease-out backwards; }
+
+  /* War Cards: dealt in from below one after another, lift on hover */
+  @keyframes card-deal {
+    0%   { opacity: 0; transform: translateY(90px) rotate(7deg) scale(0.85); }
+    70%  { opacity: 1; transform: translateY(-6px) rotate(-1deg) scale(1.02); }
+    100% { opacity: 1; transform: none; }
+  }
+  .war-card {
+    background: linear-gradient(165deg, rgba(58, 52, 47, 0.97) 0%, rgba(28, 25, 23, 0.97) 60%, rgba(17, 15, 13, 0.97) 100%);
+    box-shadow: 0 0 16px var(--glow), 0 10px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    animation: card-deal 420ms cubic-bezier(.2,.9,.3,1.1) backwards;
+    transition: translate 130ms ease-out, box-shadow 130ms ease-out, filter 130ms ease-out;
+    cursor: pointer;
+  }
+  .war-card:hover, .war-card:focus-visible {
+    translate: 0 -8px;
+    filter: brightness(1.18);
+    box-shadow: 0 0 34px var(--glow), 0 16px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    outline: none;
+  }
+  .war-card:active { translate: 0 -2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .callout-in, .score-pop, .bar-critical, .war-card { animation-duration: 1ms; }
+    .callout-in { animation: none; }
+  }
 }

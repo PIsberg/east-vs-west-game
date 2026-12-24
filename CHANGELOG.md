@@ -1,5 +1,59 @@
 # Changelog
 
+## The Daily Operation (December 2026)
+
+- **One battle a day, the same for everyone.** The date picks the map, the terrain, the enemy commander and two twists: a piece of war gear both sides open with (a Colossus each, shells raining on both armies, four-man squads...) and a rule both sides fight under (no aircraft, no bunkers or guns, a third of the usual funds, fog...). It turns over at midnight UTC and needs no server.
+- **Three stars.** One for winning, one for winning inside six minutes, one for keeping the enemy under a quarter of the way to their win. Your best of the day is kept, a run of days won is counted, and Copy result puts a short summary on the clipboard to send to a friend.
+- **It pays.** The first win of the day is worth 100 XP extra, and there is a thirteenth medal for winning on three days.
+- **Your own settings stay as they were.** The daily brings its own rules and leaves the menu alone.
+- **Fixed: a pause no longer counts toward the battle's duration** on the results screen or in Recent Battles.
+- **Fixed: Rematch forgot what you were playing.** After a challenge it started a free battle without the challenge's rules. It now fights the same challenge, or the same daily, again.
+- **Fixed: online, the buy buttons follow the host's army setting.** A guest whose own menu said Asymmetric saw the wrong buttons in a Classic match, and the other way round.
+
+## A record worth keeping (December 2026)
+
+- **Your battles add up.** Every fight against the CPU or an online opponent pays XP toward 12 ranks, from Recruit to Field Marshal. Harder opponents pay more, a run of wins pays extra, and a loss still pays something.
+- **Twelve medals** for things worth bragging about: a win from a quarter of the match behind, a 14-kill streak, a clean sheet, a victory on all five battlefields. Your rank and medals sit on the menu; hover a medal to see how to earn it. The record lives in this browser only.
+- **The end of a battle feels like one.** The last breakthrough gets a moment on screen before the results come in, a win sets off fireworks (not if your system asks for reduced motion), and the results show what you earned.
+- **Fixed: on phones the results screen was cut off.** The heading and both buttons lay outside the visible area, so there was no way to start a rematch. It now covers the window and scrolls if it must.
+- **Deploy is always in sight on a phone**, directly under the battle settings.
+
+## A menu that shows you the war (December 2026)
+
+- **Battlefields have pictures.** Each map is a small painted scene instead of a word.
+- **First-time players get an opponent.** The CPU was off by default, so pressing Deploy put a new player alone on an empty field. A browser that has never played now starts against Easy; saved choices are untouched.
+- **Nothing hides off the edge.** At 1200 pixels wide the West button sat outside the window, and at 1024 so did East and the win modes. Settings are now labelled groups that wrap to fit.
+
+## Online: your side is yours (December 2026)
+
+- **An opponent running a modified client can no longer command your army or freeze your game.** Orders that arrive over the wire are checked for who sent them and whether they make sense before your battle runs them. Prices, squad sizes and placement are decided by both games instead of being sent along, so nobody can field free tanks or drop them on your base line.
+
+## War Cards (December 2026)
+
+- **Three times a battle, both sides are dealt three cards and keep one.** The deals open when either side is 12%, 38% and 62% of the way to a win (or after 36 seconds, 2 minutes and 3:36 if nobody gets there). Thirteen cards bend the rest of the match: tougher machines, four-man squads, recruits who arrive with a star, crews who bail out of a wreck and fight on, strikes that rearm 40% sooner, $400 on the table right now.
+- **The last deal brings the legends.** A Colossus (a tank 1.65 times the size with four times the armor, worth 8 points if it gets through and $250 to whoever stops it), a free gunship run every 40 seconds, or heavy shells on the enemy army every 13.
+- **Pick with a click or Q, W, E.** Nothing pauses while you choose. In hotseat East drafts with U, I, O. A hand you ignore is settled by the next deal, on its first card. The CPU drafts for itself, and both sides' cards sit under the scoreboard so you can see what you are up against.
+- **On by default**, with a toggle next to the Classic/Asymmetric switch on the menu; online, the host decides. Challenges are played without cards, so existing completions still compare.
+- **Fixed: a promotion no longer costs a unit its bonus HP.** In Asymmetric mode a unit's max HP went back to the standard figure the moment it earned its first star.
+
+## The war waits for you (December 2026)
+
+- **The battle now starts when you press Deploy.** It used to start when the page loaded: the CPU spent the whole time you read the menu buying units and upgrading its economy, so taking a minute to choose a map meant deploying into an army. Match duration no longer counts menu time either.
+
+## A scoreboard you can read (December 2026)
+
+- **The score is on the battlefield.** Two bars grow from each edge toward the middle, with big numbers, a match clock, who is ahead and by how much, and a notch where match point begins. In Base HP mode the same bars are your bases' health. It used to be 12px text in the header.
+- **Your cash sits next to the buttons that spend it**, in the command bar.
+- **Callouts.** First blood, kill streaks (Onslaught, Massacre, Annihilation), aces and nuclear launches slam in under the scoreboard with a drum sting that grows with the moment.
+
+## The battlefield, relit (December 2026)
+
+- **You can finally see who is who.** Units used to be dark grey-green lumps with a coloured ring underneath: the 3D models are part metal, and with nothing in the scene to reflect, metal renders black. Soldiers, tanks, guns and aircraft now wear their side's colour, keep their panel lines, and carry a faint rim light that lifts them off the grass.
+- **Fire burns.** Trees, wrecks, rooftops and napalm used to be flat cones flickering between two oranges. Flames are now grown from moving noise, the flamethrower throws an actual stream, and every blast (shells, mines, missiles, barrels, C4, dying vehicles, the nuke) opens into a rolling fireball that cools to smoke.
+- **Aircraft crash.** A helicopter or fighter that was shot down simply vanished. Now it breaks up in a fireball with burning debris raining down.
+- **Shots look like shots.** Tracers glow at the nose and trail off behind; muzzle flashes are a tongue of gas and a star burst instead of paper triangles. Being hit no longer whites the unit out.
+- **Better light, better trees.** The high-quality renderer had silently lost its tone mapping; it is back, with brighter midtones and warm highlights. Poplars are tapered instead of drainpipes, crowns are shaded top to bottom, boulders sit lower so they hide less, river banks have a broken foam line instead of white stripes, and artillery scorch marks no longer draw a dark ring road across the field.
+
 ## Scoring you can see and hear (October 2026)
 
 - **Breakthroughs land.** A unit reaching the far edge used to just vanish behind a "+1". Now the line flashes a team-colored ring, sparks spray on through it and signal flares climb off it, with a two-note bugle call placed where it happened. A tank's 3-point run gets a bigger burst (24 particles vs 14), a third note and a small camera kick. A wave pouring over the line plays one call, not a dozen.

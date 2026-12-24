@@ -16,7 +16,8 @@ directly — use the seeded RNG and the sim clock.
 `randomSeed()` in `utils/rng.ts` is the one sanctioned `Math.random()`, at the
 seed boundary only; online matches replace it with the host's seed.
 `deriveSeed()` splits one match seed into independent per-domain streams
-(sim/terrain/persona/weather) so they don't mirror each other.
+(sim/terrain/persona/weather/cards) so they don't mirror each other. The Daily
+Operation derives its make-up and its match seed from the day number the same way.
 
 ## Transport
 
@@ -46,6 +47,11 @@ clients build the identical match.
 `host()`/`join()` open the handshake; `setSettings`/`setReady` drive the
 lobby; `beginMatch(config)` starts the scheduler; `onMsg` handles the wire
 protocol (ping/pong for the latency badge, resign, peer-left).
+
+Commands from the peer pass `peerMayIssue` before they reach the scheduler: it
+drops any that name the other side's team or are malformed. Beyond that point
+the sender is no longer known, so every `SimCommand` must carry a `team`.
+smoke23 sends forged commands to prove it.
 
 ## Verification
 

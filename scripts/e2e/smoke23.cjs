@@ -14,6 +14,10 @@
  *      single browser only one page is foreground, so the whole test would
  *      deadlock if that driver broke.
  *
+ *   5. A modified client cannot command the other side or crash it: forged and
+ *      malformed commands sent by the guest are dropped before the host's sim, and the sim itself sets prices and
+ *      placement, so a unit cannot be had free or delivered to the enemy edge.
+ *
  * Loopback = BroadcastChannel, so both pages MUST share one browser process;
  * the throttling-disable flags keep the background page's timers honest.
  */
@@ -44,12 +48,20 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const mkPage = async (role) => {
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(`${role}: ${String(e).slice(0, 200)}`));
-    await p.evaluateOnNewDocument((prefs) => {
+    await p.evaluateOnNewDocument((prefs, asym) => {
+      localStorage.setItem('ewv-asym', asym);
+      // Real matches go through PeerJS's binarypack, which turns an undefined
+      // field into null; BroadcastChannel would keep it. Do the same here, or
+      // this test passes while every purchase is lost over the internet.
+      const nullify = (v) => v === undefined ? null : Array.isArray(v) ? v.map(nullify)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nullify(x)])) : v;
+      const post = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function (m) { return post.call(this, nullify(m)); };
       localStorage.setItem('ewv-fx', 'high');
       localStorage.setItem('ewv-music', '0');
       localStorage.setItem('ewv-hint-troopctl', '1');
       localStorage.setItem('ewv-prefs', JSON.stringify(prefs));
-    }, PREFS[role]);
+    }, PREFS[role], role === 'join' ? '1' : '0');
     await p.goto(`${BASE}&netrole=${role}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     return p;
   };
@@ -62,7 +74,9 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   // Handshake -> auto-ready -> match boot on both pages
   const t0 = Date.now();
   for (const [name, p] of [['host', host], ['guest', guest]]) {
-    await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 })
+    // Timer polling: the default polls on rAF, which the background tab never
+    // gets, and the engine now ticks only once the match has started.
+    await p.waitForFunction('!!window.__ewDebug', { timeout: 60000, polling: 200 })
       .catch(() => { throw new Error(`${name} never reached the battle (lobby handshake failed)`); });
   }
   console.log(`match booted on both tabs in ${Date.now() - t0}ms`);
@@ -72,6 +86,10 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const guestButtons = await guest.evaluate(() =>
     Array.from(document.querySelectorAll('button')).filter(x => ['SQUAD', 'TANK', 'SNIPER'].includes(x.getAttribute('title'))).length);
   if (guestButtons === 0) { console.error('FAIL\n - guest has no spawn buttons (stale cpuLevel pref hid its panel)'); process.exit(1); }
+
+  // The host plays Classic, so the guest's own Asymmetric setting must not take
+  // the satellite and the cruise missile off its panel.
+  const classicOnly = await guest.evaluate(() => ['SAT LASER', 'CRUISE'].filter(t => document.querySelector(`button[title="${t}"]`)));
 
   // Headless lockstep rates swing wildly with machine load (2-40 ticks/s),
   // so poll for tick milestones instead of sleeping fixed amounts. Both tabs
@@ -94,6 +112,8 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   // Cross-spawn through the real net input route (host=WEST, guest=EAST)
   const hostSpawn = await host.evaluate(() => window.__ewDebug.spawnNet('TANK'));
   const guestSpawn = await guest.evaluate(() => window.__ewDebug.spawnNet('SOLDIER'));
+  // ...and once through the button a player presses
+  await guest.evaluate(() => document.querySelector('button[title="SNIPER"]').click());
   // Run until both sims cross at least two 150-tick checksum checkpoints
   const deepEnough = await bothPast(320, 120000);
   const ticksA2 = await tickOf(host), ticksB2 = await tickOf(guest);
@@ -108,6 +128,39 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   }));
   const A = await armies(host);
   const B = await armies(guest);
+
+  // A modified client: the guest (EAST) sends orders for the host's side, and
+  // malformed ones for its own. The host must run none of them.
+  const before = await host.evaluate(() => ({ n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST }));
+  const forged = await guest.evaluate(() => {
+    const s = window.__ewNet.scheduler, step = s.sentThrough + 1;
+    window.__ewNet.transport.send({ v: 1, type: 'cmds', step, commands: [
+      { kind: 'spawn', team: 'WEST', type: 'JEEP', cost: 900 },
+      { kind: 'stance', team: 'WEST', stance: 'retreat' },
+      { kind: 'order', team: 'WEST', ids: window.__ewDebug.unitList.filter(u => u.team === 'WEST').map(u => u.id), ability: 'sell' },
+      { kind: 'spawn', team: 'EAST', type: 'constructor' },
+      { kind: 'spawn', team: 'EAST', type: ['NAPALM'] },
+      { kind: 'spawn', team: 'EAST', type: 'TANK', lane: '__proto__' },
+      { kind: 'order', team: 'EAST', ids: [{}], ability: 'nonsense' },
+      { kind: 'card', team: 'EAST', stage: 0, index: 'length' },
+      null,
+    ] });
+    // Well-formed, but no shop sells it: a tank delivered to West's doorstep,
+    // and the canister an airstrike drops
+    window.__ewNet.transport.send({ v: 1, type: 'cmds', step: step + 1, commands: [
+      { kind: 'spawn', team: 'EAST', type: 'TANK', absolutePos: { x: 40, y: 250 } },
+      { kind: 'spawn', team: 'EAST', type: 'NAPALM', absolutePos: { x: 40, y: 250 } },
+    ] });
+    return { step, tick: (step + 3) * s.stepTicks };
+  });
+  const played = await bothPast(forged.tick + 150, 120000);
+  const after = await host.evaluate((step) => ({
+    n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST,
+    jeep: window.__ewDebug.unitList.some(u => u.type === 'JEEP'),
+    smuggled: window.__ewDebug.unitList.filter(u => u.team === 'EAST' && ['TANK', 'NAPALM'].includes(u.type)).map(u => u.type),
+    took: window.__ewNet.scheduler.trace.filter(t => t.startsWith(`rx:s${step}n`)),
+    desync: !!document.querySelector('[data-testid="desync-overlay"]'),
+  }), forged.step);
   await b.close();
 
   const common = Object.keys(A.checksums).filter(t => t in B.checksums).map(Number).sort((x, y) => x - y);
@@ -121,13 +174,20 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const fail = [];
   if (!advanced) fail.push(`sims never both reached tick 60 (host ${ticksA1}, guest ${ticksB1}) — lockstep gate stuck or a tab is not ticking`);
   if (!deepEnough) fail.push(`sims never both reached tick 320 (host ${ticksA2}, guest ${ticksB2})`);
+  if (classicOnly.length !== 2) fail.push(`in a Classic match the guest is offered only [${classicOnly}] of SAT LASER and CRUISE: its own menu setting decided`);
   if (A.seed !== B.seed) fail.push(`seeds differ (${A.seed} vs ${B.seed}) — start config did not carry the host seed`);
   if (!hostSpawn || !guestSpawn) fail.push('spawnNet hook refused a spawn');
   if (!A.east.includes('SOLDIER')) fail.push("guest's SOLDIER never appeared in the HOST sim — guest->host commands not crossing");
+  if (!A.east.includes('SNIPER') || !B.east.includes('SNIPER')) fail.push(`the guest bought a SNIPER with the button: host sees ${A.east}, guest sees ${B.east}`);
   if (!B.west.includes('TANK')) fail.push("host's TANK never appeared in the GUEST sim — host->guest commands not crossing");
   if (common.length < 2) fail.push(`only ${common.length} common checkpoints — sims barely ran`);
   if (mismatched.length) fail.push(`DESYNC: checkpoint hashes differ at tick ${mismatched[0]}`);
   if (A.desync || B.desync) fail.push('desync overlay is showing');
+  if (!played) fail.push('the match stopped after the guest sent forged commands');
+  if (after.jeep || after.n < before.n || after.money < before.money) fail.push(`the guest commanded the host's side: ${JSON.stringify({ before, after })}`);
+  if (after.smuggled.length) fail.push(`the guest fielded what it cannot buy: ${after.smuggled}`);
+  if (after.took.length) fail.push(`the host accepted forged commands: ${after.took}`);
+  if (after.desync) fail.push('forged commands desynced the match');
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
 
   if (fail.length) { console.error('FAIL\n - ' + fail.join('\n - ')); process.exit(1); }
