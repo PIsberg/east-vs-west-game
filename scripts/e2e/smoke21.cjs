@@ -37,15 +37,23 @@ const puppeteer = require('puppeteer-core');
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction('!!(window.__ewDebug && window.__ewDebug.airOps)', { timeout: 60000 });
 
-  // 0. Sim tempo: a separate speed-1 page (cap-proof, see header), 6s window.
+  // 0. Sim tempo: a separate speed-1 page (cap-proof, see header). Both ends are
+  //    the engine's own tick/time pair, taken as a new snapshot lands. A software
+  //    renderer draws about one frame a second and each advances ~75 ticks, so
+  //    timing from outside was off by up to a frame: 67 to 95 for the same build.
   const pt = await b.newPage();
   await pt.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'low'));
   await pt.goto('http://localhost:3000/east-vs-west-game/?spectate&map=COUNTRYSIDE&speed=1',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pt.waitForFunction('!!(window.__ewDebug && window.__ewDebug.tickCount)', { timeout: 60000 });
-  const t0 = await pt.evaluate(() => ({ tick: __ewDebug.tickCount, ms: Date.now() }));
-  await new Promise(r => setTimeout(r, 6000));
-  const t1 = await pt.evaluate(() => ({ tick: __ewDebug.tickCount, ms: Date.now() }));
+  const nextSnapshot = async () => {
+    const seen = await pt.evaluate(() => __ewDebug.tickCount);
+    const h = await pt.waitForFunction(n => __ewDebug.tickCount !== n && { tick: __ewDebug.tickCount, ms: __ewDebug.elapsedMs }, { timeout: 60000, polling: 50 }, seen);
+    return h.jsonValue();
+  };
+  const t0 = await nextSnapshot();
+  await new Promise(r => setTimeout(r, 15000));
+  const t1 = await nextSnapshot();
   await pt.close();
   const tickRate = (t1.tick - t0.tick) / (t1.ms - t0.ms) * 1000;
 
