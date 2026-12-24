@@ -35,8 +35,10 @@ const puppeteer = require('puppeteer-core');
   await p.evaluate(() => {
     __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
     for (const y of [170, 235, 300]) {
-      __ewDebug.spawn('WEST', 'TANK', 60, y); __ewDebug.spawn('WEST', 'SOLDIER', 105, y + 20);
-      __ewDebug.spawn('EAST', 'TANK', 740, y); __ewDebug.spawn('EAST', 'SOLDIER', 695, y + 20);
+      __ewDebug.spawn('WEST', 'TANK', 60, y); __ewDebug.spawn('EAST', 'TANK', 740, y);
+    }
+    for (const [x, y] of [[25, 225], [25, 265], [95, 245], [130, 225], [130, 265]]) {
+      __ewDebug.spawn('WEST', 'SOLDIER', x, y); __ewDebug.spawn('EAST', 'SOLDIER', 800 - x, y);
     }
   });
   await new Promise(r => setTimeout(r, 4000));
@@ -45,19 +47,22 @@ const puppeteer = require('puppeteer-core');
   // toward its own team colour (blue minus red for West, red minus blue for
   // East); returns the best of the team's spots, i.e. the clearest view.
   // A percentile, not a mean: a soldier covers only part of his box.
+  // The box is sized from the unit's height on screen. It used to be a fixed 14px
+  // around a soldier 14px tall, mostly snow, and the result hung on his pose.
   const sample = async (team, type) => {
-    await p.evaluate(t => { __ewCam.reset(); __ewCam.panTo(t === 'WEST' ? 70 : 730); __ewCam.zoom(0.45); }, team);
+    await p.evaluate((t, z) => { __ewCam.reset(); __ewCam.panTo(t === 'WEST' ? 80 : 720); __ewCam.zoom(z); }, team, type === 'TANK' ? 0.45 : 0.25);
     await new Promise(r => setTimeout(r, 1500));
     const spots = await p.evaluate((team, type) => {
       const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0].getBoundingClientRect();
       return __ewDebug.unitList.filter(u => u.team === team && u.type === type).map(u => {
         const v = __ewCamObj.position.clone().set(u.position.x, type === 'TANK' ? 8 : 11, u.position.y).project(__ewCamObj);
-        return { x: c.left + (v.x + 1) / 2 * c.width, y: c.top + (1 - v.y) / 2 * c.height, on: Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 };
+        const edge = h => __ewCamObj.position.clone().set(u.position.x, h, u.position.y).project(__ewCamObj).y / 2 * c.height;
+        return { r: type === 'TANK' ? 11 : Math.max(5, Math.round((edge(22) - edge(0)) * 0.3)), x: c.left + (v.x + 1) / 2 * c.width, y: c.top + (1 - v.y) / 2 * c.height, on: Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 };
       }).filter(s => s.on);
     }, team, type);
     let best = null;
     for (const at of spots) {
-      const lean = await leanAt(at, type === 'TANK' ? 11 : 7, team === 'WEST' ? 1 : -1);
+      const lean = await leanAt(at, at.r, team === 'WEST' ? 1 : -1);
       if (best === null || lean > best) best = lean;
     }
     return best;

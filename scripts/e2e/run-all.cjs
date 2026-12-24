@@ -56,7 +56,9 @@ for (const t of tests) {
     console.log('PASS');
   } catch (e) {
     failed++;
-    const out = (e.stdout?.toString() || '') + (e.stderr?.toString() || '');
+    // Edge's shutdown chatter would otherwise push the test's own message out
+    const out = ((e.stdout?.toString() || '') + (e.stderr?.toString() || '')).split('\n')
+      .filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).join('\n');
     console.log('FAIL');
     console.log(out.split('\n').slice(-6).join('\n'));
   }

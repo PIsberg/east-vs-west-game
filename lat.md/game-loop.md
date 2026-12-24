@@ -40,6 +40,7 @@ Everything here is lockstep state: hands are drawn from a dedicated seeded
 stream ([[online-play#Determinism foundation]]), a pick travels as a sim command,
 and stage, owned cards and open offers are part of the checksum. An unanswered
 hand is settled by the next deal, so a stalled player cannot hold one open.
+The Daily Operation uses the same path to hand both sides a card on tick 1.
 Bonuses are read where a number is committed rather than written into
 `UNIT_CONFIG`. Covered by smoke30, and by smoke22 with `&cards`.
 

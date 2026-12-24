@@ -16,7 +16,8 @@ directly — use the seeded RNG and the sim clock.
 `randomSeed()` in `utils/rng.ts` is the one sanctioned `Math.random()`, at the
 seed boundary only; online matches replace it with the host's seed.
 `deriveSeed()` splits one match seed into independent per-domain streams
-(sim/terrain/persona/weather) so they don't mirror each other.
+(sim/terrain/persona/weather/cards) so they don't mirror each other. The Daily
+Operation derives its make-up and its match seed from the day number the same way.
 
 ## Transport
 
