@@ -1,5 +1,11 @@
 # Changelog
 
+## A menu that shows you the war (December 2026)
+
+- **Battlefields have pictures.** Each map is a small painted scene instead of a word.
+- **First-time players get an opponent.** The CPU was off by default, so pressing Deploy put a new player alone on an empty field. A browser that has never played now starts against Easy; saved choices are untouched.
+- **Nothing hides off the edge.** At 1200 pixels wide the West button sat outside the window, and at 1024 so did East and the win modes. Settings are now labelled groups that wrap to fit.
+
 ## Online: your side is yours (December 2026)
 
 - **An opponent running a modified client can no longer command your army or freeze your game.** Orders that arrive over the wire are checked for who sent them and whether they make sense before your battle runs them.

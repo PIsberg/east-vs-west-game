@@ -25,7 +25,8 @@
  * a tank (smoke26), units readable in their team colour plus fireballs and
  * flames actually drawn (smoke27), the battlefield scoreboard and kill-streak
  * callouts (smoke28), no sim behind the menu (smoke29), War Cards: the deal,
- * the pick and what each card does (smoke30), box-select and the order panel
+ * the pick and what each card does (smoke30), the menu: nothing cut off,
+ * and a newcomer gets an opponent (smoke31), box-select and the order panel
  * (smoke32), and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

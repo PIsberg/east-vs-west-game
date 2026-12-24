@@ -3,6 +3,7 @@ import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameC
 import type { CpuPersona } from './components/GameCanvas';
 import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CardDraft, cardKeysFor } from './components/WarCards';
+import { MapThumb } from './components/MapThumb';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed } from './constants';
 import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
@@ -196,6 +197,14 @@ const SAVED_PREFS: { playerSide?: string, cpuLevel?: string, gameMode?: string, 
   try { return JSON.parse(localStorage.getItem('ewv-prefs') || '{}') || {}; } catch { return {}; }
 })();
 
+/** One labelled row of buttons in the menu's setup panel */
+const MenuGroup: React.FC<{ label: string; compact: boolean; testId?: string; children: React.ReactNode }> = ({ label, compact, testId, children }) => (
+  <div data-testid={testId}>
+    <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-0.5' : 'mb-1.5'}`}>{label}</p>
+    <div className={`flex flex-wrap justify-center ${compact ? 'gap-1' : 'gap-1.5'}`}>{children}</div>
+  </div>
+);
+
 const App: React.FC = () => {
   const [gameKey, setGameKey] = useState(0);
   // Rewarded-ad bonus: armed on the splash, grants +50% starting cash for the next
@@ -207,6 +216,7 @@ const App: React.FC = () => {
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
+  const menuBtn = (on: boolean, tint = false) => `rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${on ? `border-amber-400 bg-amber-900/60${tint ? ' text-amber-300' : ''}` : `border-stone-600 hover:border-stone-400 bg-black/40${tint ? ' text-stone-400' : ''}`}`;
   const [cardQueue, setCardQueue] = useState<{ team: Team, stage: number, index: number }[]>([]);
   const [selection, setSelection] = useState<{ team: Team, ids: string[] } | null>(null);
   const [stances, setStances] = useState<Record<Team, Stance>>({ [Team.WEST]: 'advance', [Team.EAST]: 'advance' });
@@ -225,8 +235,10 @@ const App: React.FC = () => {
   const [muted, setMuted] = useState(() => soundService.isMuted());
   const [musicOn, setMusicOn] = useState(() => soundService.isMusicOn());
   const [playerSidePref, setPlayerSide] = useState<Team>(SAVED_PREFS.playerSide === Team.EAST ? Team.EAST : Team.WEST);
+  // First visit: a gentle opponent. The default used to be hotseat, so a new
+  // player pressed Deploy and stood alone on an empty field.
   const [cpuLevel, setCpuLevel] = useState<'off' | 'easy' | 'normal' | 'hard'>(
-    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'off')
+    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'easy')
   );
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const fromUrl = URL_PARAMS.get('mode');
@@ -1141,77 +1153,65 @@ const App: React.FC = () => {
                   <button
                     key={m.type}
                     onClick={() => setMapType(m.type)}
-                    className={`rounded border text-center transition-all ${compact ? 'px-1.5 py-1' : 'px-3 py-2'} ${mapType === m.type ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}
+                    className={`rounded border text-center transition-all overflow-hidden ${compact ? '' : 'pb-1.5'} ${mapType === m.type ? 'border-amber-400 bg-amber-900/60 ring-1 ring-amber-400' : 'border-stone-600 hover:border-stone-300 bg-black/40'}`}
                   >
-                    <div className={`font-display font-bold uppercase tracking-wider whitespace-nowrap ${compact ? 'text-[10px]' : 'text-xs'} ${m.color}`}>{m.label}</div>
-                    {!compact && <div className="text-stone-500 text-[9px] mt-0.5">{m.desc}</div>}
+                    <MapThumb map={m.type} className={`block w-full ${compact ? 'h-4' : 'h-12 mb-1.5'} ${mapType === m.type ? '' : 'opacity-70'}`} />
+                    <div className={`font-display font-bold uppercase tracking-wider whitespace-nowrap ${compact ? 'text-[10px] px-1.5' : 'text-xs px-2'} ${m.color}`}>{m.label}</div>
+                    {!compact && <div className="text-stone-400 text-[9px] mt-0.5 px-1 leading-tight">{m.desc}</div>}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Side & CPU Opponent Selection */}
-            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 flex items-center ${compact ? 'p-1.5 gap-3' : 'p-3 gap-6'}`}>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>Play As</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  <button onClick={() => setPlayerSide(Team.WEST)} className={`rounded border font-bold uppercase text-blue-400 transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'} ${playerSide === Team.WEST ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}>West</button>
-                  <button onClick={() => setPlayerSide(Team.EAST)} className={`rounded border font-bold uppercase text-red-400 transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'} ${playerSide === Team.EAST ? 'border-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-400 bg-black/40'}`}>East</button>
-                </div>
-              </div>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>Win Mode</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  <button onClick={() => setGameMode('points')} title="First to 100 points wins" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'points' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Points</button>
-                  <button onClick={() => setGameMode('basehp')} title={`Breakthroughs damage the enemy base (${BASE_HP} HP)`} className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'basehp' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Base HP</button>
-                  <button onClick={() => setGameMode('ctf')} title="Nine neutral flags on the field — stand near one to seize it instantly (it turns your colour). Most flags when the 4-minute clock runs out wins (ties go to overtime)" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${gameMode === 'ctf' ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>⚑ Flags</button>
-                </div>
-                <div data-testid="doctrine" className={`flex justify-center ${compact ? 'gap-1 mt-1' : 'gap-2 mt-2'}`}>
-                  <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${!asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Classic</button>
-                  <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Asymmetric</button>
-                  <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${warCards ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
-                </div>
-              </div>
-              <div>
-                <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>CPU Opponent</p>
-                <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>
-                  {(['off', 'easy', 'normal', 'hard'] as const).map(l => (
+            {/* Side, opponent and rules. Groups wrap: a fixed row pushed the side
+                picker off the left edge on windows narrower than ~1300px */}
+            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 max-w-full flex flex-wrap items-start justify-center ${compact ? 'p-1.5 gap-x-3 gap-y-1' : 'p-3 gap-x-7 gap-y-3'}`}>
+              <MenuGroup label="Play As" compact={compact}>
+                <button onClick={() => setPlayerSide(Team.WEST)} className={`${menuBtn(playerSide === Team.WEST)} text-blue-400`}>West</button>
+                <button onClick={() => setPlayerSide(Team.EAST)} className={`${menuBtn(playerSide === Team.EAST)} text-red-400`}>East</button>
+              </MenuGroup>
+              <MenuGroup label="CPU Opponent" compact={compact}>
+                {(['off', 'easy', 'normal', 'hard'] as const).map(l => (
+                  <button
+                    key={l}
+                    onClick={() => setCpuLevel(l)}
+                    title={{
+                      off: 'No computer opponent — two-player hotseat',
+                      easy: 'Slow to act, rarely counters your army, never uses commands',
+                      normal: 'Reads your composition, counter-picks and calls strikes',
+                      hard: 'Fast and ruthless: perfect counters, economy & rally usage, and battlefield maneuvers',
+                    }[l]}
+                    className={menuBtn(cpuLevel === l, true)}
+                  >{l}</button>
+                ))}
+              </MenuGroup>
+              <MenuGroup label="Win Mode" compact={compact}>
+                <button onClick={() => setGameMode('points')} title="First to 100 points wins" className={menuBtn(gameMode === 'points', true)}>Points</button>
+                <button onClick={() => setGameMode('basehp')} title={`Breakthroughs damage the enemy base (${BASE_HP} HP)`} className={menuBtn(gameMode === 'basehp', true)}>Base HP</button>
+                <button onClick={() => setGameMode('ctf')} title="Nine neutral flags on the field — stand near one to seize it instantly (it turns your colour). Most flags when the 4-minute clock runs out wins (ties go to overtime)" className={menuBtn(gameMode === 'ctf', true)}>⚑ Flags</button>
+              </MenuGroup>
+              <MenuGroup label="Armies" compact={compact} testId="doctrine">
+                <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={menuBtn(!asym, true)}>Classic</button>
+                <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={menuBtn(asym, true)}>Asymmetric</button>
+              </MenuGroup>
+              <MenuGroup label="Extras" compact={compact}>
+                <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={menuBtn(warCards, true)}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
+                {cpuLevel !== 'off' && (
+                  <button data-testid="fow-toggle" onClick={toggleFow} title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)" className={menuBtn(fow, true)}><Eye size={10} className="inline mr-1 -mt-0.5" />Fog of War {fow ? 'ON' : 'OFF'}</button>
+                )}
+              </MenuGroup>
+              {cpuLevel !== 'off' && (
+                <MenuGroup label="Enemy Commander" compact={compact} testId="cpu-persona">
+                  {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={l}
-                      onClick={() => setCpuLevel(l)}
-                      title={{
-                        off: 'No computer opponent — two-player hotseat',
-                        easy: 'Slow to act, rarely counters your army, never uses commands',
-                        normal: 'Reads your composition, counter-picks and calls strikes',
-                        hard: 'Fast and ruthless: perfect counters, economy & rally usage, and battlefield maneuvers',
-                      }[l]}
-                      className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${cpuLevel === l ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                    >{l}</button>
+                      key={p}
+                      onClick={() => setCpuPersona(p)}
+                      title={p === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[p].blurb}
+                      className={menuBtn(cpuPersona === p, true)}
+                    >{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : CPU_PERSONALITY[p].name.replace(/[“”]/g, '').split(' ')[0]}</button>
                   ))}
-                </div>
-                {cpuLevel !== 'off' && (
-                  <div className="flex justify-center mt-1.5">
-                    <button
-                      data-testid="fow-toggle"
-                      onClick={toggleFow}
-                      title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)"
-                      className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${fow ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                    ><Eye size={10} className="inline mr-1 -mt-0.5" />Fog of War {fow ? 'ON' : 'OFF'}</button>
-                  </div>
-                )}
-                {cpuLevel !== 'off' && (
-                  <div data-testid="cpu-persona" className={`flex flex-wrap justify-center ${compact ? 'gap-1 mt-1' : 'gap-1.5 mt-2'}`}>
-                    {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
-                      <button
-                        key={p}
-                        onClick={() => setCpuPersona(p)}
-                        title={p === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[p].blurb}
-                        className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-1 text-[10px]'} ${cpuPersona === p ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}
-                      >{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : CPU_PERSONALITY[p].name.replace(/[“”]/g, '').split(' ')[0]}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                </MenuGroup>
+              )}
             </div>
           </div>
           <div className={`flex flex-col items-center ${compact ? 'gap-1.5' : 'gap-3 lg:items-start'}`}>
