@@ -21,6 +21,13 @@ The first team to reach **100 Points** wins.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
 - **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost.
 
+### War Cards
+Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, or artillery that never stops.
+- Click a card or press **Q / W / E** (in hotseat, East uses **U / I / O**). The battle keeps running while you choose.
+- A hand you leave unanswered is settled by the next deal, on its first card.
+- The chips under the scoreboard show what each side has in play. Hover one to read it.
+- Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
+
 ### 🕹️ Controls
 
 #### Mouse

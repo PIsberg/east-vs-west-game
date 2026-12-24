@@ -124,6 +124,8 @@ export interface Unit {
   lastProgressPos?: Vector2D; // sampled periodically for stuck detection
   stuckSamples?: number;  // consecutive samples with no meaningful progress
   deployed?: boolean;     // APC has already put its squad on the ground
+  hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
+  colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
   // only on those ticks let him drift back toward the enemy in between, so he
@@ -247,6 +249,7 @@ export interface GameState {
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
+  cards?: { [Team.WEST]: CardHand; [Team.EAST]: CardHand }; // undefined = War Cards off
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it
   // Sim clock of this snapshot in ms (tick × SIM_MS_PER_TICK). Every sim-time
   // field in the state (rally, weatherNext, unit stamps) compares against THIS.
@@ -282,7 +285,14 @@ export type SimCommand =
   // stance write from the guest would stomp the host's stance and vice versa.
   | { kind: 'stance'; team: Team; stance: Stance }
   // Focus fire is sim state (targeting reads it), so the click becomes a command
-  | { kind: 'focus'; team: Team; targetId: string };
+  | { kind: 'focus'; team: Team; targetId: string }
+  // War Cards: keep card `index` of deal `stage`. The stage makes a click that
+  // lands after the next deal opened a no-op instead of a pick from it.
+  | { kind: 'card'; team: Team; stage: number; index: number };
+
+// A deal on the table (three card ids from warCards.ts)
+export interface CardOffer { stage: number; ids: string[]; at: number /* sim ms */ }
+export interface CardHand { owned: string[]; offer: CardOffer | null }
 
 export interface CapturePoint {
   x: number;

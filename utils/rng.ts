@@ -44,3 +44,4 @@ export const DOMAIN_SIM = 1;
 export const DOMAIN_TERRAIN = 2;
 export const DOMAIN_PERSONA = 3;
 export const DOMAIN_WEATHER0 = 4;
+export const DOMAIN_CARDS = 16; // 16..21: one stream per deal and side (warCards.ts)

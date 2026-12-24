@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, getFireFx, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL } from '../constants';
 import { FireLayer, Flame } from './FireFx';
+import { COLOSSUS } from '../warCards';
 
 
 interface GameSceneProps {
@@ -1521,7 +1522,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                 }
                 {
                     unit.type === UnitType.TANK && (
-                        <group>
+                        <group scale={unit.colossus ? COLOSSUS.scale : 1}>
                             <group position={[-recoil, 0, 0]}>
                                 <Suspense fallback={null}>
                                     <TankModel unit={unit} />
@@ -2589,18 +2590,19 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             // Health bar: background + fill, only once damaged
             if (u.health < u.maxHealth && h + 1 < MAX_UNIT_INSTANCES) {
                 const frac = Math.max(0, Math.min(1, u.health / u.maxHealth));
-                const y = groundY + yOff + 20;
+                const y = groundY + yOff + (u.colossus ? 42 : 20);
+                const len = u.colossus ? 46 : 20;
                 dummy.rotation.set(0, 0, 0);
 
                 dummy.position.set(u.position.x, y, u.position.y);
-                dummy.scale.set(20, 1, 1);
+                dummy.scale.set(len, 1, 1);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
                 bar.setColorAt(h, col.set('#1c1917'));
                 h++;
 
-                dummy.position.set(u.position.x - 10 + 10 * frac, y, u.position.y + 0.5);
-                dummy.scale.set(Math.max(0.01, 20 * frac), 1, 1);
+                dummy.position.set(u.position.x - (len / 2) * (1 - frac), y, u.position.y + 0.5);
+                dummy.scale.set(Math.max(0.01, len * frac), 1, 1);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
                 bar.setColorAt(h, col.set(frac > 0.6 ? '#22c55e' : frac > 0.3 ? '#eab308' : '#ef4444'));

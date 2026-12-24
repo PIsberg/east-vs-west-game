@@ -45,6 +45,7 @@ export interface LobbySettings {
   mode: string;         // GameMode value
   asymmetry: boolean;
   fogOfWar: boolean;
+  warCards: boolean;
   hostTeam: 'WEST' | 'EAST';
 }
 

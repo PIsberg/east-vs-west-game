@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
 import type { CpuPersona } from './components/GameCanvas';
 import { ScoreBoard, CalloutBanner } from './components/BattleHud';
+import { CardDraft, cardKeysFor } from './components/WarCards';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed } from './constants';
 import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
@@ -206,6 +207,7 @@ const App: React.FC = () => {
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
+  const [cardQueue, setCardQueue] = useState<{ team: Team, stage: number, index: number }[]>([]);
   const [selection, setSelection] = useState<{ team: Team, ids: string[] } | null>(null);
   const [stances, setStances] = useState<Record<Team, Stance>>({ [Team.WEST]: 'advance', [Team.EAST]: 'advance' });
   const [gameState, setGameState] = useState<GameState>({
@@ -264,6 +266,11 @@ const App: React.FC = () => {
     try { return localStorage.getItem('ewv-asym') === '1'; } catch { return false; }
   });
   const setAsymPersist = (v: boolean) => { setAsym(v); try { localStorage.setItem('ewv-asym', v ? '1' : '0'); } catch { /* ignore */ } };
+  // War Cards: three mid-match drafts per side (warCards.ts). On by default.
+  const [warCards, setWarCards] = useState<boolean>(() => {
+    try { return localStorage.getItem('ewv-cards') !== '0'; } catch { return true; }
+  });
+  const toggleWarCards = () => setWarCards(v => { const n = !v; try { localStorage.setItem('ewv-cards', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   // Colorblind-assist: East reads as amber across rings/minimap/pips/flags
   const [cb, setCb] = useState<boolean>(() => {
     try { return localStorage.getItem('ewv-cb') === '1'; } catch { return false; }
@@ -337,11 +344,11 @@ const App: React.FC = () => {
   // The host's regular menu picks ARE the lobby settings — stream them over
   useEffect(() => {
     session?.setSettings({
-      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow,
+      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow, warCards,
       hostTeam: playerSidePref === Team.EAST ? 'EAST' : 'WEST',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, mapType, gameMode, asym, fow, playerSidePref]);
+  }, [session, mapType, gameMode, asym, fow, warCards, playerSidePref]);
 
   // lobby -> playing: boot the engine on the shared config (fresh mount = the
   // seed, banlists and lockstep all apply cleanly; same pattern as challenges)
@@ -398,6 +405,7 @@ const App: React.FC = () => {
   const clearSpawnQueueCb = useCallback(() => setSpawnQueue([]), []);
   const clearCommandQueueCb = useCallback(() => setCommandQueue([]), []);
   const clearOrderQueueCb = useCallback(() => setOrderQueue([]), []);
+  const clearCardQueueCb = useCallback(() => setCardQueue([]), []);
   const onSelectUnitsCb = useCallback((team: Team, ids: string[]) => {
     setSelection(ids.length ? { team, ids } : null);
     if (ids.length) {
@@ -570,7 +578,7 @@ const App: React.FC = () => {
     setAdCashBonus(false);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
   };
 
   // ── Campaign actions ─────────────────────────────────────────────────────
@@ -592,7 +600,7 @@ const App: React.FC = () => {
     setCampaignReturn(null);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
     handleStartClick();
   };
 
@@ -717,6 +725,20 @@ const App: React.FC = () => {
     return () => { clearTimeout(t); cancelAnimationFrame(raf); };
   }, [showSplash]);
 
+  // War Cards hotkeys. The deal is read through a ref so the listener does not
+  // re-bind on every 10fps snapshot.
+  const humanTeams = SPECTATE ? [] : [Team.WEST, Team.EAST].filter(t => t !== cpuTeam && t !== onlineFoe);
+  const playWarCard = (team: Team, stage: number, index: number) => setCardQueue(prev => [...prev, { team, stage, index }]);
+  const cardKeyRef = useRef<(code: string) => boolean>(() => false);
+  cardKeyRef.current = (code) => {
+    for (const team of humanTeams) {
+      const offer = gameState.cards?.[team].offer;
+      const i = cardKeysFor(team, humanTeams).findIndex(([c]) => c === code);
+      if (offer && i >= 0) { playWarCard(team, offer.stage, i); return true; }
+    }
+    return false;
+  };
+
   // Keyboard spawning: number row buys for the player's side. Ref keeps the
   // listener stable while handleSpawnRequest is recreated every render.
   const spawnReqRef = useRef(handleSpawnRequest);
@@ -730,6 +752,7 @@ const App: React.FC = () => {
       // Match by physical key position (e.code), not the emitted character, so the
       // number-row hotkeys work on AZERTY/QWERTZ and other layouts where the top row
       // emits &é"'(- etc. rather than 1-0. CrazyGames requires layout-agnostic keys.
+      if (cardKeyRef.current(e.code)) return;
       if (e.code === 'KeyP') { setPaused(prev => !prev); return; }
       const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
       const type = digit ? SPAWN_HOTKEYS[digit] : undefined;
@@ -1020,7 +1043,6 @@ const App: React.FC = () => {
   // Commander powers: one prominent group per human-controlled team, centered
   // under the battlefield where they can't be missed.
   const renderCommandBar = () => {
-    const humanTeams = SPECTATE ? [] : [Team.WEST, Team.EAST].filter(t => t !== cpuTeam && t !== onlineFoe);
     if (humanTeams.length === 0) return null;
     // Rally timestamps are SIM time — the sim clock freezes on pause and scales
     // with game speed, so wall-clock comparisons would drift the countdowns.
@@ -1147,6 +1169,7 @@ const App: React.FC = () => {
                 <div data-testid="doctrine" className={`flex justify-center ${compact ? 'gap-1 mt-1' : 'gap-2 mt-2'}`}>
                   <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${!asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Classic</button>
                   <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={`rounded border font-bold uppercase transition-all ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${asym ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>Asymmetric</button>
+                  <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={`rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'} ${warCards ? 'border-amber-400 bg-amber-900/60 text-amber-300' : 'border-stone-600 hover:border-stone-400 bg-black/40 text-stone-400'}`}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
                 </div>
               </div>
               <div>
@@ -1265,7 +1288,7 @@ const App: React.FC = () => {
                 <div className="flex flex-col items-center gap-1.5">
                   <span className="text-stone-300 text-[11px]">
                     <span className="text-green-400 font-bold">Opponent connected.</span>
-                    {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
+                    {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
                   </span>
                   {online.role === 'host'
                     ? <span className="text-stone-500 text-[10px]">Map, mode and side follow your menu choices above</span>
@@ -1422,7 +1445,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={cpuLevel === 'off' ? 'normal' : cpuLevel} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : (fow && cpuTeams.length === 1)} asymmetry={onlinePlaying ? online!.config!.asymmetry : asym} onGameOver={handleGameOver} moneyMultByTeam={campaignBattle?.mult} bannedUnits={campaignBattle?.banned} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? undefined} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} />
+          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={cpuLevel === 'off' ? 'normal' : cpuLevel} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : (fow && cpuTeams.length === 1)} asymmetry={onlinePlaying ? online!.config!.asymmetry : asym} onGameOver={handleGameOver} moneyMultByTeam={campaignBattle?.mult} bannedUnits={campaignBattle?.banned} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? undefined} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : (warCards && !activeChallenge)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1459,6 +1482,10 @@ const App: React.FC = () => {
           )}
           <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
           <CalloutBanner gs={gameState} compact={compact} cb={cb} />
+          {/* Boxed to the canvas: this wrapper also holds the command bar */}
+          <div className="absolute top-0 left-0 pointer-events-none" style={{ width: viewSize.w, height: viewSize.h }}>
+            <CardDraft gs={gameState} humans={humanTeams} compact={compact} onPick={playWarCard} />
+          </div>
           {/* Armed-strike banner: tells the player what to do next (worded for
               their input device) and offers the only cancel path besides Esc */}
           {targetingInfo && (
@@ -1530,7 +1557,7 @@ const App: React.FC = () => {
             const c4 = abilityState(UnitType.ENGINEER);
             const hasBunker = selUnits.some(u => u.type === UnitType.BUNKER);
             return (
-              <div className="absolute bottom-[70px] left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl">
+              <div className={`absolute ${humanTeams.length === 1 && gameState.cards?.[humanTeams[0]].offer ? (compact ? 'bottom-[84px]' : 'bottom-[168px]') : 'bottom-[70px]'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl`}>
                 <span className={`text-[11px] font-display font-bold uppercase tracking-wide mr-1 ${isWest ? 'text-blue-400' : 'text-red-400'}`}>
                   {liveIds.length} unit{liveIds.length > 1 ? 's' : ''}
                 </span>
@@ -1561,7 +1588,7 @@ const App: React.FC = () => {
             );
           })()}
           {/* Battle event feed — newest at the bottom, entries fade out after ~8s */}
-          <div data-testid="event-feed" className="absolute bottom-2 left-2 z-40 pointer-events-none flex flex-col gap-0.5 max-w-[46%]">
+          <div data-testid="event-feed" className={`absolute bottom-2 left-2 z-40 pointer-events-none flex-col gap-0.5 max-w-[46%] ${compact && humanTeams.some(t => gameState.cards?.[t].offer) ? 'hidden' : 'flex'}`}>
             {(gameState.events ?? []).slice(-5).map(ev => {
               const age = Date.now() - ev.time;
               if (age > 8000) return null;

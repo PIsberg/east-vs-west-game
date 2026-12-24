@@ -1,5 +1,13 @@
 # Changelog
 
+## War Cards (December 2026)
+
+- **Three times a battle, both sides are dealt three cards and keep one.** The deals open when either side is 12%, 38% and 62% of the way to a win (or after 36 seconds, 2 minutes and 3:36 if nobody gets there). Thirteen cards bend the rest of the match: tougher machines, four-man squads, recruits who arrive with a star, crews who bail out of a wreck and fight on, strikes that rearm 40% sooner, $400 on the table right now.
+- **The last deal brings the legends.** A Colossus (a tank 1.65 times the size with four times the armor, worth 8 points if it gets through and $250 to whoever stops it), a free gunship run every 40 seconds, or heavy shells on the enemy army every 13.
+- **Pick with a click or Q, W, E.** Nothing pauses while you choose. In hotseat East drafts with U, I, O. A hand you ignore is settled by the next deal, on its first card. The CPU drafts for itself, and both sides' cards sit under the scoreboard so you can see what you are up against.
+- **On by default**, with a toggle next to the Classic/Asymmetric switch on the menu; online, the host decides. Challenges are played without cards, so existing completions still compare.
+- **Fixed: a promotion no longer costs a unit its bonus HP.** In Asymmetric mode a unit's max HP went back to the standard figure the moment it earned its first star.
+
 ## The war waits for you (December 2026)
 
 - **The battle now starts when you press Deploy.** It used to start when the page loaded: the CPU spent the whole time you read the menu buying units and upgrading its economy, so taking a minute to choose a map meant deploying into an army. Match duration no longer counts menu time either.

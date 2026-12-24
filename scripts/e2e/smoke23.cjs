@@ -62,7 +62,9 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   // Handshake -> auto-ready -> match boot on both pages
   const t0 = Date.now();
   for (const [name, p] of [['host', host], ['guest', guest]]) {
-    await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 })
+    // Timer polling: the default polls on rAF, which the background tab never
+    // gets, and the engine now ticks only once the match has started.
+    await p.waitForFunction('!!window.__ewDebug', { timeout: 60000, polling: 200 })
       .catch(() => { throw new Error(`${name} never reached the battle (lobby handshake failed)`); });
   }
   console.log(`match booted on both tabs in ${Date.now() - t0}ms`);

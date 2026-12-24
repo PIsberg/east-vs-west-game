@@ -405,6 +405,18 @@ class SoundService {
     if (big) { this.trumpet(E5, t + 0.21, 0.26, 0.28 * a, o); this.kick(t + 0.21, 0.4 * a, o); }
   }
 
+  // ── War Cards — a riffle as cards land; a legend gets a low brass swell ───
+  public playCardSound(legend: boolean) {
+    if (!this.ctx || !this.canPlay('card', 250)) return;
+    this.ensureContext();
+    const t = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < 3; i++) this.snare(t + i * 0.07, 0.1);
+    if (legend) {
+      this.kick(t + 0.2, 0.9);
+      this.trumpet(130.8, t + 0.2, 0.9, 0.3); this.trumpet(196, t + 0.2, 0.9, 0.26); this.trumpet(311.1, t + 0.4, 0.8, 0.22);
+    } else this.trumpet(523.25, t + 0.2, 0.12, 0.16);
+  }
+
   // ── Callout stings — a drum hit that grows into a chord with the tier ─────
   public playCalloutSound(tier: 0 | 1 | 2 | 3) {
     if (!this.ctx || !this.canPlay('callout', 900)) return;

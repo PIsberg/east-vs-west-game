@@ -1,4 +1,8 @@
 import React, { useRef, useEffect, useCallback } from 'react';
+import {
+  WAR_CARDS, cardMods, dealDue, dealCards, cpuPick, DEALS, CPU_PICK_DELAY, COLOSSUS, COLOSSUS_BOUNTY, CHEST_CASH,
+  BAILOUT_CREW, FORTRESS_TICKS, STEEL_RAIN_TICKS, STEEL_RAIN, type WarCardId, type CardMods,
+} from '../warCards';
 import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, type Rng } from '../utils/rng';
 import {
   CANVAS_WIDTH,
@@ -492,6 +496,10 @@ interface GameCanvasProps {
   // True while the menu covers the field: the scene mounts and warms up, but
   // the sim does not tick, so the war starts when the player deploys.
   held?: boolean;
+  // War Cards: mid-match drafts (warCards.ts). Both lockstep peers must agree.
+  warCards?: boolean;
+  cardQueue?: { team: Team; stage: number; index: number }[];
+  clearCardQueue?: () => void;
 }
 
 // One weather table per map — the climate has to make sense: Winter snows
@@ -546,6 +554,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   peerChecksumsRef,
   onDesync,
   held,
+  warCards,
+  cardQueue,
+  clearCardQueue,
 }) => {
   const requestRef = useRef<number>(0);
   const [gameOver, setGameOver] = useState<Team | null>(null);
@@ -637,6 +648,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const asymOnRef = useRef(!!asymmetry);
   useEffect(() => { asymOnRef.current = !!asymmetry; }, [asymmetry]);
   // Campaign roster locks per team (empty = everything allowed)
+  // War Cards. Hands and deals are sim state (checksummed); the mods are what
+  // the owned cards add up to, recomputed on each play.
+  const cardsOnRef = useRef(!!warCards);
+  cardsOnRef.current = !!warCards;
+  const cardsRef = useRef<Record<Team, { owned: WarCardId[]; offer: { stage: number; ids: WarCardId[]; at: number; tick: number } | null }>>({
+    [Team.WEST]: { owned: [], offer: null }, [Team.EAST]: { owned: [], offer: null },
+  });
+  const cardModsRef = useRef<Record<Team, CardMods>>({ [Team.WEST]: cardMods([]), [Team.EAST]: cardMods([]) });
+  const cardStageRef = useRef(0);       // deals opened so far
+  const cardDealTickRef = useRef(-1e9); // tick the last one opened
+  const cardClockRef = useRef({         // next run of the repeating legends
+    [Team.WEST]: { fortress: 0, rain: 0 }, [Team.EAST]: { fortress: 0, rain: 0 },
+  });
+
   const bannedRef = useRef(bannedUnits);
   useEffect(() => { bannedRef.current = bannedUnits; }, [bannedUnits]);
   const fogRef = useRef<Record<Team, Uint8Array>>((() => {
@@ -1342,15 +1367,137 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     return MIN_SCALE + t * (MAX_SCALE - MIN_SCALE);
   };
 
-  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane }) => {
+  // Elite Cadre: a fresh unit joins with its first star. A bunker is concrete.
+  const commission = (u: Unit) => {
+    if (!cardModsRef.current[u.team].veterans || !(isSuppressible(u.type) || isMechanical(u.type) || (UNIT_CONFIG[u.type] as any).isFlying)) return;
+    u.veterancy = 1;
+    u.maxHealth = Math.floor(u.maxHealth * 1.1);
+    u.health = u.maxHealth;
+  };
+
+  // Put a card into play. Runs inside the tick only (input pipeline, the CPU's
+  // pick, or a deal nobody answered), so both lockstep peers do it together.
+  const playCard = (team: Team, id: WarCardId) => {
+    const hand = cardsRef.current[team];
+    hand.offer = null;
+    if (hand.owned.includes(id)) return;
+    hand.owned.push(id);
+    cardModsRef.current[team] = cardMods(hand.owned);
+    const now = tickCountRef.current;
+    const edge = team === Team.WEST ? 30 : CANVAS_WIDTH - 30;
+    if (id === 'chest') moneyRef.current[team] += CHEST_CASH;
+    if (id === 'armor') {
+      const k = cardModsRef.current[team].machineHp;
+      for (const u of unitsRef.current) {
+        if (u.team !== team || !isMechanical(u.type)) continue;
+        u.hpMult = (u.hpMult ?? 1) * k;
+        u.maxHealth *= k; u.health *= k;
+      }
+    }
+    if (id === 'reserve') {
+      spawnUnit(team, UnitType.TANK);
+      for (const lane of ['top', 'bot'] as const) {
+        const squadId = simId();
+        for (let i = 0; i < 3; i++) spawnUnit(team, UnitType.SOLDIER, { squadId, lane });
+      }
+    }
+    if (id === 'colossus') {
+      const at = unitsRef.current.length;
+      spawnUnit(team, UnitType.TANK, { absolutePos: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 } });
+      const u = unitsRef.current[at];
+      if (u) {
+        u.colossus = true;
+        u.hpMult = (u.hpMult ?? 1) * COLOSSUS.hp;
+        u.maxHealth *= COLOSSUS.hp; u.health = u.maxHealth;
+        u.speedMult = (u.speedMult ?? 1) * COLOSSUS.speed;
+        u.width *= COLOSSUS.scale; u.height *= COLOSSUS.scale;
+      }
+      shakeRef.current = Math.max(shakeRef.current, 6);
+    }
+    if (id === 'fortress') cardClockRef.current[team].fortress = now + 150;
+    if (id === 'steelrain') cardClockRef.current[team].rain = now + 150;
+    const card = WAR_CARDS[id];
+    pushEvent('command', `${teamName(team)} plays ${card.name}`, team);
+    callout(card.suit === 'legend' ? 3 : 0, `${card.icon} ${card.name}`, `${teamName(team)}: ${card.text}`, team);
+    soundService.playCardSound(card.suit === 'legend');
+  };
+
+  // Where a strike does the most good: the foe's ground unit with the most
+  // friends around it. Null when they have nothing on the field.
+  const thickestCluster = (foe: Team): Vector2D | null => {
+    const ground = unitsRef.current.filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying &&
+      u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM);
+    let best: Unit | null = null, most = -1;
+    for (const u of ground) {
+      let n = 0;
+      for (const v of ground) if (Math.abs(v.position.x - u.position.x) < 60 && Math.abs(v.position.y - u.position.y) < 60) n++;
+      if (n > most) { most = n; best = u; }
+    }
+    return best ? { ...best.position } : null;
+  };
+
+  // The War Cards part of a tick: open a deal that has come due, let computer
+  // sides choose, run the legends that repeat.
+  const tickCards = () => {
+    const now = tickCountRef.current;
+    const stage = cardStageRef.current;
+    if (stage < DEALS && now - cardDealTickRef.current > 600) {
+      const progress = gameModeRef.current === 'ctf' ? now / CTF_DURATION_TICKS
+        : Math.max(winProgress(Team.WEST), winProgress(Team.EAST));
+      if (dealDue(stage, progress, now)) {
+        cardStageRef.current = stage + 1;
+        cardDealTickRef.current = now;
+        for (const team of [Team.WEST, Team.EAST]) {
+          const hand = cardsRef.current[team];
+          if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
+          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: simNow(), tick: now };
+        }
+        soundService.playCardSound(false);
+      }
+    }
+    for (const team of cpuRef.current.teams) {
+      const offer = cardsRef.current[team].offer;
+      if (!offer || now - offer.tick < CPU_PICK_DELAY) continue;
+      const army = unitsRef.current.filter(u => u.team === team && u.health > 0).map(u => u.type);
+      playCard(team, offer.ids[cpuPick(simSeedRef.current, team, offer.stage, offer.ids, cpuRef.current.difficulty !== 'easy', army)]);
+    }
+    for (const team of [Team.WEST, Team.EAST]) {
+      const m = cardModsRef.current[team], clock = cardClockRef.current[team];
+      const foe = team === Team.WEST ? Team.EAST : Team.WEST;
+      if (m.fortress && now >= clock.fortress) {
+        const at = thickestCluster(foe);
+        clock.fortress = now + (at ? FORTRESS_TICKS : 120); // nobody to shoot at: look again shortly
+        if (at) spawnUnit(team, UnitType.GUNSHIP, { absolutePos: at, free: true });
+      }
+      if (m.steelrain && now >= clock.rain) {
+        const at = thickestCluster(foe);
+        clock.rain = now + (at ? STEEL_RAIN_TICKS : 120);
+        if (at) for (let k = 0; k < STEEL_RAIN.shells; k++) {
+          const target = { x: at.x + (srand() - 0.5) * 2 * STEEL_RAIN.spread, y: at.y + (srand() - 0.5) * 2 * STEEL_RAIN.spread };
+          const from = { x: target.x - (team === Team.WEST ? 110 : -110), y: 35 };
+          const flight = 40 + k * 9;
+          missilesRef.current.push({
+            id: simId(), team, target, current: from,
+            velocity: { x: (target.x - from.x) / flight, y: (target.y - from.y) / flight },
+            customDamage: STEEL_RAIN.damage, customRadius: STEEL_RAIN.radius,
+          });
+        }
+        if (at) soundService.playRocketSound(at.x);
+      }
+    }
+  };
+
+  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane, free?: boolean }) => {
     const config = UNIT_CONFIG[type] as any;
+    const cards = cardModsRef.current[team];
 
     // Asymmetric rosters: the other side's exclusives are vetoed outright —
     // same return-false-nothing-charged pattern as the gunboat water check.
     // (NAPALM canisters pass: the exclusive is the AIRSTRIKE that drops them.)
-    if (!factionAllowed(team, type, asymOnRef.current)) return false;
+    // `free`: a card's own sortie, outside the roster rules and the rearm clock.
+    if (!options?.free && !factionAllowed(team, type, asymOnRef.current)) return false;
     // Campaign roster locks (no airbase held → no strikes, etc.)
-    if (bannedRef.current?.[team]?.includes(type)) return false;
+    if (!options?.free && bannedRef.current?.[team]?.includes(type)) return false;
 
     // Fog of war: ordnance called onto ground the launching team cannot see
     // scatters off the aim point — scouting before striking is the counterplay
@@ -1381,7 +1528,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Air Command: every air-delivered strike shares one per-team readiness
     // clock — after a launch the squadron rearms before the next can go.
     // Vetoed like the gunboat's water check: return false, nothing is charged.
-    if (AIR_OPS_TYPES.has(type) && options?.absolutePos) {
+    if (AIR_OPS_TYPES.has(type) && options?.absolutePos && !options.free) {
       if (tickCountRef.current < airOpsRef.current[team]) {
         // Feed the rejection only to a human — the CPU checks readiness
         // before rolling, so its rare vetoes shouldn't spam the feed
@@ -1392,7 +1539,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         return false;
       }
       airOpsRef.current[team] = tickCountRef.current +
-        (type === UnitType.NUKE ? AIR_OPS_NUKE_TICKS : AIR_OPS_COOLDOWN_TICKS);
+        Math.round((type === UnitType.NUKE ? AIR_OPS_NUKE_TICKS : AIR_OPS_COOLDOWN_TICKS) * cards.airRearm);
     }
 
     // Cruise missile: launched from a ship somewhere off the bottom edge
@@ -1496,7 +1643,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // baked in; damage/reload/speed ride the unit as multipliers applied at
     // the same commit points as veterancy and the rally surge.
     const mods = asymOnRef.current ? FACTION_MODS[team][type] : undefined;
-    const baseHp = config.health * (mods?.hp ?? 1);
+    const hpMult = (mods?.hp ?? 1) * (isMechanical(type) ? cards.machineHp : 1);
+    const baseHp = config.health * hpMult;
 
     const newUnit: Unit = {
       id: simId(), team, type,
@@ -1508,12 +1656,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       width: config.width, height: config.height,
       spawnTime: simNow(), isInCover: false,
       squadId: options?.squadId,
+      ...(hpMult !== 1 ? { hpMult } : {}),
       ...(mods?.damage ? { dmgMult: mods.damage } : {}),
       ...(mods?.reload ? { reloadMult: mods.reload } : {}),
       ...(mods?.speed ? { speedMult: mods.speed } : {}),
       ...(isBunker ? { buildUntil: simNow() + BUNKER_BUILD_MS, garrison: 0 } : {}),
     };
 
+    if (!isBunker) commission(newUnit);
     unitsRef.current.push(newUnit);
     if (type !== UnitType.NAPALM && type !== UnitType.MINE_PERSONAL && type !== UnitType.MINE_TANK) {
       soundService.playSpawnSound(team === Team.EAST, newUnit.position.x);
@@ -1636,10 +1786,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Deduction lives HERE, not at enqueue: a vetoed spawn (gunboat on dry
         // land, locked air command) must charge nothing, and money is sim
         // state — it only ever moves inside the tick.
-        if (ok !== false && cmd.cost) moneyRef.current[cmd.team] = Math.max(0, moneyRef.current[cmd.team] - cmd.cost);
+        if (ok !== false && cmd.cost) {
+          moneyRef.current[cmd.team] = Math.max(0, moneyRef.current[cmd.team] - cmd.cost);
+          // Conscription: the paid-for man of a squad brings a friend
+          if (cmd.type === UnitType.SOLDIER && cardModsRef.current[cmd.team].extraRifleman) {
+            spawnUnit(cmd.team, UnitType.SOLDIER, { squadId: cmd.squadId, lane: cmd.lane, offset: { x: 0, y: 12 } });
+          }
+        }
         break;
       }
       case 'command': runCommand(cmd.team, cmd.cmd); break;
+      case 'card': {
+        const offer = cardsRef.current[cmd.team].offer;
+        if (offer && offer.stage === cmd.stage && offer.ids[cmd.index]) playCard(cmd.team, offer.ids[cmd.index]);
+        break;
+      }
       case 'order': applyOrder(cmd); break;
       case 'stance':
         // The hard CPU steers its own stance — never let UI state overwrite it
@@ -1661,6 +1822,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     pendingInputsRef.current = q.filter(i => i.tick > nowTick);
     due.forEach(i => execInput(i.cmd));
   };
+
+  useEffect(() => {
+    if (cardQueue && cardQueue.length > 0) {
+      cardQueue.forEach(c => scheduleInput({ kind: 'card', team: c.team, stage: c.stage, index: c.index }));
+      clearCardQueue?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardQueue, clearCardQueue]);
 
   useEffect(() => {
     if (commandQueue.length > 0) {
@@ -1716,6 +1885,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     mixF(rallyRef.current[Team.WEST].until); mixF(rallyRef.current[Team.WEST].readyAt);
     mixF(rallyRef.current[Team.EAST].until); mixF(rallyRef.current[Team.EAST].readyAt);
     mix(airOpsRef.current[Team.WEST]); mix(airOpsRef.current[Team.EAST]);
+    mix(cardStageRef.current);
+    for (const t of [Team.WEST, Team.EAST]) {
+      const hand = cardsRef.current[t];
+      mixS(hand.owned.join()); mixS(hand.offer?.ids.join());
+    }
     mixS(stancesRef.current[Team.WEST]); mixS(stancesRef.current[Team.EAST]);
     const cap = (c: CapturePoint) => { mixS(c.owner ?? ''); mixF(c.progress); };
     cap(captureRef.current); flankCapsRef.current.forEach(cap); goldMinesRef.current.forEach(cap); ctfFlagsRef.current.forEach(cap);
@@ -2195,8 +2369,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (flashOpacity.current > 0) flashOpacity.current -= 0.02; // Flash decay
     // Spawn queue processed in useEffect now to avoid frame-loop race conditions
 
-    moneyRef.current[Team.WEST] += MONEY_PER_TICK * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[Team.WEST]);
-    moneyRef.current[Team.EAST] += MONEY_PER_TICK * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[Team.EAST]);
+    if (cardsOnRef.current && !gameOverRef.current) tickCards();
+
+    for (const t of [Team.WEST, Team.EAST]) {
+      moneyRef.current[t] += MONEY_PER_TICK * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
+    }
 
     // Rally status computed once per tick, read in the unit loop
     const rallyOn: Record<Team, boolean> = {
@@ -3109,8 +3286,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (!isDescent && unit.health > 0 && unit.health < unit.maxHealth &&
           (!unit.lastHitTime || simNow() - unit.lastHitTime > REPAIR_COMBAT_LOCKOUT_MS)) {
         const nearOwnEdge = unit.team === Team.WEST ? unit.position.x < REPAIR_ZONE : unit.position.x > CANVAS_WIDTH - REPAIR_ZONE;
-        if (nearOwnEdge) {
-          unit.health = Math.min(unit.maxHealth, unit.health + REPAIR_PER_TICK);
+        // Field Hospitals: foot troops patch up wherever they are, at half pace
+        const fieldCare = !nearOwnEdge && cardModsRef.current[unit.team].hospital && isSuppressible(unit.type);
+        if (nearOwnEdge || fieldCare) {
+          unit.health = Math.min(unit.maxHealth, unit.health + REPAIR_PER_TICK * (fieldCare ? 0.5 : 1));
           if ((tickCountRef.current + unit.id.charCodeAt(0)) % 90 === 0) {
             particlesRef.current.push({
               id: generateId(),
@@ -3637,6 +3816,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         // Doctrine speed delta (asymmetric mode) — same commit point as rally
         if (unit.speedMult) { moveX *= unit.speedMult; moveY *= unit.speedMult; }
+        if (!config.isFlying) { // Blitz Orders
+          const k = cardModsRef.current[unit.team].groundSpeed;
+          if (k !== 1) { moveX *= k; moveY *= k; }
+        }
         // Cratered ground: wheels and tracks wallow crossing a shell hole
         if (getMoveClass(unit.type) !== 'foot' && cratersRef.current.length > 0) {
           for (const cr of cratersRef.current) {
@@ -3812,8 +3995,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Each soldier manning the bunker adds a gun in a slit — capped, so
         // stuffing the whole army in there buys nothing past the fourth man.
         const manned = Math.min(unit.garrison || 0, BUNKER_GARRISON_MAX);
-        const vetMult = (1 + 0.1 * (unit.veterancy || 0)) * (1 + BUNKER_GARRISON_DAMAGE * manned);
-        const vetReload = (1 - 0.06 * (unit.veterancy || 0)) * (1 - BUNKER_GARRISON_RELOAD * manned); // veterans reload up to 18% faster
+        const cards = cardModsRef.current[unit.team];
+        const vetMult = (1 + 0.1 * (unit.veterancy || 0)) * (1 + BUNKER_GARRISON_DAMAGE * manned) *
+          (isMechanical(unit.type) ? cards.machineDamage : 1) * (unit.colossus ? COLOSSUS.damage : 1);
+        const vetReload = (1 - 0.06 * (unit.veterancy || 0)) * (1 - BUNKER_GARRISON_RELOAD * manned) *
+          (isSuppressible(unit.type) ? cards.footReload : 1); // veterans reload up to 18% faster
 
         if (unit.type === UnitType.ANTI_AIR) {
           // AA targets Drones AND Descending Paratroopers
@@ -4281,7 +4467,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] ? RALLY_RELOAD_MULT : 1));
 
       if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
-        const breakthroughValue = unit.type === UnitType.TANK ? 3 : 1;
+        const breakthroughValue = unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1;
+        // 50% of cost comes back; full refunds let the winning side snowball
+        const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
         if (gameModeRef.current === 'basehp') {
           const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
           baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
@@ -4344,7 +4532,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 80,
           color: '#22c55e',
           size: 6,
-          text: `+$${Math.floor(UNIT_CONFIG[unit.type].cost * 0.5)}`,
+          text: `+$${refund}`,
         });
 
         // Win Condition Check (points mode)
@@ -4352,9 +4540,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           setGameOver(unit.team);
         }
 
-        // Refund logic: 50% of cost — full refunds let the winning side snowball
-        const cost = UNIT_CONFIG[unit.type].cost;
-        moneyRef.current[unit.team] += Math.floor(cost * 0.5);
+        moneyRef.current[unit.team] += refund;
         unit.health = 0;
       }
     });
@@ -4919,7 +5105,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
       // Kill Reward: Award 25% of unit cost to enemy (40% snowballed too hard)
-      const reward = Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
+      const onField = u.position.x >= 0 && u.position.x <= CANVAS_WIDTH;
+      const reward = u.colossus && onField ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
+      if (u.colossus && onField) {
+        callout(2, 'Colossus down', `${teamName(u.team === Team.WEST ? Team.EAST : Team.WEST)} collects $${COLOSSUS_BOUNTY}`, u.team === Team.WEST ? Team.EAST : Team.WEST);
+        fireball(u.position.x, u.position.y, 58);
+        shakeRef.current = Math.max(shakeRef.current, 12);
+      }
       if (reward > 0) {
         const killerTeam = u.team === Team.WEST ? Team.EAST : Team.WEST;
         moneyRef.current[killerTeam] += reward;
@@ -5025,6 +5217,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const onCrossing = terrainRef.current.some(b =>
         (b.type === 'bridge' && Math.abs(u.position.x - b.x) < (b.width || 85) / 2 + 14 && Math.abs(u.position.y - b.y) < (b.height || 40) / 2 + 14) ||
         (b.type === 'river' && !!b.width && Math.abs(u.position.y - b.y) < 12 && Math.abs(u.position.x - b.x) < b.width / 2 + 6));
+      // Bail Out: the crew of a knocked-out vehicle fights on, on foot
+      if (isVehicleDeath && cardModsRef.current[u.team].bailout && u.position.x >= 0 && u.position.x <= CANVAS_WIDTH) {
+        for (let k = 0; k < BAILOUT_CREW; k++) {
+          spawnUnit(u.team, UnitType.SOLDIER, {
+            absolutePos: { x: u.position.x + (k * 2 - 1) * 14, y: Math.max(HORIZON_Y + 12, Math.min(CANVAS_HEIGHT - 12, u.position.y + 10)) },
+          });
+        }
+      }
       if (isVehicleDeath && !onCrossing) {
         // The vehicle stays on the field as a burning hulk: real terrain —
         // infantry cover behind it, vehicles steer around it, and it burns
@@ -5076,7 +5276,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           callout(1, 'Ace', `${teamName(killer.team)} ${unitLabel(killer.type)}: ${killer.kills} kills`, killer.team);
         }
         const bonus = 1 + 0.1 * newVet;
-        killer.maxHealth = Math.floor((UNIT_CONFIG[killer.type] as any).health * bonus);
+        killer.maxHealth = Math.floor((UNIT_CONFIG[killer.type] as any).health * (killer.hpMult ?? 1) * bonus);
         killer.health = Math.min(killer.health + 18, killer.maxHealth);
         particlesRef.current.push({
           id: generateId(),
@@ -5435,7 +5635,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   lane === 'top' ? playTop + srand() * (playH / 3) :
                   lane === 'bot' ? playTop + (2 * playH) / 3 + srand() * (playH / 3) :
                   playTop + srand() * playH;
-                for (let si = 0; si < 3; si++) {
+                const men = cardModsRef.current[ME].extraRifleman ? 4 : 3;
+                for (let si = 0; si < men; si++) {
                   unitsRef.current.push({
                     id: simId(), team: ME, type: UnitType.SOLDIER,
                     position: { x: ME === Team.WEST ? 30 : CANVAS_WIDTH - 30, y: Math.min(CANVAS_HEIGHT - 20, laneY + si * 12) },
@@ -5443,6 +5644,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     attackCooldown: 0, targetId: null, width: soldierCfg.width, height: soldierCfg.height,
                     spawnTime: simNow(), isInCover: false, squadId: sqId
                   });
+                  commission(unitsRef.current[unitsRef.current.length - 1]);
                   statsRef.current[ME].built++;
                   typeStatsRef.current[ME].spawned[UnitType.SOLDIER] = (typeStatsRef.current[ME].spawned[UnitType.SOLDIER] || 0) + 1;
                 }
@@ -5477,7 +5679,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), callout: calloutRef.current, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -5560,6 +5762,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         flyovers: flyoversRef.current.length,
         hero: { WEST: heroRef.current[Team.WEST] && { ...heroRef.current[Team.WEST] }, EAST: heroRef.current[Team.EAST] && { ...heroRef.current[Team.EAST] } },
         callout: calloutRef.current,
+        cards: { WEST: { ...cardsRef.current[Team.WEST] }, EAST: { ...cardsRef.current[Team.EAST] }, on: cardsOnRef.current },
+        // Test hook: put a card straight into play, skipping the deal
+        giveCard: (t: 'WEST' | 'EAST', id: string) => { playCard(t === 'WEST' ? Team.WEST : Team.EAST, id as WarCardId); },
         bestStreak: { WEST: streakRef.current[Team.WEST].best, EAST: streakRef.current[Team.EAST].best },
         matchPoint: { ...matchPointRef.current }, // sim ms each side reached match point (null = not yet)
         lastEvents: eventsRef.current.map(e => e.text), // feed is capped at 8, newest last
@@ -5641,6 +5846,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           stuckSamples: u.stuckSamples || 0, deployed: !!u.deployed,
           buildUntil: u.buildUntil, garrison: u.garrison || 0,
           suppressedUntil: u.suppressedUntil, kills: u.kills || 0,
+          veterancy: u.veterancy || 0, colossus: !!u.colossus,
         })),
         // ── Determinism probes ──────────────────────────────────────────────
         simSeed: simSeedRef.current,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Team, GameState, GameMode } from '../types';
 import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
+import { CardsInPlay } from './WarCards';
 
 // Heads-up display drawn over the battlefield: the scoreboard and the
 // callouts. Pure presentation, fed by the 10fps React snapshot.
@@ -56,6 +57,12 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
   };
 
   return (
+    <>
+    <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
+      <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
+      <span />
+      <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
+    </div>
     <div
       data-testid="scoreboard"
       className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center rounded-lg ${compact ? 'gap-1.5 px-2 py-0.5 w-[52%]' : 'gap-3 px-3 py-1 w-[56%] max-w-[660px]'}`}
@@ -74,6 +81,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
       </div>
       {side(Team.EAST)}
     </div>
+    </>
   );
 };
 

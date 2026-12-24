@@ -114,8 +114,29 @@
   }
   .bar-critical { animation: bar-critical 0.9s ease-in-out infinite; }
 
+  /* War Cards: dealt in from below one after another, lift on hover */
+  @keyframes card-deal {
+    0%   { opacity: 0; transform: translateY(90px) rotate(7deg) scale(0.85); }
+    70%  { opacity: 1; transform: translateY(-6px) rotate(-1deg) scale(1.02); }
+    100% { opacity: 1; transform: none; }
+  }
+  .war-card {
+    background: linear-gradient(165deg, rgba(58, 52, 47, 0.97) 0%, rgba(28, 25, 23, 0.97) 60%, rgba(17, 15, 13, 0.97) 100%);
+    box-shadow: 0 0 16px var(--glow), 0 10px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    animation: card-deal 420ms cubic-bezier(.2,.9,.3,1.1) backwards;
+    transition: translate 130ms ease-out, box-shadow 130ms ease-out, filter 130ms ease-out;
+    cursor: pointer;
+  }
+  .war-card:hover, .war-card:focus-visible {
+    translate: 0 -8px;
+    filter: brightness(1.18);
+    box-shadow: 0 0 34px var(--glow), 0 16px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    outline: none;
+  }
+  .war-card:active { translate: 0 -2px; }
+
   @media (prefers-reduced-motion: reduce) {
-    .callout-in, .score-pop, .bar-critical { animation-duration: 1ms; }
+    .callout-in, .score-pop, .bar-critical, .war-card { animation-duration: 1ms; }
     .callout-in { animation: none; }
   }
 }
