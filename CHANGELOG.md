@@ -1,5 +1,13 @@
 # Changelog
 
+## The battlefield, relit (December 2026)
+
+- **You can finally see who is who.** Units used to be dark grey-green lumps with a coloured ring underneath: the 3D models are part metal, and with nothing in the scene to reflect, metal renders black. Soldiers, tanks, guns and aircraft now wear their side's colour, keep their panel lines, and carry a faint rim light that lifts them off the grass.
+- **Fire burns.** Trees, wrecks, rooftops and napalm used to be flat cones flickering between two oranges. Flames are now grown from moving noise, the flamethrower throws an actual stream, and every blast (shells, mines, missiles, barrels, C4, dying vehicles, the nuke) opens into a rolling fireball that cools to smoke.
+- **Aircraft crash.** A helicopter or fighter that was shot down simply vanished. Now it breaks up in a fireball with burning debris raining down.
+- **Shots look like shots.** Tracers glow at the nose and trail off behind; muzzle flashes are a tongue of gas and a star burst instead of paper triangles. Being hit no longer whites the unit out.
+- **Better light, better trees.** The high-quality renderer had silently lost its tone mapping; it is back, with brighter midtones and warm highlights. Poplars are tapered instead of drainpipes, crowns are shaded top to bottom, boulders sit lower so they hide less, river banks have a broken foam line instead of white stripes, and artillery scorch marks no longer draw a dark ring road across the field.
+
 ## Scoring you can see and hear (October 2026)
 
 - **Breakthroughs land.** A unit reaching the far edge used to just vanish behind a "+1". Now the line flashes a team-colored ring, sparks spray on through it and signal flares climb off it, with a two-note bugle call placed where it happened. A tank's 3-point run gets a bigger burst (24 particles vs 14), a third note and a small camera kick. A wave pouring over the line plays one call, not a dozen.

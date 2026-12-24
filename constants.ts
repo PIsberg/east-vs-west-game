@@ -841,6 +841,9 @@ export const AIR_OPS_NUKE_TICKS = 3600;     // ~60s of silence after a nuke
 // take cover behind it like a rock, vehicles steer around it. It burns hard,
 // then smolders, then sinks away. Life is in ticks (60/s at 1x speed).
 export const WRECK_LIFE_TICKS = 3000;    // ~50s on the field
+// One-shot blast lifetime in ticks. Shared by the engine (spawns with this life)
+// and FireFx.tsx (derives the burn progress from it) — they must agree.
+export const FIREBALL_LIFE = 40;
 export const WRECK_SMOLDER_TICKS = 2300; // below this remaining life the fire dies down
 export const WRECK_MAX = 10;             // field cap — the oldest hulk is cleared first
 

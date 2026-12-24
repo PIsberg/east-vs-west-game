@@ -46,6 +46,7 @@ import {
   CLASS_PROFILE,
   ICE_CROSS_MULT,
   WRECK_LIFE_TICKS,
+  FIREBALL_LIFE,
   WRECK_SMOLDER_TICKS,
   WRECK_MAX,
   AIR_OPS_COOLDOWN_TICKS,
@@ -1631,7 +1632,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // FX telemetry: particles ALIVE decays every tick, so sampling it cannot tell
   // you how big one shot was. These are monotonic counts of what was created.
-  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0 });
+  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0 });
 
   // ── Sim checksum ─────────────────────────────────────────────────────────
   // FNV-1a over everything the simulation owns, hashing float BITS (never
@@ -1738,6 +1739,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const isSearchTick = (u: Unit) =>
       ((tickCountRef.current + u.id.charCodeAt(0) + u.id.charCodeAt(u.id.length - 1)) & 3) === 0;
 
+    // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
+    // the radius of the burning ball in world units. Cosmetic, never sim state.
+    const fireball = (x: number, y: number, r: number, alt = 6) => {
+      fxStatsRef.current.fireballs++;
+      particlesRef.current.push({ id: generateId(), position: { x, y }, life: FIREBALL_LIFE, color: '#f97316', size: r, alt, altVel: 0.35, isFireball: true });
+    };
+
     // Break a battlefield prop: crates splinter, barrels cook off with a small
     // neutral blast (damages both teams, never chains into other barrels).
     const breakProp = (p: TerrainObject) => {
@@ -1746,6 +1754,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       p.health = 720; // debris lingers ~12s, then gets swept from the terrain list
       if (p.type === 'barrel') {
         soundService.playMineExplosion(p.x);
+        fireball(p.x, p.y, 13);
         spatialHash.current.queryCallback(p.x, p.y, 28, u => {
           if (Math.sqrt((u.position.x - p.x) ** 2 + (u.position.y - p.y) ** 2) < 28 && !(UNIT_CONFIG[u.type] as any).isFlying) {
             u.health -= 16;
@@ -2300,6 +2309,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
           // Expanding ground shockwave
           particlesRef.current.push({ id: generateId(), position: { ...m.target }, life: 18, color: '#fef9c3', size: 320, isShockwave: true });
+          // The core, then a crown of secondary fireballs rolling outward
+          fireball(m.target.x, m.target.y, 95, 20);
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2;
+            fireball(m.target.x + Math.cos(a) * 85, m.target.y + Math.sin(a) * 60, 42 + Math.random() * 18, 8);
+          }
           // Initial white-hot flash ring
           for (let p = 0; p < 80; p++) {
             const angle = Math.random() * Math.PI * 2;
@@ -2371,6 +2386,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Explosion particles ( Standard )
         if (!isNuke) {
           particlesRef.current.push({ id: generateId(), position: { ...m.target }, life: 18, color: '#fde68a', size: (radius || 60) * 1.4, isShockwave: true });
+          fireball(m.target.x, m.target.y, Math.min(46, (radius || 60) * 0.5));
           for (let p = 0; p < 20; p++) {
             particlesRef.current.push({
               id: generateId(),
@@ -2560,6 +2576,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           pushEvent('kill', `${teamName(fly.team)} strike aircraft shot down${payloadLost ? ' — payload lost' : ''}`, fly.team);
         }
         soundService.playLargeExplosion(fly.currentX);
+        fireball(fly.currentX, fly.altitudeY, 26, 60);
         // Fireball + burning debris raining from the flight line
         for (let p = 0; p < 10; p++) {
           particlesRef.current.push({
@@ -2859,6 +2876,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           shakeRef.current = Math.max(shakeRef.current, unit.type === UnitType.MINE_TANK ? 6 : 4);
           // Explosion Effect
           particlesRef.current.push({ id: generateId(), position: { ...unit.position }, life: 18, color: '#fdba74', size: radius * 1.8, isShockwave: true });
+          fireball(unit.position.x, unit.position.y, radius * 0.6);
           for (let k = 0; k < 12; k++) {
             particlesRef.current.push({
               id: generateId(),
@@ -4533,6 +4551,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       shakeRef.current = Math.max(shakeRef.current, 6);
       gougeCrater(c.x, c.y, 18);
       particlesRef.current.push({ id: generateId(), position: { x: c.x, y: c.y }, life: 18, color: '#f97316', size: C4_RADIUS, isShockwave: true });
+      fireball(c.x, c.y, C4_RADIUS * 0.5);
       for (let k = 0; k < 14; k++) {
         particlesRef.current.push({
           id: generateId(), position: { x: c.x + (Math.random() - 0.5) * 20, y: c.y + (Math.random() - 0.5) * 20 },
@@ -4707,6 +4726,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (p.explosionRadius) {
           shakeRef.current = Math.max(shakeRef.current, Math.min(5, p.explosionRadius * 0.06));
           particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 14, color: '#fdba74', size: p.explosionRadius * 1.2, isShockwave: true });
+          fireball(p.position.x, p.position.y, p.explosionRadius * 0.42);
           damageBridges(p.position.x, p.position.y, p.explosionRadius, p.damage);
           // Artillery / Heavy Weapon Scorch Mark
           if (p.sourceType === UnitType.ARTILLERY || p.sourceType === UnitType.MISSILE_STRIKE) {
@@ -4861,6 +4881,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Survivors bail out of the wreck — but only if the squad was still
         // aboard; a deployed APC has already put them on the ground.
         soundService.playLargeExplosion(u.position.x);
+        fireball(u.position.x, u.position.y, 24);
         const soldierCfg = UNIT_CONFIG[UnitType.SOLDIER];
         for (let si = 0; si < (u.deployed ? 0 : APC_SQUAD); si++) {
           unitsRef.current.push({
@@ -4878,8 +4899,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             life: 45, color: k % 2 === 0 ? '#ef4444' : '#f97316', size: 8 + Math.random() * 10
           });
         }
-      } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP) {
+      } else if ((UNIT_CONFIG[u.type] as any).isFlying && u.type !== UnitType.DRONE) {
+        // Aircraft used to blink out of the sky without a sound. They break up:
+        // a fireball at altitude, and burning wreckage falling to the ground.
         soundService.playLargeExplosion(u.position.x);
+        fireball(u.position.x, u.position.y, 20, u.type === UnitType.FIGHTER ? 42 : 34);
+        for (let k = 0; k < 14; k++) {
+          particlesRef.current.push({
+            id: generateId(),
+            position: { x: u.position.x + (Math.random() - 0.5) * 18, y: u.position.y + (Math.random() - 0.5) * 12 },
+            velocity: { x: (Math.random() - 0.5) * 1.8, y: (Math.random() - 0.5) * 1.2 },
+            drag: 0.98, life: 34 + Math.random() * 26, color: k % 2 === 0 ? '#f97316' : '#44403c',
+            size: 4 + Math.random() * 5, alt: 34 + Math.random() * 10, altVel: -(0.5 + Math.random() * 0.7),
+          });
+        }
+        particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 500, color: '#1c1917', size: 18, isGroundDecal: true });
+      } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR || u.type === UnitType.TESLA || u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT) {
+        soundService.playLargeExplosion(u.position.x);
+        fireball(u.position.x, u.position.y, u.type === UnitType.JEEP ? 18 : 27);
+        particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 14, color: '#fdba74', size: 34, isShockwave: true });
+        shakeRef.current = Math.max(shakeRef.current, u.type === UnitType.JEEP ? 1.2 : 2.4);
         for (let k = 0; k < 15; k++) {
           particlesRef.current.push({
             id: generateId(),
@@ -5504,6 +5543,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         },
         // Test hook: wound a team's units to a fraction of max HP, so repair and
         // healing behavior can be probed without staging a firefight to cause it.
+        // Outright kill, for tests about what a death looks like (`hurt` stops at 1 HP)
+        kill: (t: 'WEST' | 'EAST', type?: string) => {
+          const team = t === 'WEST' ? Team.WEST : Team.EAST;
+          let n = 0;
+          unitsRef.current.forEach(u => {
+            if (u.team !== team || (type && u.type !== type)) return;
+            u.health = 0; n++;
+          });
+          return n;
+        },
         hurt: (t: 'WEST' | 'EAST', frac: number) => {
           const team = t === 'WEST' ? Team.WEST : Team.EAST;
           let n = 0;

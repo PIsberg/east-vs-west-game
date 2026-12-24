@@ -190,6 +190,7 @@ export interface Particle {
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isCorpse?: boolean; // Fallen infantry body / burnt vehicle wreck
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
+  isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
   text?: string; // For floating text (e.g. Dollar Sign)

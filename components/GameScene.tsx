@@ -4,10 +4,11 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations } from '@react-three/drei';
 import { SkeletonUtils, mergeBufferGeometries } from 'three-stdlib';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
-import { ChromaticAberrationEffect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
+import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, getFireFx, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL } from '../constants';
+import { FireLayer, Flame } from './FireFx';
 
 
 interface GameSceneProps {
@@ -212,14 +213,35 @@ const ShakeRig = ({ shake, children }: { shake?: React.MutableRefObject<number>,
 // a decaying 0..1 ref set by the engine when heavy ordnance bursts in view;
 // the effects stay MOUNTED at weight 0 — swapping composer passes mid-battle
 // causes hitches.
-interface ShockFx { chroma: ChromaticAberrationEffect; hue: HueSaturationEffect; vig: VignetteEffect }
+interface ShockFx { chroma: ChromaticAberrationEffect; grade: GradeEffect; hue: HueSaturationEffect; vig: VignetteEffect }
+// <EffectComposer> forces the renderer to NoToneMapping while it is mounted, and
+// nothing put a tone curve back: the high-FX path clipped every highlight at 1.0
+// and left the midtones where raw linear lighting put them, which is why the
+// battlefield read as murky next to the low-FX path (which kept ACES all along).
+// Filmic shoulder for fire and flashes, lifted mids, and a slight split tone
+// (cool shadows, warm highlights) so the field has depth.
+class GradeEffect extends Effect {
+    constructor(exposure: number) {
+        super('GradeEffect', /* glsl */`
+            uniform float exposure;
+            void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+                vec3 x = max(inputColor.rgb, 0.0) * exposure;
+                x = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+                float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
+                x *= mix(vec3(0.93, 1.0, 1.10), vec3(1.05, 1.0, 0.94), smoothstep(0.03, 0.55, l));
+                outputColor = vec4(x, inputColor.a);
+            }`, { uniforms: new Map([['exposure', new THREE.Uniform(exposure)]]) });
+    }
+}
+const GRADE_EXPOSURE = 1.08;
 // Resting grade: a light vignette and a touch of saturation — the frame gets
 // a focal centre and the field's greens/team colours a little more punch.
 // Shell shock pushes both from these rest values, never from zero.
-const GRADE_SATURATION = 0.07;
+const GRADE_SATURATION = -0.04;
 const GRADE_VIGNETTE = 0.26;
 const makeShockFx = (): ShockFx => ({
     chroma: new ChromaticAberrationEffect({ offset: new THREE.Vector2(0, 0), radialModulation: false, modulationOffset: 0.15 }),
+    grade: new GradeEffect(GRADE_EXPOSURE),
     hue: new HueSaturationEffect({ saturation: GRADE_SATURATION }),
     vig: new VignetteEffect({ offset: 0.32, darkness: GRADE_VIGNETTE }),
 });
@@ -394,10 +416,57 @@ const GEO_PINE_1 = new THREE.ConeGeometry(22, 28, 10);
 const GEO_PINE_2 = new THREE.ConeGeometry(16, 24, 10);
 const GEO_PINE_3 = new THREE.ConeGeometry(10, 20, 10);
 const GEO_CLUMP = new THREE.DodecahedronGeometry(1, 0); // oak canopies + boulders
-const GEO_POPLAR = new THREE.CylinderGeometry(8, 12, 60, 10);
+// Foliage carries a baked vertical gradient (dark skirts, sunlit crowns) in
+// vertex colours, so one flat green still reads as a volume with depth.
+const shadeFoliage = (src: THREE.BufferGeometry, faceted = true): THREE.BufferGeometry => {
+    const g = faceted && src.index ? src.toNonIndexed() : src;
+    if (faceted) g.computeVertexNormals();
+    g.computeBoundingBox();
+    const pos = g.getAttribute('position'), bb = g.boundingBox!;
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        const t = (pos.getY(i) - bb.min.y) / Math.max(0.001, bb.max.y - bb.min.y);
+        const v = 0.55 + 0.75 * t;
+        col[i * 3] = v * (1 + 0.18 * t); col[i * 3 + 1] = v; col[i * 3 + 2] = v * (1 - 0.12 * t);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+};
+// Displace along the radius by a hash of the vertex position, so shared corners
+// move together and the shell stays closed.
+const lumpy = (src: THREE.BufferGeometry, amount: number): THREE.BufferGeometry => {
+    const pos = src.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const h = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719) * 43758.5453;
+        const k = 1 + (h - Math.floor(h) - 0.5) * 2 * amount;
+        pos.setXYZ(i, x * k, y * k, z * k);
+    }
+    return src;
+};
+const LEAF_PINE_1 = shadeFoliage(GEO_PINE_1.clone());
+const LEAF_PINE_2 = shadeFoliage(GEO_PINE_2.clone());
+const LEAF_PINE_3 = shadeFoliage(GEO_PINE_3.clone());
+const LEAF_CANOPY = shadeFoliage(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.13));
+// A poplar is a tall flame of leaves. It was an untapered cylinder, which from
+// the battle camera read as a green drainpipe standing in the field.
+const LEAF_POPLAR = shadeFoliage(new THREE.LatheGeometry([
+    [0.5, -30], [6.5, -27], [10.5, -16], [11.5, -4], [9.5, 9], [6, 21], [2.5, 29], [0, 33],
+].map(([x, y]) => new THREE.Vector2(x, y)), 9));
+const GEO_BOULDER = shadeFoliage(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.2));
 // Cached standard materials keyed by color/emissive — safe to share since
 // props never animate their materials (burning flicker swaps cache entries)
 const MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
+// Same cache, for geometry that carries baked vertex colours (foliage, boulders)
+const shadedMat = (color: string, emissive = '#000000') => {
+    const key = `v|${color}|${emissive}`;
+    let m = MAT_CACHE.get(key);
+    if (!m) {
+        m = new THREE.MeshStandardMaterial({ color, emissive, roughness: 0.95, vertexColors: true });
+        MAT_CACHE.set(key, m);
+    }
+    return m;
+};
 const stdMat = (color: string, emissive = '#000000') => {
     const key = `${color}|${emissive}`;
     let m = MAT_CACHE.get(key);
@@ -459,7 +528,7 @@ const RiverMaterial = shaderMaterial(
       // Rounded cross-section: darker/deeper down the middle, lighter at the banks
       float centre = 1.0 - abs(vUv.x - 0.5) * 2.0;      // 1 mid-channel → 0 at a bank
       vec3 deep    = uColor * 0.72;
-      vec3 shallow = mix(uColor, uFoamColor, 0.35);
+      vec3 shallow = mix(uColor, uFoamColor, 0.12);
       vec3 water   = mix(shallow, deep, smoothstep(0.15, 0.8, centre));
 
       // Soft ripple highlights — smooth bands, not a hard threshold
@@ -469,16 +538,18 @@ const RiverMaterial = shaderMaterial(
       // Foam: a line where the water meets the bank, plus the brightest crests.
       // Kept restrained — heavy bank foam turned the whole channel milky.
       float edgeDist = min(vUv.x, 1.0 - vUv.x);
-      float bankFoam = smoothstep(0.26, 0.03, edgeDist) * (0.5 + 0.5 * surf);
+      // The band's inner edge wanders with the surface noise; as a straight
+      // gradient it read as a white stripe painted down each bank.
+      float bankFoam = smoothstep(0.15, 0.035, edgeDist + (surf - 0.5) * 0.13) * (0.35 + 0.65 * s1);
       float crest    = smoothstep(0.86, 0.99, surf);
-      water = mix(water, uFoamColor, clamp(bankFoam * 0.5 + crest * 0.5, 0.0, 1.0));
+      water = mix(water, uFoamColor, clamp(bankFoam * 0.4 + crest * 0.4, 0.0, 1.0));
 
       // Sparse moving sun-glints
       float glint = smoothstep(0.9, 1.0, noise(vec2(vUv.x * 13.0, vUv.y * 22.0 - uTime * 0.8)));
       water += glint * 0.22;
 
       // Soft edges so the channel melts into its banks
-      float edgeAlpha = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+      float edgeAlpha = smoothstep(0.0, 0.055, edgeDist + (s2 - 0.5) * 0.03);
       gl_FragColor = vec4(water, 0.92 * edgeAlpha);
     }
   `
@@ -679,22 +750,76 @@ const ClickableGroup = ({ onCanvasClick, children, ...props }: any) => {
 };
 
 // -- Reusable Geometries & Materials --
-const GEO_FLASH_CORE = new THREE.ConeGeometry(0.6, 3, 8);
-const GEO_FLASH_OUTER = new THREE.ConeGeometry(1, 4.5, 8, 1, true);
-const GEO_FLASH_BALL = new THREE.SphereGeometry(1, 8, 6);          // gas ball at the bore of a big gun
-const GEO_FLASH_SPIKE = new THREE.PlaneGeometry(3.4, 0.4);         // star-flare blade (scaled by flash size — keep it short or it smears)
-const MAT_FLASH_CORE = new THREE.MeshBasicMaterial({ color: '#fff4c2', transparent: true, opacity: 0.5, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
-// Note: Outer material depends on color prop, so we might need to keep it dynamic or cache by color.
-// But mostly it's yellow/orange.
+// A flash is one draw call: three crossed quads merged into a single geometry,
+// painted from a two-cell atlas (left: the tongue of gas leaving the bore,
+// right: the star burst around it). It used to be cones and a sphere, whose
+// hard silhouettes read as white paper triangles taped to the barrel.
+const flashQuad = (w: number, h: number, u0: number, u1: number, place: (g: THREE.BufferGeometry) => void) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + (u1 - u0) * uv.getX(i));
+    place(g);
+    return g;
+};
+const GEO_FLASH_LIGHT = mergeBufferGeometries([
+    flashQuad(5.4, 2.6, 0, 0.5, g => g.translate(2.2, 0, 0)),
+    flashQuad(5.4, 2.6, 0, 0.5, g => g.rotateX(-Math.PI / 2).translate(2.2, 0, 0)),
+])!;
+const GEO_FLASH_HEAVY = mergeBufferGeometries([
+    GEO_FLASH_LIGHT.clone(),
+    flashQuad(4.6, 4.6, 0.5, 1, g => g.rotateX(-Math.PI / 2).translate(1.1, 0.2, 0)),
+    flashQuad(3.8, 3.8, 0.5, 1, g => g.rotateY(Math.PI / 2).translate(0.9, 0, 0)),
+])!;
+const flashTexture = (() => {
+    let tex: THREE.CanvasTexture | null | undefined;
+    return (): THREE.CanvasTexture | null => {
+        if (tex !== undefined) return tex;
+        tex = null;
+        if (typeof document === 'undefined') return tex;
+        const S = 128;
+        const cv = document.createElement('canvas');
+        cv.width = S * 2; cv.height = S;
+        const ctx = cv.getContext('2d');
+        if (!ctx) return tex;
+        ctx.globalCompositeOperation = 'lighter';
+        const blob = (x: number, y: number, rx: number, ry: number, a: number) => {
+            ctx.save();
+            ctx.translate(x, y); ctx.scale(rx, ry);
+            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+            g.addColorStop(0, `rgba(255,255,255,${a})`);
+            g.addColorStop(0.35, `rgba(255,255,255,${a * 0.45})`);
+            g.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2);
+            ctx.restore();
+        };
+        // Tongue: hot at the bore (left), tapering forward
+        blob(26, S / 2, 26, 30, 1); blob(46, S / 2, 46, 20, 0.9); blob(74, S / 2, 52, 11, 0.7);
+        // Star: soft core with uneven blades
+        ctx.save();
+        ctx.beginPath(); ctx.rect(S, 0, S, S); ctx.clip();
+        blob(S * 1.5, S / 2, 34, 34, 1);
+        for (let i = 0; i < 6; i++) {
+            ctx.save();
+            ctx.translate(S * 1.5, S / 2); ctx.rotate(i * Math.PI / 3 + (i % 2) * 0.25); ctx.translate(-S * 1.5, -S / 2);
+            blob(S * 1.5 + 22, S / 2, 40 - (i % 3) * 8, 5, 0.75);
+            ctx.restore();
+        }
+        ctx.restore();
+        tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    };
+})();
 const FLASH_MAT_CACHE = new Map<string, THREE.Material>();
-const flashMaterial = (color: string, opacity: number) => {
-    const key = `${color}|${opacity}`;
+const flashMaterial = (color: string) => {
+    const key = color;
     let m = FLASH_MAT_CACHE.get(key);
     if (!m) {
         // Additive: a muzzle flash is light, not paint. As a normal-blended
         // solid it read as an opaque orange leaf lying on the hull from the
         // default top-down camera.
-        m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
+        // Pushed past 1.0 so the grade rolls it off to white-hot and bloom sees it.
+        m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#fff3d6'), 0.35).multiplyScalar(2.4), map: flashTexture(), transparent: true, side: THREE.DoubleSide, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
         FLASH_MAT_CACHE.set(key, m);
     }
     return m;
@@ -702,18 +827,14 @@ const flashMaterial = (color: string, opacity: number) => {
 
 // A muzzle flash is burning gas, not a decal: it flickers hard, it is never the
 // same shape twice, and on a big bore it blooms into a star. Anything at or
-// above `size` 2 (tank, artillery, gunboat, AA, bunker) gets the gas ball and
-// the flare blades; a rifle keeps the plain cone.
+// above `size` 2 (tank, artillery, gunboat, AA, bunker) gets the star burst
+// around the bore; a rifle keeps the plain tongue.
 // Still no pointLight — dynamic lights are expensive per-fragment, so bloom on
 // the toneMapped-off geometry sells the light instead.
 const MuzzleFlash = ({ size = 1, color = 'orange' }: { size?: number, color?: string }) => {
     const grp = useRef<THREE.Group>(null);
     const seed = useMemo(() => Math.random(), []);
-    // Opacities are low because the material is ADDITIVE: at the old
-    // normal-blend values a heavy gun's flash saturated to a white triangle
-    // several vehicle-lengths across.
-    const outerMat = useMemo(() => flashMaterial(color, 0.3), [color]);
-    const flareMat = useMemo(() => flashMaterial(color, 0.16), [color]);  // blades stay faint, or they read as a smear
+    const mat = useMemo(() => flashMaterial(color), [color]);
     const heavy = size >= 2;
 
     useFrame(() => {
@@ -728,23 +849,7 @@ const MuzzleFlash = ({ size = 1, color = 'orange' }: { size?: number, color?: st
 
     return (
         <group ref={grp}>
-            {/* Core */}
-            <mesh position={[1.5, 0, 0]} rotation={[0, 0, -Math.PI / 2]} geometry={GEO_FLASH_CORE} material={MAT_FLASH_CORE} />
-            {/* Outer */}
-            <mesh position={[2, 0, 0]} rotation={[0, 0, -Math.PI / 2]} geometry={GEO_FLASH_OUTER} material={outerMat} />
-            {heavy && (
-                <group>
-                    {/* Gas ball hanging at the bore */}
-                    {/* Bigger than the cone is wide: from the default top-down
-                        camera the cone alone reads as a leaf lying on the hull,
-                        while the ball reads as a burst */}
-                    <mesh position={[1.6, 0, 0]} scale={1.15} geometry={GEO_FLASH_BALL} material={outerMat} />
-                    {/* Star flare: blades crossing the muzzle */}
-                    {[0, Math.PI / 2].map((r, i) => (
-                        <mesh key={i} position={[1.8, 0, 0]} rotation={[r, 0, 0]} geometry={GEO_FLASH_SPIKE} material={flareMat} />
-                    ))}
-                </group>
-            )}
+            <mesh geometry={heavy ? GEO_FLASH_HEAVY : GEO_FLASH_LIGHT} material={mat} />
         </group>
     );
 };
@@ -792,8 +897,8 @@ const MODEL_URL = {
 };
 Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
 
-const TEAM_TINT_WEST = '#60a5fa';
-const TEAM_TINT_EAST = '#f87171';
+const TEAM_TINT_WEST = '#4a93ff';
+const TEAM_TINT_EAST = '#ff5a4d';
 // Colorblind-assist: East's identity color becomes amber. Set synchronously in
 // the GameScene body before children render; the Canvas remounts on toggle so
 // every tinted clone and flag re-evaluates.
@@ -821,6 +926,40 @@ const emplacementTint = (team: Team): TintRule[] => [
     { materials: ['Dark'], color: teamTint(team), strength: 0.22 },
 ];
 
+// Paint a model in its team's colour and lift it off the ground it stands on.
+//
+// The pack's GLBs ship metallicFactor 0.4 and the scene has no environment map,
+// so 40% of every surface was reflecting pure black; multiplying a tint into
+// that left soldiers as dark silhouettes and tanks as grey-green lumps, and the
+// ground ring was the only thing telling the sides apart. Now: no metalness, and
+// instead of multiplying, the atlas's LUMINANCE is kept as shading and the team
+// colour supplies the hue, so panel lines and webbing survive while the hull
+// reads blue or red at a glance. The rim term outlines each unit against the
+// turf the way a backlight would (a fragment term, no extra light or pass).
+const withTeamPaint = (mat: THREE.Material, color: string, strength: number): THREE.Material => {
+    const m = mat as THREE.MeshStandardMaterial;
+    if (!m.isMeshStandardMaterial) return mat;
+    m.metalness = 0;
+    m.roughness = Math.max(0.62, m.roughness);
+    const uTeam = { value: new THREE.Color(color) };
+    const uPaint = { value: strength };
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, renderer) => {
+        prev?.call(m, shader, renderer);
+        shader.uniforms.uTeam = uTeam;
+        shader.uniforms.uPaint = uPaint;
+        shader.fragmentShader = 'uniform vec3 uTeam;\nuniform float uPaint;\n' + shader.fragmentShader
+            .replace('#include <color_fragment>', `#include <color_fragment>
+                float paintLum = sqrt(max(0.0, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))));
+                diffuseColor.rgb = mix(diffuseColor.rgb * 1.5, uTeam * (0.32 + 1.15 * paintLum), uPaint);`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+                float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);
+                totalEmissiveRadiance += mix(uTeam, vec3(1.0), 0.35) * rim * 0.55;`);
+    };
+    m.customProgramCacheKey = () => 'teampaint';
+    return m;
+};
+
 // Tinted materials are shared across every unit that wants the same look —
 // a battle of 80 units used to allocate ~4 cloned materials each.
 const TINT_CACHE = new Map<string, THREE.Material>();
@@ -828,9 +967,7 @@ const tintedMaterial = (base: THREE.Material, color: string, strength: number): 
     const key = `${base.uuid}|${color}|${strength}`;
     let m = TINT_CACHE.get(key);
     if (!m) {
-        m = base.clone();
-        const c = (m as any).color;
-        if (c) (m as any).color = c.clone().lerp(new THREE.Color(color), strength);
+        m = withTeamPaint(base.clone(), color, strength);
         TINT_CACHE.set(key, m);
     }
     return m;
@@ -1293,6 +1430,18 @@ const TankModel = ({ unit }: { unit: Unit }) => {
     );
 };
 
+// One shared material: hits land dozens of times a second, and each flash used to
+// allocate its own. Faint on purpose, since a unit under fire has to stay visible.
+let MAT_HIT_FLASH: THREE.SpriteMaterial | null = null;
+const hitFlashMaterial = () => (MAT_HIT_FLASH ??= new THREE.SpriteMaterial({
+    map: puffTexture(), color: '#ffc890', transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+}));
+
+// Napalm pool: tongue offsets and heights, denser and taller toward the middle
+const NAPALM_TONGUES: [number, number, number][] = [
+    [0, 0, 27], [12, 8, 21], [-13, 6, 22], [6, -12, 20], [-9, -12, 21], [25, -3, 16], [-26, -2, 17], [15, 20, 16], [-13, 21, 17], [20, -18, 14], [-21, -17, 14],
+];
+
 const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }: { unit: Unit, terrain: TerrainObject[], onCanvasClick: (x: number, y: number) => void, onUnitClick?: (unit: Unit) => void, focused?: boolean, selected?: boolean }) => {
     const config = UNIT_CONFIG[unit.type] as any;
     const terrainH = getTerrainHeight(unit.position.x, unit.position.y, terrain);
@@ -1427,7 +1576,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                             {/* Charge core sitting in the crown */}
                             <mesh position={[0, 30, 0]} castShadow>
                                 <sphereGeometry args={[5, 16, 16]} />
-                                <meshStandardMaterial color="#e0f2fe" emissive="#e0f2fe" emissiveIntensity={10} />
+                                <meshStandardMaterial color="#e0f2fe" emissive="#7dd3fc" emissiveIntensity={2.6} />
                             </mesh>
                             {/* Orbiting charge sparks */}
                             <group position={[0, 30, 0]} rotation={[0, Date.now() * 0.008, 0]}>
@@ -1650,14 +1799,12 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                 {
                     unit.type === UnitType.NAPALM && (
                         <group>
-                            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-                                <circleGeometry args={[40, 32]} />
-                                <meshBasicMaterial color="#ef4444" opacity={0.4} transparent />
+                            {/* A burning sheet: scorched ground under a scatter of tongues */}
+                            <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                                <circleGeometry args={[44, 32]} />
+                                <meshBasicMaterial color="#1a0d06" opacity={0.6} transparent depthWrite={false} />
                             </mesh>
-                            <mesh position={[0, 10, 0]}>
-                                <sphereGeometry args={[15, 16, 16]} />
-                                <meshStandardMaterial color="#f97316" emissive="#f97316" emissiveIntensity={2} />
-                            </mesh>
+                            {NAPALM_TONGUES.map(([x, z, s], i) => <Flame key={i} position={[x, 0, z]} size={s} />)}
                         </group>
                     )
                 }
@@ -1679,12 +1826,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                             <meshBasicMaterial color={Math.floor(Date.now() / 120) % 2 === 0 ? '#f97316' : '#fbbf24'} toneMapped={false} />
                         </mesh>
                         {/* Flame burst when attacking (emissive, blooms) */}
-                        {firing && (
-                            <mesh position={[13, 11, 1]} scale={1 + 0.4 * Math.sin(Date.now() * 0.05)}>
-                                <sphereGeometry args={[2.2, 6, 6]} />
-                                <meshBasicMaterial color="#f97316" toneMapped={false} transparent opacity={0.85} />
-                            </mesh>
-                        )}
+                        {firing && <Flame position={[12, 11, 1]} size={7} jet={58} />}
                     </group>
                 )}
 
@@ -1932,9 +2074,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                     be a solid red box at 45% opacity, which swallowed the unit
                     whole every time it was shot. */}
                 {isHit && (
-                    <sprite position={[0, 11, 0]} scale={[unit.width * 1.6 + 10, unit.width * 1.6 + 10, 1]}>
-                        <spriteMaterial map={puffTexture()} color="#ffd0a0" transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-                    </sprite>
+                    <sprite position={[0, 11, 0]} scale={[unit.width * 1.3 + 8, unit.width * 1.3 + 8, 1]} material={hitFlashMaterial()} />
                 )}
 
                 {/* Focus-fire marker: spinning red diamond + pulsing ground ring */}
@@ -2151,7 +2291,7 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 // updated imperatively in useFrame. Special cases (beams, text, decals, missiles)
 // stay as individual components — they are rare.
 
-const isSpecialParticle = (p: Particle) => !!(p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isCorpse || p.isShockwave || p.isSkid);
+const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isCorpse || p.isShockwave || p.isSkid);
 
 // Jagged vertical lightning bolt from the sky to a strike point
 const LightningBolt = ({ p }: { p: Particle }) => {
@@ -2327,14 +2467,17 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
                 if (p.size >= 30) {
                     if (d < MAX_FLATS) { // burnt core
                         dummy.position.set(p.position.x, 0.35, p.position.y);
-                        dummy.scale.set(p.size * 0.45, 1, p.size * 0.45);
+                        dummy.scale.set(p.size * 0.38, 1, p.size * 0.38);
                         put(disc, d++, '#0c0a09', alpha, discA);
                     }
                     if (r < MAX_FLATS) { // raised earth rim
                         dummy.position.set(p.position.x, 0.6, p.position.y);
                         dummy.rotation.set(0, 0, 0);
-                        dummy.scale.setScalar(p.size * 0.92);
-                        put(rim, r++, '#44403c', alpha, rimA);
+                        // The lip of the hole itself, not of the whole scorch: at
+                        // 0.92 an artillery mark drew a 100-unit torus that read
+                        // as a dark ring road laid across the battlefield.
+                        dummy.scale.setScalar(p.size * 0.3);
+                        put(rim, r++, '#44403c', alpha * 0.8, rimA);
                     }
                 }
             } else if (p.isSkid) {
@@ -2568,6 +2711,8 @@ const BoxSelect = ({ units, selectTeam, disabled, onBoxSelect, onMarquee, onDrag
 };
 
 // @lat: [[lat.md/rendering#Rendering performance#Instanced particles and projectiles]]
+const HOT_COLORS = new Set(['#f97316', '#fbbf24', '#ef4444', '#fb923c', '#fde68a', '#fed7aa', '#fef08a', '#facc15']);
+const SOOT = new THREE.Color('#1c1512');
 const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
     const meshRef = useRef<THREE.InstancedMesh>(null!);
     const geo = useAlphaGeometry(INST_PARTICLE_GEO, MAX_PARTICLE_INSTANCES);
@@ -2593,6 +2738,9 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
             dummy.updateMatrix();
             mesh.setMatrixAt(count, dummy.matrix);
             colorObj.set(p.color);
+            // Burning puffs start white-hot (past 1.0, so they bloom) and cool to
+            // soot; they used to hold one flat orange until they vanished.
+            if (HOT_COLORS.has(p.color)) colorObj.multiplyScalar(0.25 + 2.6 * fade * fade).lerp(SOOT, (1 - fade) * 0.7);
             mesh.setColorAt(count, colorObj);
             // Ease in over the first few ticks of life so a burst blooms
             alphaAttr.setX(count, Math.min(1, (1 - fade) * 6) * (0.25 + 0.75 * fade) * 0.95);
@@ -2619,9 +2767,37 @@ const MAX_PROJECTILE_INSTANCES = 512;
 // (as an opaque basic material a tank shell read as an orange leaf lying on
 // the grass). 12x8 segments so the stretched slug keeps a round silhouette.
 const INST_PROJECTILE_GEO = new THREE.SphereGeometry(3, 12, 8);
-const INST_PROJECTILE_MAT = new THREE.MeshBasicMaterial({
-    color: 'white', toneMapped: false, transparent: true, opacity: 0.95,
-    blending: THREE.AdditiveBlending, depthWrite: false,
+// A round glows at the nose and trails off behind, and its edge fades with the
+// viewing angle. As a flat-coloured ellipsoid a shell had a hard white outline
+// and read as a grain of rice.
+const INST_PROJECTILE_MAT = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+        varying vec3 vN; varying vec3 vV; varying float vT; varying vec3 vCol;
+        void main() {
+            vT = position.x / 6.0 + 0.5;
+            mat3 im = mat3(instanceMatrix);
+            vec3 inv = normal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
+            vN = normalize(normalMatrix * (im * inv));
+            vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            vV = normalize(-mv.xyz);
+            #ifdef USE_INSTANCING_COLOR
+                vCol = instanceColor;
+            #else
+                vCol = vec3(1.0);
+            #endif
+            gl_Position = projectionMatrix * mv;
+        }`,
+    fragmentShader: /* glsl */`
+        varying vec3 vN; varying vec3 vV; varying float vT; varying vec3 vCol;
+        void main() {
+            float f = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
+            float nose = vT * vT;
+            float a = pow(f, 1.7) * (0.08 + 0.92 * nose);
+            vec3 c = mix(vCol, vec3(1.0, 0.97, 0.88), pow(f, 5.0) * nose * 0.85) * 2.6;
+            gl_FragColor = vec4(c, a);
+            #include <colorspace_fragment>
+        }`,
 });
 const COLOR_PROJ_AIR = new THREE.Color('#f43f5e');
 const COLOR_PROJ_GROUND = new THREE.Color('#fbbf24');
@@ -2811,9 +2987,9 @@ const RepairMarker = () => {
 // Shared fittings of an occupiable strongpoint: ground objective ring,
 // sandbag ring, rooftop flag, the "5/30" readout and roofline fire. Used by
 // both the urban block and the rural farmhouse.
-const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, poleY, labelY, flicker }: {
+const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, poleY, labelY }: {
     w: number, d: number, h: number, flagColor: string, occupant: Team | null, burning: boolean,
-    label: THREE.SpriteMaterial | null, poleY: number, labelY: number, flicker: boolean,
+    label: THREE.SpriteMaterial | null, poleY: number, labelY: number,
 }) => {
     const markR = Math.max(w, d) * 0.5;
     const bw = w / 2 + 3, bd = d / 2 + 3, gy = -h / 2 + 2;
@@ -2855,10 +3031,7 @@ const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, pol
             {label && <sprite position={[0, labelY, 0]} scale={[label.userData.w, label.userData.h, 1]} material={label} />}
             {/* Fire licking the roofline once the house is burning */}
             {burning && [[-w * 0.25, d * 0.1], [w * 0.2, -d * 0.15], [0, d * 0.2]].map(([lx, lz], i) => (
-                <mesh key={`f${i}`} position={[lx, h / 2 + 2 + (i % 2 ? 1 : 0), lz]}>
-                    <coneGeometry args={[3.5, 8, 6]} />
-                    <meshBasicMaterial color={flicker === (i % 2 === 0) ? '#f97316' : '#fbbf24'} toneMapped={false} />
-                </mesh>
+                <Flame key={`f${i}`} position={[lx, h / 2 + (i % 2 ? 1 : 0), lz]} size={i === 2 ? 14 : 11} />
             ))}
         </group>
     );
@@ -2978,8 +3151,6 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
         const life = item.health ?? 0;
         const fade = Math.min(1, life / 300); // sink + flatten over the last ~5s
         const tracked = item.wreckOf === UnitType.TANK || item.wreckOf === UnitType.ARTILLERY || item.wreckOf === UnitType.APC;
-        const flicker = Math.floor(Date.now() / 90) % 2 === 0;
-        const ember = burning ? (flicker ? '#f97316' : '#b45309') : '#000000';
         return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, yaw, 0]} scale={[1, fade, 1]}>
                 {/* Charred hull, slumped on a blown track/axle */}
@@ -3008,10 +3179,8 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                 )}
                 {/* Fire glowing out of the burnt-open core while it burns —
                     crowns above the hull so the blaze reads from any angle */}
-                <mesh position={[0, s * 0.82, 0]} scale={[1, flicker ? 1.15 : 0.9, 1]}>
-                    <sphereGeometry args={[s * 0.5, 8, 6]} />
-                    <meshStandardMaterial color="#0c0a09" emissive={ember} emissiveIntensity={burning ? 2.4 : 0} toneMapped={false} roughness={1} transparent opacity={burning ? 0.95 : 0.4} />
-                </mesh>
+                {burning && <Flame position={[0, s * 0.7, 0]} size={s * 0.95} />}
+                {burning && <Flame position={[-s * 0.7, s * 0.45, s * 0.3]} size={s * 0.55} />}
                 {/* Scorched ground under the kill */}
                 <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                     <circleGeometry args={[s * 1.7, 12]} />
@@ -3207,11 +3376,11 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
         const rockSeed = Math.abs((item.x * 73856093) ^ (item.y * 19349663));
         return (
             <ClickableGroup position={[item.x, item.size / 2, item.y]} onCanvasClick={onCanvasClick}>
-                <mesh castShadow receiveShadow rotation={[item.size, item.x, item.y]} scale={item.size} geometry={GEO_CLUMP} material={stdMat('#57534e')} />
+                <mesh castShadow receiveShadow rotation={[0, item.x, 0]} scale={[item.size * 1.05, item.size * 0.6, item.size * 0.95]} geometry={GEO_BOULDER} material={shadedMat('#7d766c')} />
                 {/* Smaller companion boulders */}
-                <mesh position={[item.size * 0.9, -item.size * 0.25, item.size * 0.4]} rotation={[rockSeed % 3, rockSeed % 5, 0]} scale={item.size * 0.45} castShadow geometry={GEO_CLUMP} material={stdMat('#4b4642')} />
+                <mesh position={[item.size * 0.9, -item.size * 0.25, item.size * 0.4]} rotation={[0, rockSeed % 5, 0]} scale={item.size * 0.45} castShadow geometry={GEO_BOULDER} material={shadedMat('#6f685e')} />
                 {rockSeed % 2 === 0 && (
-                    <mesh position={[-item.size * 0.8, -item.size * 0.3, -item.size * 0.35]} rotation={[rockSeed % 4, 0, rockSeed % 3]} scale={item.size * 0.35} castShadow geometry={GEO_CLUMP} material={stdMat('#6b6560')} />
+                    <mesh position={[-item.size * 0.8, -item.size * 0.3, -item.size * 0.35]} rotation={[0, rockSeed % 4, 0]} scale={item.size * 0.35} castShadow geometry={GEO_BOULDER} material={shadedMat('#8a8378')} />
                 )}
             </ClickableGroup>
         );
@@ -3235,7 +3404,6 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
             const rh = Math.min(14, h * 0.28);
             const live = occ && item.state !== 'burnt';
             const rubbleLabel = live ? labelMaterial(`${filled}/${capv}`, flagColor) : null;
-            const rubbleFlicker = Math.floor(Date.now() / 110) % 2 === 0;
             return (
                 <ClickableGroup position={[item.x, rh / 2, item.y]} onCanvasClick={onCanvasClick}>
                     <mesh castShadow receiveShadow>
@@ -3278,10 +3446,7 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                                 <sprite position={[0, rh / 2 + 18, 0]} scale={[rubbleLabel.userData.w, rubbleLabel.userData.h, 1]} material={rubbleLabel} />
                             )}
                             {item.state === 'burning' && [[-w * 0.2, d * 0.1], [w * 0.15, -d * 0.12]].map(([lx, lz], i) => (
-                                <mesh key={`rf${i}`} position={[lx, rh / 2 + 3, lz]}>
-                                    <coneGeometry args={[3, 7, 6]} />
-                                    <meshBasicMaterial color={rubbleFlicker === (i % 2 === 0) ? '#f97316' : '#fbbf24'} toneMapped={false} />
-                                </mesh>
+                                <Flame key={`rf${i}`} position={[lx, rh / 2, lz]} size={9} />
                             ))}
                         </group>
                     )}
@@ -3295,7 +3460,6 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
             : (seed % 3 === 0 ? '#374151' : seed % 3 === 1 ? '#4b5563' : '#6b7280');
         const roofProp = seed % 4; // 0 water tank, 1 AC units, 2 antenna, 3 bare
         const hasSetback = h > 52;
-        const flicker = Math.floor(Date.now() / 110) % 2 === 0;
         // Always show the counter on a strongpoint (pale when it's still neutral),
         // so a house you can take reads as an objective at a glance — even amid a
         // block of ordinary buildings.
@@ -3351,7 +3515,7 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                         <boxGeometry args={[w + 10, 0.8, d + 10]} />
                         <meshStandardMaterial color={winter ? '#c9d1d8' : '#8a7553'} roughness={1} />
                     </mesh>
-                    {occ && <StrongpointFittings w={w} d={d} h={fh} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={fh / 2 + Math.min(w, d) * 0.3} labelY={fh / 2 + Math.min(w, d) * 0.5 + 18} flicker={flicker} />}
+                    {occ && <StrongpointFittings w={w} d={d} h={fh} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={fh / 2 + Math.min(w, d) * 0.3} labelY={fh / 2 + Math.min(w, d) * 0.5 + 18} />}
                 </ClickableGroup>
             );
         }
@@ -3364,7 +3528,7 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                 </mesh>
 
                 {/* ── Occupiable strongpoint fittings ─────────────────────── */}
-                {occ && <StrongpointFittings w={w} d={d} h={h} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={h / 2 + (hasSetback ? 13 : 1)} labelY={h / 2 + 26} flicker={flicker} />}
+                {occ && <StrongpointFittings w={w} d={d} h={h} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={h / 2 + (hasSetback ? 13 : 1)} labelY={h / 2 + 26} />}
                 {/* Sidewalk base */}
                 <mesh position={[0, -h / 2 + 0.4, 0]} receiveShadow>
                     <boxGeometry args={[w + 10, 0.8, d + 10]} />
@@ -3463,15 +3627,13 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
             trunkColor = "#1c1917"; // Burnt wood
             leavesColor = "#262626"; // Ash
         } else if (item.state === 'burning') {
-            const flicker = Math.floor(Date.now() / 100) % 2 === 0;
-            leavesColor = flicker ? "#f97316" : "#fbbf24"; // Fire (bloom via emissive below)
+            leavesColor = "#2a1a10"; // Charring; the flames themselves are <Flame> anchors below
         } else if (item.state === 'broken') {
             rot = [Math.PI / 2, 0, seed % 3]; // Fallen
             yOffset = -5;
         }
-        const burningEmissive = item.state === 'burning' ? leavesColor : '#000000';
-
-        const leafMat = stdMat(leavesColor, burningEmissive);
+        const burning = item.state === 'burning';
+        const leafMat = shadedMat(leavesColor, burning ? '#5c1a05' : '#000000'); // embers glowing in the crown
         // A stand of trees was every trunk dead upright at the same proportions.
         // A seeded lean and a slightly squatter or lankier build (both derived
         // from the position hash, so a tree never changes between frames) break
@@ -3489,9 +3651,9 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                     {/* Leaves */}
                     {type === 0 && ( // Pine — three stacked tiers
                         <group>
-                            <mesh position={[0, 34, 0]} castShadow geometry={GEO_PINE_1} material={leafMat} />
-                            <mesh position={[0, 50, 0]} castShadow geometry={GEO_PINE_2} material={leafMat} />
-                            <mesh position={[0, 64, 0]} castShadow geometry={GEO_PINE_3} material={leafMat} />
+                            <mesh position={[0, 34, 0]} castShadow geometry={LEAF_PINE_1} material={leafMat} />
+                            <mesh position={[0, 50, 0]} castShadow geometry={LEAF_PINE_2} material={leafMat} />
+                            <mesh position={[0, 64, 0]} castShadow geometry={LEAF_PINE_3} material={leafMat} />
                             {/* Snow caps: a white mini-cone flush on each tier's tip
                                 (shared geometry, cached white material — cheap) */}
                             {mapType === MapType.WINTER && (!item.state || item.state === 'normal') && (
@@ -3505,14 +3667,17 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                     )}
                     {type === 1 && ( // Oak — clustered canopy
                         <group>
-                            <mesh position={[0, 50, 0]} scale={22} castShadow geometry={GEO_CLUMP} material={leafMat} />
-                            <mesh position={[12, 42, 6]} scale={14} castShadow geometry={GEO_CLUMP} material={leafMat} />
-                            <mesh position={[-11, 44, -5]} scale={13} castShadow geometry={GEO_CLUMP} material={leafMat} />
+                            <mesh position={[0, 50, 0]} scale={22} castShadow geometry={LEAF_CANOPY} material={leafMat} />
+                            <mesh position={[12, 42, 6]} scale={14} castShadow geometry={LEAF_CANOPY} material={leafMat} />
+                            <mesh position={[-11, 44, -5]} scale={13} castShadow geometry={LEAF_CANOPY} material={leafMat} />
                         </group>
                     )}
                     {type === 2 && ( // Poplar
-                        <mesh position={[0, 45, 0]} castShadow geometry={GEO_POPLAR} material={leafMat} />
+                        <mesh position={[0, 45, 0]} castShadow geometry={LEAF_POPLAR} material={leafMat} />
                     )}
+                    {burning && ([[0, 26, 8, 15], [-7, 38, 4, 13], [6, 48, 2, 12]] as const).map(([fx, fy, fz, fs], i) => (
+                        <Flame key={i} position={[fx, fy, fz]} size={fs * scaleMod} />
+                    ))}
                   </group>
                 </group>
             </ClickableGroup>
@@ -3521,7 +3686,8 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
 };
 
 // Terrain only changes on state/health transitions — memoize aggressively.
-// Burning trees keep their flicker by opting out while state === 'burning'.
+// Fire is <Flame> anchors animated on the GPU, so a burning tree or house no
+// longer opts out: it used to re-render on every frame just to swap two oranges.
 const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
     prev.item === next.item &&
     prev.mapType === next.mapType &&
@@ -3529,9 +3695,14 @@ const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
     prev.itemState === next.itemState &&
     prev.itemHealth === next.itemHealth &&
     prev.itemOccupant === next.itemOccupant &&
-    prev.itemGarrison === next.itemGarrison &&
-    next.itemState !== 'burning'
+    prev.itemGarrison === next.itemGarrison
 );
+// Health as the renderer cares about it. Burning trees and wrecks use health as
+// a burn timer that moves every tick; feeding that raw into the memo compare
+// re-rendered them constantly for a number nothing draws. Wrecks only animate
+// their final sink (last 300 ticks); trees never read it.
+const renderedHealth = (t: TerrainObject) =>
+    t.type === 'tree' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
 
 const Flyover3D = ({ fly }: { fly: any }) => {
     const altitude = 120; // Plane flight height
@@ -4641,7 +4812,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             {weather === 'snow'  && <SnowEffect />}
             {weather === 'storm' && <RainEffect storm />}
 
-            <ambientLight intensity={baseAmbient * 0.55 * (0.3 + 0.7 * dayFactor)} />
+            <ambientLight intensity={baseAmbient * 0.75 * (0.3 + 0.7 * dayFactor)} />
             <hemisphereLight args={[skyColor, groundTint, baseAmbient * 0.9 * (0.3 + 0.7 * dayFactor)]} />
             {/* Sun aimed at the field centre (same bearing as before — it used
                 to aim at the world origin, so the shadow box missed the far
@@ -4693,7 +4864,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
 
                 {terrain.map(t => {
                     if (t.type === 'river') return null; // Skip old river segments
-                    return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={t.health} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
+                    return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
                 })}
 
                 {units.map(u => <Unit3D key={u.id} unit={u} terrain={terrain} onCanvasClick={onCanvasClick} onUnitClick={onUnitClick} focused={focusIds?.includes(u.id)} selected={selectedIds?.includes(u.id)} />)}
@@ -4701,10 +4872,11 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {projectiles.map(p => p.isMissile ? <Projectile3D key={p.id} proj={p} /> : null)}
                 <InstancedProjectiles projectiles={projectiles} />
 
-                {particles.map(p => isSpecialParticle(p) ? <Particle3D key={p.id} p={p} /> : null)}
+                {particles.map(p => isSpecialParticle(p) && !p.isFireball ? <Particle3D key={p.id} p={p} /> : null)}
                 <InstancedParticles particles={particles} />
                 <InstancedDecals particles={particles} />
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
+                <FireLayer particles={particles} />
 
                 {flyovers.map(f => <Flyover3D key={f.id} fly={f} />)}
 
@@ -4755,6 +4927,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                     <EffectComposer multisampling={2}>
                         <Bloom mipmapBlur intensity={0.85} luminanceThreshold={1.0} luminanceSmoothing={0.2} />
                         <primitive object={shockFx.chroma} />
+                        <primitive object={shockFx.grade} />
                         <primitive object={shockFx.hue} />
                         <primitive object={shockFx.vig} />
                     </EffectComposer>
