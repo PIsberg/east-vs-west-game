@@ -49,6 +49,13 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(`${role}: ${String(e).slice(0, 200)}`));
     await p.evaluateOnNewDocument((prefs) => {
+      // Real matches go through PeerJS's binarypack, which turns an undefined
+      // field into null; BroadcastChannel would keep it. Do the same here, or
+      // this test passes while every purchase is lost over the internet.
+      const nullify = (v) => v === undefined ? null : Array.isArray(v) ? v.map(nullify)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nullify(x)])) : v;
+      const post = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function (m) { return post.call(this, nullify(m)); };
       localStorage.setItem('ewv-fx', 'high');
       localStorage.setItem('ewv-music', '0');
       localStorage.setItem('ewv-hint-troopctl', '1');
@@ -100,6 +107,8 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   // Cross-spawn through the real net input route (host=WEST, guest=EAST)
   const hostSpawn = await host.evaluate(() => window.__ewDebug.spawnNet('TANK'));
   const guestSpawn = await guest.evaluate(() => window.__ewDebug.spawnNet('SOLDIER'));
+  // ...and once through the button a player presses
+  await guest.evaluate(() => document.querySelector('button[title="SNIPER"]').click());
   // Run until both sims cross at least two 150-tick checksum checkpoints
   const deepEnough = await bothPast(320, 120000);
   const ticksA2 = await tickOf(host), ticksB2 = await tickOf(guest);
@@ -125,6 +134,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
       { kind: 'stance', team: 'WEST', stance: 'retreat' },
       { kind: 'order', team: 'WEST', ids: window.__ewDebug.unitList.filter(u => u.team === 'WEST').map(u => u.id), ability: 'sell' },
       { kind: 'spawn', team: 'EAST', type: 'constructor' },
+      { kind: 'spawn', team: 'EAST', type: ['NAPALM'] },
       { kind: 'spawn', team: 'EAST', type: 'TANK', lane: '__proto__' },
       { kind: 'order', team: 'EAST', ids: [{}], ability: 'nonsense' },
       { kind: 'card', team: 'EAST', stage: 0, index: 'length' },
@@ -142,7 +152,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const after = await host.evaluate((step) => ({
     n: window.__ewDebug.unitList.filter(u => u.team === 'WEST').length, money: window.__ewDebug.money.WEST,
     jeep: window.__ewDebug.unitList.some(u => u.type === 'JEEP'),
-    smuggled: window.__ewDebug.unitList.filter(u => u.team === 'EAST' && u.type !== 'SOLDIER').map(u => u.type),
+    smuggled: window.__ewDebug.unitList.filter(u => u.team === 'EAST' && ['TANK', 'NAPALM'].includes(u.type)).map(u => u.type),
     took: window.__ewNet.scheduler.trace.filter(t => t.startsWith(`rx:s${step}n`)),
     desync: !!document.querySelector('[data-testid="desync-overlay"]'),
   }), forged.step);
@@ -162,6 +172,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   if (A.seed !== B.seed) fail.push(`seeds differ (${A.seed} vs ${B.seed}) — start config did not carry the host seed`);
   if (!hostSpawn || !guestSpawn) fail.push('spawnNet hook refused a spawn');
   if (!A.east.includes('SOLDIER')) fail.push("guest's SOLDIER never appeared in the HOST sim — guest->host commands not crossing");
+  if (!A.east.includes('SNIPER') || !B.east.includes('SNIPER')) fail.push(`the guest bought a SNIPER with the button: host sees ${A.east}, guest sees ${B.east}`);
   if (!B.west.includes('TANK')) fail.push("host's TANK never appeared in the GUEST sim — host->guest commands not crossing");
   if (common.length < 2) fail.push(`only ${common.length} common checkpoints — sims barely ran`);
   if (mismatched.length) fail.push(`DESYNC: checkpoint hashes differ at tick ${mismatched[0]}`);

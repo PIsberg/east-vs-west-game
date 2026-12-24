@@ -70,7 +70,7 @@ const finitePoint = (p?: { x: number; y: number }) => p === undefined || (Number
 export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): boolean {
   if (!cmd || cmd.team !== team) return false;
   switch (cmd.kind) {
-    case 'spawn': return Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']);
+    case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']);
     case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
     case 'order': return Array.isArray(cmd.ids) && cmd.ids.every(id => typeof id === 'string')
       && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell']);
@@ -178,7 +178,9 @@ export class OnlineSession {
 
   // ── Internals ─────────────────────────────────────────────────────────────
 
-  private send(m: NetMsg) { this.transport.send(m); }
+  // Through JSON first: it drops undefined fields, where PeerJS's binarypack
+  // would deliver them as null and fail peerMayIssue on the other side.
+  private send(m: NetMsg) { this.transport.send(JSON.parse(JSON.stringify(m))); }
 
   private update(fn: (draft: OnlineSnapshot) => void) {
     const draft = { ...this.snap };
