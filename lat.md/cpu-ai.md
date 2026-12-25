@@ -33,3 +33,6 @@ eagerness, breaks stance ties by doctrine (never overriding a retreat), and
 `bunker` gates a persona-only bunker-pour. Picked on the splash, persisted in
 `ewv-prefs`; `'random'` resolves once per mount. `__ewDebug.cpuPersona`
 exposes the resolved value.
+
+How a commander talks and looks is separate: `commanders.ts` (lines and when to
+say them) and `components/Commander.tsx`. The engine only reports cues.

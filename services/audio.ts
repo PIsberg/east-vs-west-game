@@ -468,6 +468,23 @@ class SoundService {
     const hiss = this.noise(1.9, (i, n) => 0.6 * Math.min(1, (1 - i / n) * 5));
     if (hiss) this.playNoise(hiss, 'bandpass', 2600, 2200, 0.05 * a, 1.9, o);
   }
+  // ── Commander's radio: a squelch, then syllables at the speaker's pitch ──
+  public playRadio(pitch: number, chars: number) {
+    if (!this.ctx || !this.canPlay('radio', 900)) return;
+    this.ensureContext();
+    const o = this.dest;
+    if (!o) return;
+    const squelch = this.noise(0.09, (i, n) => 1 - i / n);
+    if (squelch) this.playNoise(squelch, 'bandpass', 2400, 1700, 0.1, 0.09, o);
+    const n = Math.max(4, Math.min(12, Math.round(chars / 6)));
+    let at = 0.12;
+    for (let i = 0; i < n; i++) {
+      const f = pitch * (0.88 + Math.random() * 0.3) * (i === n - 1 ? 0.84 : 1), dur = 0.055 + Math.random() * 0.06;
+      this.playOsc('sawtooth', f, f * 0.93, 0.045, dur, at, o);
+      this.playOsc('square', f * (3 + Math.random() * 4), f * 3, 0.012, dur * 0.8, at, o);
+      at += dur + 0.02 + (Math.random() < 0.2 ? 0.08 : 0);
+    }
+  }
   public playChuffSound(x?: number) {
     if (!this.ctx || !this.canPlay('chuff', 120)) return;
     this.ensureContext();

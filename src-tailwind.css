@@ -147,7 +147,19 @@
   }
   .war-card:active { translate: 0 -2px; }
 
+  /* Commanders: the radio slides in from the edge; heads nod, lips move, eyes blink */
+  @keyframes radio-in { 0% { opacity: 0; transform: translateX(40px); } 100% { opacity: 1; transform: none; } }
+  .radio-in { animation: radio-in 260ms cubic-bezier(.2,.9,.3,1.1) backwards; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+  @keyframes cmd-nod { 0%, 100% { transform: none; } 30% { transform: translateY(-1.2px) rotate(-1.2deg); } 70% { transform: translateY(0.8px) rotate(1deg); } }
+  .cmd-talk { animation: cmd-nod 620ms ease-in-out infinite; transform-origin: 50px 80px; }
+  @keyframes cmd-mouth { 0%, 100% { transform: scaleY(0.15); } 40% { transform: scaleY(1); } 70% { transform: scaleY(0.45); } }
+  .cmd-mouth { animation: cmd-mouth 210ms ease-in-out infinite; transform-origin: 50px 70px; }
+  .cmd-lips { opacity: 0; }
+  @keyframes cmd-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.08); } }
+  .cmd-blink { animation: cmd-blink 4.3s linear infinite; transform-origin: 50px 52px; }
+
   @media (prefers-reduced-motion: reduce) {
+    .cmd-talk, .cmd-mouth, .cmd-blink, .radio-in { animation: none; }
     .callout-in, .score-pop, .bar-critical, .war-card { animation-duration: 1ms; }
     .callout-in { animation: none; }
   }

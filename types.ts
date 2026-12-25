@@ -1,4 +1,5 @@
 import type { Rail } from './goldTrain';
+import type { CommanderId, Cue } from './commanders';
 
 export enum Team {
   WEST = 'WEST',
@@ -254,6 +255,8 @@ export interface GameState {
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
+  foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
+  cues?: Cue[];        // the last few things that commander might remark on
   pointsMult?: number; // what a breakthrough counts for right now (counterOffensive.ts)
   cards?: { [Team.WEST]: CardHand; [Team.EAST]: CardHand }; // undefined = War Cards off
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it

@@ -2,6 +2,8 @@ import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
 import type { CpuPersona } from './components/GameCanvas';
 import { ScoreBoard, CalloutBanner } from './components/BattleHud';
+import { CommanderRadio, Portrait } from './components/Commander';
+import { COMMANDERS } from './commanders';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
 import { DebriefCard, ServiceCard } from './components/ServiceRecord';
@@ -299,6 +301,9 @@ const App: React.FC = () => {
   const [warCards, setWarCards] = useState<boolean>(() => {
     try { return localStorage.getItem('ewv-cards') !== '0'; } catch { return true; }
   });
+  // The enemy commander's remarks during a battle; clicking one hushes them
+  const [radioOn, setRadioOn] = useState(() => { try { return localStorage.getItem('ewv-radio') !== '0'; } catch { return true; } });
+  const toggleRadio = useCallback(() => setRadioOn(v => { const n = !v; try { localStorage.setItem('ewv-radio', n ? '1' : '0'); } catch { /* ignore */ } return n; }), []);
   const toggleWarCards = () => setWarCards(v => { const n = !v; try { localStorage.setItem('ewv-cards', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   // Colorblind-assist: East reads as amber across rings/minimap/pips/flags
   const [cb, setCb] = useState<boolean>(() => {
@@ -1225,6 +1230,9 @@ const App: React.FC = () => {
               <MenuGroup label="Extras" compact={compact}>
                 <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={menuBtn(warCards, true)}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
                 {cpuLevel !== 'off' && (
+                  <button data-testid="radio-toggle" onClick={toggleRadio} title="Enemy radio: the commander you are fighting has opinions. Off = silence" className={menuBtn(radioOn, true)}><Radio size={10} className="inline mr-1 -mt-0.5" />Radio {radioOn ? 'ON' : 'OFF'}</button>
+                )}
+                {cpuLevel !== 'off' && (
                   <button data-testid="fow-toggle" onClick={toggleFow} title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)" className={menuBtn(fow, true)}><Eye size={10} className="inline mr-1 -mt-0.5" />Fog {fow ? 'ON' : 'OFF'}</button>
                 )}
               </MenuGroup>
@@ -1241,11 +1249,16 @@ const App: React.FC = () => {
                 <MenuGroup label="Enemy Commander" compact={compact} testId="cpu-persona">
                   {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={p}
+                      key={p} data-persona={p} aria-pressed={cpuPersona === p}
                       onClick={() => setCpuPersona(p)}
-                      title={p === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[p].blurb}
-                      className={menuBtn(cpuPersona === p, true)}
-                    >{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : CPU_PERSONALITY[p].name.replace(/[“”]/g, '').split(' ')[0]}</button>
+                      title={p === 'random' ? 'A different commander every battle' : `${COMMANDERS[p].name}: ${CPU_PERSONALITY[p].blurb}`}
+                      className={`rounded border overflow-hidden text-center transition-all ${cpuPersona === p ? 'border-amber-400 ring-1 ring-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-300 bg-black/40'} ${compact ? 'w-10' : 'w-[76px]'}`}
+                    >
+                      {p === 'random'
+                        ? <span className={`flex items-center justify-center bg-stone-800 text-stone-400 font-display font-bold ${compact ? 'h-8 text-lg' : 'h-[76px] text-4xl'}`}>?</span>
+                        : <Portrait who={p} mood={cpuPersona === p ? 'glad' : 'calm'} className={`block w-full ${compact ? 'h-8' : 'h-[76px]'}`} />}
+                      <span className={`block font-display font-bold uppercase tracking-wide text-stone-200 ${compact ? 'text-[8px]' : 'text-[10px] py-0.5'}`}>{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : COMMANDERS[p].name.split(' ')[1]}</span>
+                    </button>
                   ))}
                 </MenuGroup>
               )}
@@ -1522,6 +1535,7 @@ const App: React.FC = () => {
           )}
           <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
           <CalloutBanner gs={gameState} compact={compact} cb={cb} />
+          <CommanderRadio gs={gameState} on={radioOn} compact={compact} cb={cb} onHush={toggleRadio} />
           {/* Boxed to the canvas: this wrapper also holds the command bar */}
           <div className="absolute top-0 left-0 pointer-events-none" style={{ width: viewSize.w, height: viewSize.h }}>
             <CardDraft gs={gameState} humans={humanTeams} compact={compact} onPick={playWarCard} />
@@ -1731,8 +1745,9 @@ const App: React.FC = () => {
         return (
           // z-[10000]: above the splash (z-[9999]) — the board opens from the splash and must cover it
           <div data-testid="campaign-board" className="fixed inset-0 z-[10000] bg-stone-950/[.97] flex flex-col p-3 md:p-5 overflow-auto">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div>
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <Portrait who={s.enemyPersona} mood={winner === Team.WEST ? 'angry' : winner ? 'glad' : 'calm'} className="w-14 h-14 rounded border border-red-900 shrink-0" />
+              <div className="flex-1">
                 <h2 className="font-display hud-title font-bold uppercase tracking-[0.2em] text-base md:text-xl leading-none">Grand Campaign — Turn {s.turn + 1}</h2>
                 <p className="text-stone-400 text-[11px]">Enemy commander: <span className="text-red-400 font-bold">{persona.name}</span> — {persona.blurb}</p>
                 <p className="text-stone-300 text-[11px] mt-0.5">🎯 <strong className="text-amber-300">Objective:</strong> capture <strong>★ Kreml Bastion</strong> in the far east — or destroy every enemy army.</p>

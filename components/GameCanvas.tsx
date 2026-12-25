@@ -5,6 +5,8 @@ import {
 } from '../warCards';
 import { COUNTER_BARRAGE, COUNTER_FORCE, COUNTER_SURGE_MS, COUNTER_PUSH_TICKS, counterDue, escalationAt } from '../counterOffensive';
 import type { BattleReport } from '../career';
+import type { CommanderId, Cue, CueKey } from '../commanders';
+import { Verdict } from './Commander';
 import { Fireworks } from './Fireworks';
 import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, type Rng } from '../utils/rng';
 import {
@@ -181,7 +183,7 @@ const CPU_BATTERY_MAX = 4;
 // an air rush with AA (no bias below 0.3 — a persona may neglect a counter,
 // never blind itself to one). `bunker`/`tactic.gunboat` give the defensive
 // personas structures the balanced commander never buys.
-export type CpuPersonaId = 'balanced' | 'ivan' | 'anna' | 'kenji' | 'frederick';
+export type CpuPersonaId = CommanderId; // how they talk and look: commanders.ts, components/Commander.tsx
 export type CpuPersona = CpuPersonaId | 'random';
 export const CPU_PERSONA_IDS: CpuPersonaId[] = ['balanced', 'ivan', 'anna', 'kenji', 'frederick'];
 // @lat: [[lat.md/cpu-ai#CPU opponent#Difficulty vs personality]]
@@ -758,6 +760,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     calloutRef.current = { id: (cur?.id ?? 0) + 1, title, sub, team, tier, at: simNow() };
     soundService.playCalloutSound(tier);
   };
+  // Cues: what just happened, for the enemy commander's radio (commanders.ts).
+  // Presentation only, like callouts: nothing in the sim reads them.
+  const cuesRef = useRef<Cue[]>([]);
+  const cue = (key: CueKey, team?: Team) => {
+    cuesRef.current = [...cuesRef.current.slice(-5), { id: (cuesRef.current[cuesRef.current.length - 1]?.id ?? 0) + 1, key, team }];
+  };
   // Kill ticks per side inside the streak window, the tier already announced
   // for the running streak, and the best streak of the match.
   const streakRef = useRef({
@@ -786,7 +794,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (tier > s.tier) {
       s.tier = tier;
       callout(tier as Callout['tier'], STREAK_TIERS[tier - 1].title, `${teamName(team)}: ${n} kills`, team);
-      if (tier >= 2) shakeRef.current = Math.max(shakeRef.current, tier);
+      if (tier >= 2) { shakeRef.current = Math.max(shakeRef.current, tier); cue('streak', team); }
     }
   };
   const unitLabel = (t: UnitType) =>
@@ -832,6 +840,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     : []);
   const ctfOvertimeRef = useRef(false);
   const cpuTimerRef = useRef({ [Team.WEST]: 0, [Team.EAST]: 0 });
+  // The commander a lone human fights: nobody in hotseat, spectate or online
+  const foe = (): GameState['foe'] => cpuRef.current.teams.length === 1 ? { team: cpuRef.current.teams[0], persona: cpuRef.current.persona, start: simSeedRef.current % 7 } : undefined;
   // Persona resolves once per mount so 'random' picks one commander for the
   // whole match (GameCanvas remounts per battle via App's gameKey)
   const cpuRef = useRef<{ teams: Team[], difficulty: CpuDifficulty, persona: CpuPersonaId }>({
@@ -1536,6 +1546,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     state.launched++;
     state.pushUntil = tickCountRef.current + COUNTER_PUSH_TICKS;
     callout(3, 'Counter-offensive', `${teamName(team)} throws in its reserves`, team);
+    cue('counter', team);
     pushEvent('command', `${teamName(team)} launches a counter-offensive`, team);
     soundService.playRallySound();
     if (marks.length) soundService.playRocketSound(marks[0].x);
@@ -1617,7 +1628,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         for (const team of [Team.WEST, Team.EAST]) {
           const hand = cardsRef.current[team];
           if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
-          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: simNow(), tick: now };
+          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: Date.now() - matchStartRef.current, tick: now };
         }
         soundService.playCardSound(false);
       }
@@ -1791,6 +1802,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (type === UnitType.NUKE) {
         pushEvent('strike', `☢ ${teamName(team)} nuclear strike inbound!`, team);
         callout(3, '☢ Nuclear launch', `${teamName(team)} has gone nuclear`, team);
+        cue('nuke', team);
       }
       return;
     }
@@ -2390,6 +2402,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       soundService.playLargeExplosion(tr.cars[0].x);
       callout(2, 'Train derailed', left > 0 ? `$${heaps * Math.floor(left / heaps / 5) * 5} in gold lies on the ground` : 'the wagons were empty', by);
       pushEvent('train', by ? `${teamName(by)} blows the gold train off the rails` : 'The gold train is off the rails', by);
+      if (by) cue('derail', by);
     };
     const hitTrain = (dmg: number, by?: Team) => {
       const tr = trainRef.current;
@@ -2625,6 +2638,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (tickCountRef.current === 1) {
       if (cardsOnRef.current) for (const id of startCards ?? []) { playCard(Team.WEST, id); playCard(Team.EAST, id); }
       if (briefing) callout(3, briefing.title, briefing.sub);
+      cue('open');
     }
     if (cardsOnRef.current && !gameOverRef.current) tickCards();
 
@@ -2699,8 +2713,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const gain = isCtf
         ? () => ` (⚑ ${ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length}–${ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length})`
         : () => ` (+${Math.round(bonus * 100)}% income)`;
-      if (cap.progress >= CAPTURE_TICKS && cap.owner !== Team.WEST) { cap.owner = Team.WEST; pushEvent('capture', `West ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.WEST); soundService.playSpawnSound(false, cap.x); }
-      else if (cap.progress <= -CAPTURE_TICKS && cap.owner !== Team.EAST) { cap.owner = Team.EAST; pushEvent('capture', `East ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.EAST); soundService.playSpawnSound(true, cap.x); }
+      if (cap.progress >= CAPTURE_TICKS && cap.owner !== Team.WEST) { cap.owner = Team.WEST; pushEvent('capture', `West ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.WEST); soundService.playSpawnSound(false, cap.x); if (isCenter) cue('flag', Team.WEST); }
+      else if (cap.progress <= -CAPTURE_TICKS && cap.owner !== Team.EAST) { cap.owner = Team.EAST; pushEvent('capture', `East ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.EAST); soundService.playSpawnSound(true, cap.x); if (isCenter) cue('flag', Team.EAST); }
       if (cap.owner) moneyRef.current[cap.owner] += MONEY_PER_TICK * bonus;
     }
     // CTF clock: most flags when time is up wins; a tie goes to overtime and
@@ -2997,6 +3011,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           trainRef.current = newTrain(simId(), rail, dir);
           trainStatsRef.current.runs++;
           soundService.playTrainWhistle();
+          cue('train');
           callout(2, 'Gold train', `from the ${dir === 1 ? 'north' : 'south'}. Get men to the track!`);
           pushEvent('train', `Gold train from the ${dir === 1 ? 'north' : 'south'}: riflemen rob it, mines derail it`);
         }
@@ -4943,6 +4958,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const r = rallyRef.current[defender];
         r.until = Math.max(r.until, now + LAST_STAND_MS);
         pushEvent('matchpoint', `MATCH POINT: ${teamName(team)} is one push from victory. ${teamName(defender)} makes a last stand!`, team);
+        cue('match', team);
         soundService.playRallySound();
         shakeRef.current = Math.max(shakeRef.current, 3);
       }
@@ -4963,6 +4979,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (mult !== escalationRef.current) {
         escalationRef.current = mult;
         callout(3, mult === 2 ? 'Double points' : 'Triple points', 'for every breakthrough from here on');
+        cue('double');
         pushEvent('matchpoint', `The battle escalates: every breakthrough now counts ${mult === 2 ? 'double' : 'triple'}`);
         soundService.playRallySound();
       }
@@ -5689,6 +5706,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (newVet === 3) {
           pushEvent('kill', `${teamName(killer.team)} ${unitLabel(killer.type)} made ACE: ${killer.kills} kills`, killer.team);
           callout(1, 'Ace', `${teamName(killer.team)} ${unitLabel(killer.type)}: ${killer.kills} kills`, killer.team);
+          cue('ace', killer.team);
         }
         const bonus = 1 + 0.1 * newVet;
         killer.maxHealth = Math.floor((UNIT_CONFIG[killer.type] as any).health * (killer.hpMult ?? 1) * bonus);
@@ -6113,7 +6131,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -6560,6 +6578,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 {gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!
               </div>
             </div>
+
+            {foe() && <Verdict who={foe()!.persona} theyWon={gameOver === foe()!.team} start={foe()!.start} compact={!!compact} />}
 
             <div className={`flex items-center justify-center ${compact ? 'gap-3' : 'gap-5'}`}>
                 {/* Post-game stats */}

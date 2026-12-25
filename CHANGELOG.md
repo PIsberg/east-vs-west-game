@@ -1,5 +1,11 @@
 # Changelog
 
+## The commander on the radio (December 2026)
+
+- **The five enemy commanders have faces.** You pick yours from portraits in the menu, meet them over the radio during the battle, and they get the last word on the end screen.
+- **They comment on what happens**: their reserves and yours, the train, kill streaks, the flag, match point. 150 lines, each in character. Weighty moments cut in, small talk waits, and nobody repeats a line before the others had their turn.
+- Click the radio to hush them. The menu's **Radio** switch brings them back.
+
 ## The Gold Train (December 2026)
 
 - **A railway runs down the front, and there is gold on it.** An old steam engine with a big stack, three open wagons of gold and a red caboose comes through every minute and a half, whistle first. It follows the river bank, bends round the flag on open maps, runs through the hills in a cutting and out to sea on a trestle.
