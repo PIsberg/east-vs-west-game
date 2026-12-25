@@ -10,8 +10,20 @@ Terrain is built in an `if/else if` chain branching on `mapType` inside
 `components/GameCanvas.tsx`, and `GameScene.tsx` branches on `mapType` for
 ground/accent colors and river-vs-channel visuals.
 
-**Adding a map** needs all four: an enum value, a terrain-gen branch here, a
-visual branch in `GameScene.tsx`, and a menu entry in `App.tsx`.
+**Adding a map** needs all of: an enum value, a terrain-gen branch here, a
+visual branch in `GameScene.tsx`, a `GROUND_PALETTE` entry, a `countryHeight`
+branch in `components/Landscape.tsx`, and a menu entry in `App.tsx`.
+
+## Relief and country
+
+Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`. The
+hill mesh, units, props, decals, rounds and blasts all read it, so nothing
+floats over a slope or vanishes inside it. It is presentation only: the sim's
+hill rule stays "within `size` of the centre".
+
+`Country` in `components/Landscape.tsx` builds the land outside the playfield
+once per map. Rivers run through it because `channelsOf` in
+`components/River.tsx` continues the engine's segments past both ends.
 
 ## Occupiable buildings
 

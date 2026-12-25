@@ -1,5 +1,13 @@
 # Changelog
 
+## A country to fight over (December 2026)
+
+- **The battlefield lies in real land.** Rolling hills and mountains around the Countryside and Winter maps, mesas over the Desert, a whole city around Urban, open sea and islands around the Archipelago. It used to be a flat plane with 16 grey cones on it.
+- **Hills are hills.** They were cones with a flat lid. Now they are one smooth surface in the ground's own texture, vehicles climb them nose up, and shells, blasts, scorch marks and capture rings follow the slope instead of vanishing inside it.
+- **Rivers go somewhere.** They run out into the hills with banks on both sides. Winter's ice has cracks and blown snow, the desert's riverbed is cracked silt, and the city's wall is a wall instead of a row of loose blocks.
+- **The camera comes closer.** The opening view fits the field to the shape of your window, so units are about a fifth larger on a wide screen. Reset returns to it.
+- **Fixed: houses inside hills.** On cramped maps a strongpoint could be placed half inside a dune with boulders through the walls. The ground is now cleared for it.
+
 ## Under the hood (December 2026)
 
 - **The simulation costs half as much.** Looking up who stands near a bullet built a text key for every grid cell it touched. With whole-number keys a tick went from 1.6-2.3 ms to 0.7-1.0 ms on three maps, and the same battles still play out identically.

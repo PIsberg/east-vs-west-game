@@ -1210,7 +1210,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const clearStrict = (x: number, y: number, w2: number, h2: number) => {
         if (!clearFor(x, y, w2, h2)) return false;
         if (hills.some(o => Math.hypot(o.x - x, o.y - y) < (o.size ?? 0) + Math.max(w2, h2) * 0.6)) return false;
-        if (stumps.some(o => Math.abs(o.x - x) < w2 + 8 && Math.abs(o.y - y) < h2 + 8)) return false;
+        if (stumps.some(o => { const r = o.type === 'rock' ? o.size : 8; return Math.abs(o.x - x) < w2 + r && Math.abs(o.y - y) < h2 + r; })) return false;
         return true;
       };
 
@@ -1286,6 +1286,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const x = xMinBand + trand() * (xMaxBand - xMinBand);
         const y = bandTop + trand() * bandH;
         if (!clearFor(x, y, width / 2, height / 2)) continue;
+        // Nowhere tidy was left, so the ground is cleared for it: a house used to
+        // end up half inside a hill with boulders standing in the parlour
+        for (let k = t.length - 1; k >= 0; k--) {
+          const o = t[k];
+          const r = o.type === 'hill' ? o.size * 0.75 : o.type === 'rock' ? o.size : o.type === 'tree' ? 8 : -1;
+          if (r >= 0 && Math.abs(o.x - x) < width / 2 + r && Math.abs(o.y - y) < height / 2 + r) t.splice(k, 1);
+        }
         const hp = Math.round(size * BUILDING_HP_PER_SIZE);
         t.push({
           id: gid(), x, y, type: 'building', size, width, height,
@@ -5840,6 +5847,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           health: Math.round(b.health ?? 0), maxHealth: b.maxHealth ?? 0, state: b.state,
           rubble: !!b.isRubble,
         })),
+        hills: terrainRef.current.filter(t => t.type === 'hill').map(h => ({ x: h.x, y: h.y, size: h.size })),
         selectedCount: (selectedIds ?? []).length,
         // Test hook: select the first n units of the first human team
         selectOwn: (n: number) => {

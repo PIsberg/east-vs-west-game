@@ -29,8 +29,8 @@
  * and a newcomer gets an opponent (smoke31), box-select and the order panel
  * (smoke32), the service record, its medals and an end screen that can be
  * reached at every size (smoke33), the Daily Operation and Rematch returning to
- * the battle just fought (smoke34), and the victory-screen battle timeline
- * (timeline-test).
+ * the battle just fought (smoke34), hills, houses and the home view
+ * (smoke35), and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
  *  - Pin localStorage 'ewv-fx' to 'high' unless testing the auto-drop — the

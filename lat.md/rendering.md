@@ -27,9 +27,9 @@ by a per-instance alpha. The billboard is a vertex-shader patch
 wrap `onBeforeCompile`, and each calls whatever was set before it — assigning
 it outright silently drops the other patch.
 
-Module-level texture builders (ground, bump, puff, planks, grass) run at import
-time, so any helper they call — `lcg`, the seeded generator — must be declared
-**above** them or it throws from its temporal dead zone at boot.
+Module-level texture builders (puff, planks, grass) run at import time and use
+`lcg`, the seeded generator, from `components/groundTexture.ts`. Inside that
+file, anything called at import must be declared below it.
 
 ## Fire and the grade
 
