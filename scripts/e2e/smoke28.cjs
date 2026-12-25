@@ -46,7 +46,7 @@ const PORT = process.env.EW_PORT || 3000;
   const p = await open('points');
 
   // ── Scoreboard ────────────────────────────────────────────────────────────
-  await p.evaluate(() => { __ewDebug.setScore('WEST', 34); __ewDebug.setScore('EAST', 51); });
+  await p.evaluate(() => { __ewDebug.setScore('WEST', 34); __ewDebug.setScore('EAST', 43); }); // under 10 apart, or West's reserves march in with a callout of their own
   await next(p, 3);
   await new Promise(r => setTimeout(r, 900)); // bar width eases
   const board = await p.evaluate(() => {
@@ -57,9 +57,9 @@ const PORT = process.env.EW_PORT || 3000;
   });
   check(board, 'no scoreboard on the battlefield');
   if (board) {
-    check(board.w === '34' && board.e === '51', `scoreboard reads ${board.w}/${board.e}, want 34/51`);
+    check(board.w === '34' && board.e === '43', `scoreboard reads ${board.w}/${board.e}, want 34/43`);
     check(Math.abs(board.wBar - 0.34) < 0.04, `West bar fills ${board.wBar.toFixed(2)} of its track, want 0.34`);
-    check(Math.abs(board.eBar - 0.51) < 0.04, `East bar fills ${board.eBar.toFixed(2)} of its track, want 0.51`);
+    check(Math.abs(board.eBar - 0.43) < 0.04, `East bar fills ${board.eBar.toFixed(2)} of its track, want 0.43`);
   }
   const cash = await p.evaluate(() => ({ el: document.querySelector('[data-testid="cash-WEST"]')?.textContent ?? null, money: __ewDebug.money.WEST }));
   check(cash.el && Math.abs(Number(cash.el.replace(/[^0-9]/g, '')) - cash.money) < 60, `command bar cash reads ${cash.el}, engine has $${cash.money}`);
@@ -70,7 +70,7 @@ const PORT = process.env.EW_PORT || 3000;
 
   // Six men walk off the West edge: breakthroughs, not kills
   await spawnN(6, 2);
-  await p.waitForFunction(() => __ewDebug.score.EAST >= 57, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(() => __ewDebug.score.EAST >= 49, { timeout: 30000 }).catch(() => {});
   await next(p, 2);
   const through = await callout();
   check(!through.c, `breakthroughs were announced as kills: ${JSON.stringify(through.c)}`);
