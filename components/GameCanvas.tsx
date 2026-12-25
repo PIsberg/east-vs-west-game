@@ -3,6 +3,7 @@ import {
   WAR_CARDS, cardMods, dealDue, dealCards, cpuPick, DEALS, CPU_PICK_DELAY, COLOSSUS, COLOSSUS_BOUNTY, CHEST_CASH,
   BAILOUT_CREW, FORTRESS_TICKS, STEEL_RAIN_TICKS, STEEL_RAIN, type WarCardId, type CardMods,
 } from '../warCards';
+import { COUNTER_BARRAGE, COUNTER_FORCE, COUNTER_SURGE_MS, COUNTER_PUSH_TICKS, counterDue, escalationAt } from '../counterOffensive';
 import type { BattleReport } from '../career';
 import { Fireworks } from './Fireworks';
 import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, type Rng } from '../utils/rng';
@@ -33,6 +34,7 @@ import {
   MATCH_POINT_FRAC,
   LAST_STAND_MS,
   REPAIR_ZONE,
+  OWN_EDGE_MARGIN,
   REPAIR_PER_TICK,
   REPAIR_COMBAT_LOCKOUT_MS,
   ENGINEER_REPAIR,
@@ -163,6 +165,9 @@ const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: num
   normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false },
   hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true },
 };
+
+// Guns (and as many mortars) a CPU commander keeps, half again if they are his taste
+const CPU_BATTERY_MAX = 4;
 
 // CPU commander personalities. Personality is taste, difficulty is competence:
 // these tables bias WHAT a commander likes to build and WHICH tactics it
@@ -505,6 +510,8 @@ interface GameCanvasProps {
   held?: boolean;
   // War Cards: mid-match drafts (warCards.ts). Both lockstep peers must agree.
   warCards?: boolean;
+  /** Counter-offensives and late breakthroughs that count double (counterOffensive.ts) */
+  counterRules?: boolean;
   cardQueue?: { team: Team; stage: number; index: number }[];
   clearCardQueue?: () => void;
 }
@@ -566,6 +573,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   onDesync,
   held,
   warCards,
+  counterRules = true,
   cardQueue,
   clearCardQueue,
 }) => {
@@ -663,6 +671,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // the owned cards add up to, recomputed on each play.
   const cardsOnRef = useRef(!!warCards);
   cardsOnRef.current = !!warCards;
+  const counterRulesRef = useRef(counterRules);
+  counterRulesRef.current = counterRules;
   const cardsRef = useRef<Record<Team, { owned: WarCardId[]; offer: { stage: number; ids: WarCardId[]; at: number; tick: number } | null }>>({
     [Team.WEST]: { owned: [], offer: null }, [Team.EAST]: { owned: [], offer: null },
   });
@@ -1365,6 +1375,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // Match point: sim ms at which each side first reached MATCH_POINT_FRAC of
   // a win (null = not yet). Fires once per side per match.
+  // Counter-offensives per side: steps used up, launches, and until which tick a
+  // CPU commander keeps attacking. The multiplier is what was last announced.
+  const counterRef = useRef({
+    [Team.WEST]: { called: 0, launched: 0, pushUntil: 0 },
+    [Team.EAST]: { called: 0, launched: 0, pushUntil: 0 },
+  });
+  const escalationRef = useRef(1);
   const matchPointRef = useRef<Record<Team, number | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   // 0..1 progress toward winning, comparable across points and base-HP modes
   const winProgress = (team: Team) => gameModeRef.current === 'basehp'
@@ -1422,6 +1439,47 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     u.veterancy = 1;
     u.maxHealth = Math.floor(u.maxHealth * 1.1);
     u.health = u.maxHealth;
+  };
+
+  // The reserves go in: shells on whoever stands in our half, then a battle
+  // group that arrives together, with the rally surge on top.
+  const counterAttack = (team: Team) => {
+    const foe = team === Team.WEST ? Team.EAST : Team.WEST;
+    const depth = (x: number) => team === Team.WEST ? x : CANVAS_WIDTH - x;
+    const B = COUNTER_BARRAGE;
+    const marks: Vector2D[] = [];
+    unitsRef.current
+      .filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && depth(u.position.x) < B.reach)
+      .sort((a, b) => depth(a.position.x) - depth(b.position.x))
+      .forEach(u => {
+        if (marks.length < B.shells && marks.every(m => Math.hypot(m.x - u.position.x, m.y - u.position.y) > 30)) marks.push({ ...u.position });
+      });
+    marks.forEach((target, k) => {
+      const from = { x: target.x - (team === Team.WEST ? 110 : -110), y: 35 };
+      const flight = B.firstTick + k * B.gapTicks;
+      missilesRef.current.push({
+        id: simId(), team, target, current: from,
+        velocity: { x: (target.x - from.x) / flight, y: (target.y - from.y) / flight },
+        customDamage: B.damage, customRadius: B.radius, sparesWorks: true,
+      });
+    });
+    const edge = team === Team.WEST ? 30 : CANVAS_WIDTH - 30;
+    for (const type of COUNTER_FORCE) {
+      if (!factionAllowed(team, type, asymOnRef.current) || bannedRef.current?.[team]?.includes(type)) continue;
+      const y = HORIZON_Y + 40 + srand() * (CANVAS_HEIGHT - HORIZON_Y - 90);
+      const squadId = type === UnitType.SOLDIER ? simId() : undefined;
+      for (let k = 0; k < (squadId ? 3 : 1); k++) spawnUnit(team, type, { absolutePos: { x: edge, y: y + k * 12 }, squadId });
+    }
+    const r = rallyRef.current[team];
+    r.until = Math.max(r.until, simNow() + COUNTER_SURGE_MS);
+    const state = counterRef.current[team];
+    state.launched++;
+    state.pushUntil = tickCountRef.current + COUNTER_PUSH_TICKS;
+    callout(3, 'Counter-offensive', `${teamName(team)} throws in its reserves`, team);
+    pushEvent('command', `${teamName(team)} launches a counter-offensive`, team);
+    soundService.playRallySound();
+    if (marks.length) soundService.playRocketSound(marks[0].x);
+    particlesRef.current.push({ id: generateId(), position: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 }, life: 24, color: team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171', size: 150, isShockwave: true });
   };
 
   // Put a card into play. Runs inside the tick only (input pipeline, the CPU's
@@ -1945,6 +2003,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     mixF(rallyRef.current[Team.EAST].until); mixF(rallyRef.current[Team.EAST].readyAt);
     mix(airOpsRef.current[Team.WEST]); mix(airOpsRef.current[Team.EAST]);
     mix(cardStageRef.current);
+    for (const t of [Team.WEST, Team.EAST]) { mix(counterRef.current[t].called); mix(counterRef.current[t].pushUntil); }
     for (const t of [Team.WEST, Team.EAST]) {
       const hand = cardsRef.current[t];
       mixS(hand.owned.join()); mixS(hand.offer?.ids.join());
@@ -2271,6 +2330,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         : o.type === 'rock' ? 13
         : o.type === 'wreck' ? o.size
         : o.size * 0.8;
+
+    // The field has an edge on a unit's own side too (only the far one is a goal).
+    // Without this, fallen-back units ended up hundreds of units off the map:
+    // out of reach, out of the fight, and still counted as an army.
+    const keepOnField = (unit: Unit) => {
+      unit.position.y = Math.max(HORIZON_Y + 10, Math.min(CANVAS_HEIGHT - 10, unit.position.y));
+      if (unit.team === Team.WEST) unit.position.x = Math.max(OWN_EDGE_MARGIN, unit.position.x);
+      else unit.position.x = Math.min(CANVAS_WIDTH - OWN_EDGE_MARGIN, unit.position.x);
+    };
 
     // @lat: [[lat.md/movement#Movement model#Obstacle avoidance]]
     const steerAroundObstacles = (
@@ -2678,7 +2746,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
         // Bridges in the blast take structural damage (nuke capped to its
         // epicenter); a missile/nuke/cruise strike also levels any house it hits.
-        damageBridges(m.target.x, m.target.y, Math.min(radius || 60, 300), damage || 200, true);
+        // A counter-offensive needs the bridges it is about to cross.
+        if (!m.sparesWorks) damageBridges(m.target.x, m.target.y, Math.min(radius || 60, 300), damage || 200, true);
         // Explosion particles ( Standard )
         if (!isNuke) {
           particlesRef.current.push({ id: generateId(), position: { ...m.target }, life: 18, color: '#fde68a', size: (radius || 60) * 1.4, isShockwave: true });
@@ -3398,10 +3467,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // stops the advance, retreat pulls back toward your own edge (units
         // still fight, seek cover and keep separation).
         const stance = unit.orders ?? stancesRef.current[unit.team];
+        let toldToStand = stance === 'hold';
         if (stance === 'hold') {
           moveX = 0;
         } else if (stance === 'retreat') {
           const nearOwnEdge = unit.team === Team.WEST ? unit.position.x < 60 : unit.position.x > CANVAS_WIDTH - 60;
+          toldToStand = nearOwnEdge;
           moveX = nearOwnEdge ? 0 : -(unit.team === Team.WEST ? 1 : -1) * config.speed * 0.8 * weatherMovePenalty;
         }
 
@@ -3422,6 +3493,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const a = Math.atan2(home.position.y - unit.position.y, home.position.x - unit.position.x);
             moveX = Math.cos(a) * config.speed;
             moveY = Math.sin(a) * config.speed;
+            toldToStand = false;
           }
         }
 
@@ -3441,6 +3513,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const a = Math.atan2(tree.y - unit.position.y, tree.x - unit.position.x);
               moveX = Math.cos(a) * config.speed;
               moveY = Math.sin(a) * config.speed;
+              toldToStand = false;
             } else {
               unit.isInCover = true;
               unit.coverType = 'tree';
@@ -3772,6 +3845,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             unit, moveX, moveY, config.speed, profile.radius, isVehicle
           );
           moveX = steered.x; moveY = steered.y;
+          if (movingToHill) toldToStand = false; // he has an errand after all
         }
 
         // Separation force — single tuned system, replaces old dual-system
@@ -3913,7 +3987,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (suppressed) { moveX *= SUPPRESSION_SPEED_MULT; moveY *= SUPPRESSION_SPEED_MULT; }
 
         unit.position.x += moveX; unit.position.y += moveY;
-        unit.position.y = Math.max(HORIZON_Y + 10, Math.min(CANVAS_HEIGHT - 10, unit.position.y));
+        keepOnField(unit);
 
         // Sniper camouflage builds while he is motionless under 'hold' in
         // forest cover, and cannot rebuild inside the reveal window after a
@@ -3938,7 +4012,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Flip the side it's committed to and shoulder it sideways until it's
         // free; vehicles simply crush whatever debris is pinning them.
         if (!config.isFlying) {
-          const wantsToMove = intentMag > 0.08;
+          // Sideways drift and elbow room are not travel: a tank ordered to
+          // stand used to count as wedged and got shouldered off its post.
+          const wantsToMove = intentMag > 0.08 && !toldToStand;
           if ((tickCountRef.current + unit.id.charCodeAt(0)) % STUCK_SAMPLE_TICKS === 0) {
             const prev = unit.lastProgressPos;
             if (!wantsToMove) {
@@ -3967,7 +4043,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const shove = Math.min(1.2, 0.45 + 0.2 * ((unit.stuckSamples || 0) - STUCK_ESCALATE));
             unit.position.x += -iY * side * shove;
             unit.position.y += iX * side * shove;
-            unit.position.y = Math.max(HORIZON_Y + 10, Math.min(CANVAS_HEIGHT - 10, unit.position.y));
+            keepOnField(unit);
             if (isVehicle) {
               terrainRef.current.forEach(p => {
                 if ((p.type !== 'crate' && p.type !== 'barrel') || p.state === 'broken') return;
@@ -4530,7 +4606,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] ? RALLY_RELOAD_MULT : 1));
 
       if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
-        const breakthroughValue = unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1;
+        // Men still riding along were paid for: each scores his own point
+        const breakthroughValue = ((unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
+          (counterRulesRef.current ? escalationAt(simNow()) : 1);
+        const big = unit.colossus || unit.type === UnitType.TANK;
         // 50% of cost comes back; full refunds let the winning side snowball
         const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
         if (gameModeRef.current === 'basehp') {
@@ -4547,7 +4626,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // tank's 3-point run gets the bigger version. Cosmetic only, hence
         // Math.random like the rest of the FX (particles are not sim state).
         {
-          const big = breakthroughValue > 1;
           const teamHex = unit.team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171';
           const lineX = unit.team === Team.WEST ? CANVAS_WIDTH - 2 : 2;
           const dir = unit.team === Team.WEST ? 1 : -1;
@@ -4604,6 +4682,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         moneyRef.current[unit.team] += refund;
+        // Off the field, but not dead: the death pass must not bury it
+        unit.scored = true;
         unit.health = 0;
       }
     });
@@ -4623,6 +4703,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         pushEvent('matchpoint', `MATCH POINT: ${teamName(team)} is one push from victory. ${teamName(defender)} makes a last stand!`, team);
         soundService.playRallySound();
         shakeRef.current = Math.max(shakeRef.current, 3);
+      }
+    }
+
+    // @lat: [[lat.md/game-loop#Game loop#Counter-offensives]]
+    // ── Counter-offensive (counterOffensive.ts) ──────────────────────────────
+    // Same place and same terms as match point: sim state only.
+    if (counterRulesRef.current && gameModeRef.current !== 'ctf' && !gameOverRef.current) {
+      for (const team of [Team.WEST, Team.EAST]) {
+        const foe = team === Team.WEST ? Team.EAST : Team.WEST;
+        const state = counterRef.current[team];
+        const next = counterDue(state.called, winProgress(foe) * 100, winProgress(team) * 100);
+        state.called = next.called;
+        if (next.launch) counterAttack(team);
+      }
+      const mult = escalationAt(simNow());
+      if (mult !== escalationRef.current) {
+        escalationRef.current = mult;
+        callout(3, mult === 2 ? 'Double points' : 'Triple points', 'for every breakthrough from here on');
+        pushEvent('matchpoint', `The battle escalates: every breakthrough now counts ${mult === 2 ? 'double' : 'triple'}`);
+        soundService.playRallySound();
       }
     }
 
@@ -5110,7 +5210,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
 
     // Check for vehicle deaths for explosions
-    const deadUnits = unitsRef.current.filter(u => u.health <= 0);
+    // A unit that broke through also leaves with health 0. It used to come through
+    // here too: it blew up on the line, counted as lost, left a wreck, and paid
+    // the defender a bounty for letting it past.
+    const deadUnits = unitsRef.current.filter(u => u.health <= 0 && !u.scored);
     deadUnits.forEach(u => {
       // A bunker that falls buries part of its garrison; the rest scramble out
       // of the rubble, hurt.
@@ -5152,9 +5255,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         statsRef.current[u.team].lost++;
         const ts = typeStatsRef.current[u.team];
         ts.lost[u.type] = (ts.lost[u.type] || 0) + 1;
-        // A unit that broke through also leaves with health 0, but past the
-        // edge; and a drone dies by doing its job. Neither is the foe's kill.
-        if (u.type !== UnitType.DRONE && u.position.x >= 0 && u.position.x <= CANVAS_WIDTH) {
+        // A drone dies by doing its job; that is not the foe's kill.
+        if (u.type !== UnitType.DRONE) {
           creditStreak(u.team === Team.WEST ? Team.EAST : Team.WEST, u.type);
         }
         // Credit the killer's unit type (attacker may itself have died this tick — units not filtered yet)
@@ -5168,9 +5270,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
       // Kill Reward: Award 25% of unit cost to enemy (40% snowballed too hard)
-      const onField = u.position.x >= 0 && u.position.x <= CANVAS_WIDTH;
-      const reward = u.colossus && onField ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
-      if (u.colossus && onField) {
+      const reward = u.colossus ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
+      if (u.colossus) {
         callout(2, 'Colossus down', `${teamName(u.team === Team.WEST ? Team.EAST : Team.WEST)} collects $${COLOSSUS_BOUNTY}`, u.team === Team.WEST ? Team.EAST : Team.WEST);
         fireball(u.position.x, u.position.y, 58);
         shakeRef.current = Math.max(shakeRef.current, 12);
@@ -5281,7 +5382,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         (b.type === 'bridge' && Math.abs(u.position.x - b.x) < (b.width || 85) / 2 + 14 && Math.abs(u.position.y - b.y) < (b.height || 40) / 2 + 14) ||
         (b.type === 'river' && !!b.width && Math.abs(u.position.y - b.y) < 12 && Math.abs(u.position.x - b.x) < b.width / 2 + 6));
       // Bail Out: the crew of a knocked-out vehicle fights on, on foot
-      if (isVehicleDeath && cardModsRef.current[u.team].bailout && u.position.x >= 0 && u.position.x <= CANVAS_WIDTH) {
+      if (isVehicleDeath && cardModsRef.current[u.team].bailout) {
         for (let k = 0; k < BAILOUT_CREW; k++) {
           spawnUnit(u.team, UnitType.SOLDIER, {
             absolutePos: { x: u.position.x + (k * 2 - 1) * 14, y: Math.max(HORIZON_Y + 12, Math.min(CANVAS_HEIGHT - 12, u.position.y + 10)) },
@@ -5399,6 +5500,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // is never overridden — doctrine doesn't get the army encircled.
           if (PERS.stanceBias === 'hold' && desired === 'advance' && foeVal > 200 && myVal < foeVal * 1.05) desired = 'hold';
           else if (PERS.stanceBias === 'advance' && desired === 'hold') desired = 'advance';
+          // Reserves that wait for better odds are just more targets
+          if (tickCountRef.current < counterRef.current[ME].pushUntil) desired = 'advance';
           if (stancesRef.current[ME] !== desired) {
             stancesRef.current[ME] = desired;
             pushEvent('command', `${teamName(ME)} army ${desired === 'retreat' ? 'falls back to regroup' : desired === 'hold' ? 'digs in' : 'advances'}!`, ME);
@@ -5445,10 +5548,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const can = (t: UnitType) => money >= (UNIT_CONFIG[t] as any).cost && factionAllowed(ME, t, asymOnRef.current) &&
           !bannedRef.current?.[ME]?.includes(t);
         const prio: Partial<Record<UnitType, number>> = {};
+        // A battery, not an army. Guns outrange everything and stay out of
+        // reach, so they pile up: matches ended with 16 of them glaring across
+        // a river and nobody left to cross it.
+        const gunsFull = (t: UnitType) => (t === UnitType.ARTILLERY || t === UnitType.MORTAR) &&
+          myActive.filter(u => u.type === t).length >= CPU_BATTERY_MAX * (PERS.unitBias[t] && PERS.unitBias[t]! > 1 ? 1.5 : 1);
         // Persona doctrine multiplies every weight — counter-picks included, so
         // a specialist under-invests in answers it dislikes but never skips them
         // (table biases are clamped to ≥0.3 by convention).
-        const add = (t: UnitType, w: number) => { if (can(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
+        const add = (t: UnitType, w: number) => { if (can(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
 
         // --- Counter-picks (emergency priority) ---
         // Lower difficulties often fail to read the foe's composition and
@@ -5742,7 +5850,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -5830,6 +5938,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Test hook: put a card straight into play, skipping the deal
         giveCard: (t: 'WEST' | 'EAST', id: string) => { playCard(t === 'WEST' ? Team.WEST : Team.EAST, id as WarCardId); },
         bestStreak: { WEST: streakRef.current[Team.WEST].best, EAST: streakRef.current[Team.EAST].best },
+        counter: { WEST: { ...counterRef.current[Team.WEST] }, EAST: { ...counterRef.current[Team.EAST] }, mult: escalationRef.current },
         matchPoint: { ...matchPointRef.current }, // sim ms each side reached match point (null = not yet)
         lastEvents: eventsRef.current.map(e => e.text), // feed is capped at 8, newest last
         wrecks: terrainRef.current.filter(t => t.type === 'wreck').map(w => ({

@@ -5,7 +5,7 @@
  *   node scripts/match-harness.cjs [--seeds=6] [--maps=COUNTRYSIDE,DESERT]
  *                                  [--mode=points|basehp] [--cards] [--jobs=4]
  *                                  [--url=http://localhost:3000/east-vs-west-game/]
- *                                  [--json=out.json]
+ *                                  [--json=out.json] [--query=extra=url&params=1]
  *
  * Needs the dev server and puppeteer-core, like the e2e suite. The matches run
  * through __ewDebug.fastForward, so a six-minute battle takes seconds and the
@@ -40,13 +40,15 @@ const playMatch = async (map, seed) => {
   });
   try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 480, height: 360 });
+    await page.setViewport({ width: 320, height: 240 });
     await page.setRequestInterception(true);
     page.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
     await page.evaluateOnNewDocument(() => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); });
-    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}`, { waitUntil: 'load', timeout: 120000 });
+    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}${args.query ? '&' + args.query : ''}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 120000 });
     return await page.evaluate(async (limit, basehp) => {
+      // Nobody is watching: drawing the battle in software costs more than playing it
+      window.requestAnimationFrame = () => 0;
       const track = [];
       let s;
       do {

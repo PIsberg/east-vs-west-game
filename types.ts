@@ -125,6 +125,7 @@ export interface Unit {
   stuckSamples?: number;  // consecutive samples with no meaningful progress
   deployed?: boolean;     // APC has already put its squad on the ground
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
+  scored?: boolean;       // broke through: leaves the field this tick without dying
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
@@ -249,6 +250,7 @@ export interface GameState {
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
+  pointsMult?: number; // what a breakthrough counts for right now (counterOffensive.ts)
   cards?: { [Team.WEST]: CardHand; [Team.EAST]: CardHand }; // undefined = War Cards off
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it
   // Sim clock of this snapshot in ms (tick × SIM_MS_PER_TICK). Every sim-time
@@ -328,6 +330,7 @@ export interface Missile {
   isCruise?: boolean;      // sea-launched: enters from the bottom edge, flies low
   customDamage?: number;
   customRadius?: number;
+  sparesWorks?: boolean; // leaves bridges and houses standing
 }
 
 export interface SupplyCrate {

@@ -761,6 +761,7 @@ export const IMPACT_SHAKE_MIN_DAMAGE = 40;   // below this a hit does not move t
 export const AIRBORNE_STICK = 4;
 
 // Field repairs: units near their own edge patch up slowly when not under fire
+export const OWN_EDGE_MARGIN = 12;           // a unit never leaves the field on its own side
 export const REPAIR_ZONE = 90;               // distance from own edge
 export const REPAIR_PER_TICK = 0.06;         // ~3.6 HP/s
 export const REPAIR_COMBAT_LOCKOUT_MS = 2500;

@@ -1,5 +1,15 @@
 # Changelog
 
+## It isn't over (December 2026)
+
+- **Battles are fights to the end.** Whoever won the first big clash used to win the war: in 25 test matches between two equal commanders the loser never got past 2 points, and 25 of 25 were decided after a sixth of the time. Now the loser gets halfway on average, the lead changes hands in most battles, and the winner takes it for good at around 70% of the match. They also last longer, about nine minutes instead of six and a half.
+- **Counter-offensive.** At 25, 50 and 75 points against you your reserves go in: shells on everyone standing in your half, then a battle group that arrives together, with the rally surge on top. It is free, both sides get it, and the notches on the score bars show when.
+- **Double points after three minutes, triple after six.** Say goodbye to the safe lead.
+- **Fixed: retreating armies drove off the map.** Vehicles told to fall back or hold could be nudged hundreds of metres past the edge, where they sat out the war untouchable.
+- **Fixed: getting past the enemy counted as dying.** A unit that broke through blew up on the line, showed as a loss in the results, left a wreck, and paid the defender a bounty for letting it by.
+- **The computer keeps a battery, not a wall of guns.** It could end up with 16 artillery pieces staring across a river and nobody left to cross it. It now stops at four, or six if guns are the commander's taste.
+- **The daily's stars moved with the rules:** win, win inside eight minutes, keep the enemy under halfway. Challenges keep the old rules, because their limits were set for them.
+
 ## A country to fight over (December 2026)
 
 - **The battlefield lies in real land.** Rolling hills and mountains around the Countryside and Winter maps, mesas over the Desert, a whole city around Urban, open sea and islands around the Archipelago. It used to be a flat plane with 16 grey cones on it.

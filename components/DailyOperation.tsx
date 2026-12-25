@@ -12,7 +12,7 @@ export const DailyCard: React.FC<{ op: DailyOp; log: DailyLog; compact: boolean;
   const stars = <span data-testid="daily-best" className={`tracking-widest ${done ? 'text-amber-300' : 'text-stone-500'}`}>{starRow(done ? log.stars : 0)}{done && <span className="ml-1.5 font-mono text-[10px]">{clock(log.durSec)}</span>}</span>;
   return (
     <button data-testid="daily-card" data-no={op.no} onClick={onStart}
-      title="One battle a day, the same for everyone. A star for winning, one for doing it inside six minutes, one for keeping the enemy under a quarter of the way."
+      title="One battle a day, the same for everyone. A star for winning, one for doing it inside eight minutes, one for keeping the enemy under half of the way."
       className={`group flex items-stretch overflow-hidden rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-black/75 backdrop-blur-sm text-left transition-all max-w-full ${compact ? '' : 'w-[28rem]'}`}>
       <MapThumb map={op.map} className={`shrink-0 transition-transform group-hover:scale-105 ${compact ? 'w-14' : 'w-28'}`} />
       <span className={`flex flex-col justify-center min-w-0 flex-1 ${compact ? 'px-2 py-1' : 'px-3 py-2 gap-0.5'}`}>

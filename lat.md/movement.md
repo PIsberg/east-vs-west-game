@@ -31,3 +31,6 @@ to move but hasn't gained `STUCK_MIN_PROGRESS` flips its committed side and is
 shouldered sideways until free. Regression-tested with a probe counting 3s
 "wedged" windows — baseline was 22%, healthy is ≤2%
 (`__ewDebug.unitList` exposes `position`/`stuckSamples`/`deployed`).
+
+A unit ordered to stand is never "stuck", and `keepOnField` holds every unit
+inside its own edge. Without both, fallen-back vehicles left the map.
