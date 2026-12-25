@@ -148,7 +148,7 @@ declare module '@react-three/fiber' {
 
 // A ribbon along the channel. `across` lists the cross-section from bank to
 // bank: distance from the middle, height, and opacity at that point.
-const ribbon = (ch: Channel, across: { d: number; y: number; a: number }[], color?: THREE.Color, from = -Infinity, to = Infinity): THREE.BufferGeometry => {
+export const ribbon = (ch: Channel, across: { d: number; y: number; a: number }[], color?: THREE.Color, from = -Infinity, to = Infinity): THREE.BufferGeometry => {
     const pts = ch.pts.filter(p => p.z >= from && p.z <= to);
     const n = across.length;
     const pos: number[] = [], uv: number[] = [], fade: number[] = [], col: number[] = [], idx: number[] = [];

@@ -42,6 +42,18 @@ checksum. They exist because the first big fight used to decide every match.
 Off in challenges and CTF. Covered by smoke37; tune with
 `scripts/match-harness.cjs`, never by feel.
 
+## The gold train
+
+Every minute and a half a train with three wagons of gold runs down the front.
+Men on foot rob it, mines and heavy fire derail it, and it blocks flat fire
+and foot traffic while it passes.
+
+The line and the numbers are pure functions in `goldTrain.ts`; the state is
+`trainRef`, part of the checksum. The track is a `rail` terrain object laid by
+[[map-system#Terrain generation]], which keeps everything else off it, and
+drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
+smoke38.
+
 ## War Cards
 
 Three times a match both sides are dealt three cards and keep one. The rules

@@ -1,3 +1,5 @@
+import type { Rail } from './goldTrain';
+
 export enum Team {
   WEST = 'WEST',
   EAST = 'EAST',
@@ -60,14 +62,15 @@ export interface TerrainObject {
   id: string;
   x: number;
   y: number;
-  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater';
+  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail';
   size: number;
   width?: number;
   height?: number;
   state?: 'normal' | 'burning' | 'burnt' | 'broken';
   health?: number; // Burn time or durability
   frozen?: boolean; // river segment iced over (Winter): infantry cross anywhere, boats can't anchor
-  wreckOf?: UnitType; // 'wreck' only: which vehicle died here — picks the hulk silhouette
+  wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
+  rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
   // Occupiable buildings — infantry strongpoints. A house with `occupiable` set
   // can be garrisoned: the first team whose riflemen reach it captures it (a flag
   // goes up), soldiers shelter inside (removed from the field), the structure
@@ -202,7 +205,7 @@ export interface Particle {
 export interface GameEvent {
   id: string;
   time: number; // Date.now() when emitted — the feed fades entries by age
-  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint';
+  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint' | 'train';
   team?: Team; // team the event concerns (colors the feed line); undefined = neutral
   text: string;
 }
@@ -250,6 +253,7 @@ export interface GameState {
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
+  train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   pointsMult?: number; // what a breakthrough counts for right now (counterOffensive.ts)
   cards?: { [Team.WEST]: CardHand; [Team.EAST]: CardHand }; // undefined = War Cards off
   tick?: number; // sim tick of this snapshot — the HUD compares ability cooldowns against it
@@ -338,7 +342,8 @@ export interface SupplyCrate {
   x: number;
   y: number;
   alt: number; // descending under a parachute while > 0
-  type: 'cash' | 'squad' | 'medkit';
+  type: 'cash' | 'squad' | 'medkit' | 'gold';
+  value?: number; // 'gold' only: spilled from the train, in dollars
   life: number; // ticks remaining once landed before it despawns
 }
 

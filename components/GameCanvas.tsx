@@ -6,7 +6,11 @@ import {
 import { COUNTER_BARRAGE, COUNTER_FORCE, COUNTER_SURGE_MS, COUNTER_PUSH_TICKS, counterDue, escalationAt } from '../counterOffensive';
 import type { BattleReport } from '../career';
 import { Fireworks } from './Fireworks';
-import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, type Rng } from '../utils/rng';
+import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, type Rng } from '../utils/rng';
+import {
+  type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
+  SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
+} from '../goldTrain';
 import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
@@ -243,6 +247,7 @@ const MiniMap: React.FC<{
   unitsRef: React.MutableRefObject<Unit[]>;
   terrainRef: React.MutableRefObject<TerrainObject[]>;
   smokesRef: React.MutableRefObject<SmokeZone[]>;
+  trainRef: React.MutableRefObject<GoldTrain | null>;
   captureRef: React.MutableRefObject<CapturePoint>;
   flankCapsRef: React.MutableRefObject<CapturePoint[]>;
   goldMinesRef: React.MutableRefObject<CapturePoint[]>;
@@ -256,7 +261,7 @@ const MiniMap: React.FC<{
   fogViewer?: Team | null;
   fogOnRef?: React.MutableRefObject<boolean>;
   mapType?: MapType;
-}> = ({ unitsRef, terrainRef, smokesRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
+}> = ({ unitsRef, terrainRef, smokesRef, trainRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
   const cvRef = useRef<HTMLCanvasElement>(null);
   const W = compact ? 104 : 150;
   const H = compact ? 48 : 68;
@@ -312,6 +317,17 @@ const MiniMap: React.FC<{
         ctx.fillStyle = '#a8825f';
         ctx.fillRect(mx(t.x - (t.width ?? 85) / 2), my(t.y - (t.height ?? 40) / 2),
           Math.max(2, (t.width ?? 85) * sx), Math.max(2, (t.height ?? 40) * sy));
+      }
+      const rail = terrainRef.current.find(t => t.type === 'rail')?.rail;
+      if (rail) {
+        ctx.strokeStyle = 'rgba(28, 25, 23, 0.85)'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let y = Y0; y <= CANVAS_HEIGHT; y += 12) ctx.lineTo(mx(railX(rail, y)), my(y));
+        ctx.stroke();
+        trainRef.current?.cars.forEach((c, i) => {
+          ctx.fillStyle = CARS[i].kind === 'gold' ? '#fcd34d' : '#e7e5e4';
+          ctx.fillRect(mx(c.x) - 1.5, my(c.y) - 1.8, 3, 3.6);
+        });
       }
       for (const s of smokesRef.current) {
         ctx.fillStyle = 'rgba(203, 213, 225, 0.3)';
@@ -512,6 +528,8 @@ interface GameCanvasProps {
   warCards?: boolean;
   /** Counter-offensives and late breakthroughs that count double (counterOffensive.ts) */
   counterRules?: boolean;
+  /** The gold train (goldTrain.ts). Off in challenges; CTF never runs it. */
+  goldTrain?: boolean;
   cardQueue?: { team: Team; stage: number; index: number }[];
   clearCardQueue?: () => void;
 }
@@ -574,6 +592,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   held,
   warCards,
   counterRules = true,
+  goldTrain = true,
   cardQueue,
   clearCardQueue,
 }) => {
@@ -651,6 +670,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const cratesRef = useRef<SupplyCrate[]>([]);
   const nextCrateTickRef = useRef(1500); // first drop ~25s in
   const smokesRef = useRef<SmokeZone[]>([]);
+  const mapTypeRef = useRef(mapType);
+  mapTypeRef.current = mapType;
+  // The gold train (goldTrain.ts): sim state, in the checksum
+  const trainOnRef = useRef(goldTrain);
+  trainOnRef.current = goldTrain && gameMode !== 'ctf';
+  const trainRef = useRef<GoldTrain | null>(null);
+  const nextTrainRef = useRef(TRAIN_FIRST_TICKS);
+  const railRef = useRef<Rail | null>(null);
+  const trainStatsRef = useRef({ runs: 0, derailed: 0, crushed: 0, robbed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // Armed C4 satchels in the field (engineer ability) — fuse counts down in ticks
   const c4Ref = useRef<{ id: string, team: Team, x: number, y: number, fuse: number, ownerId: string }[]>([]);
   // Craters live in terrainRef (cover-seek finds them there) but are mirrored
@@ -1039,7 +1067,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const t: TerrainObject[] = [];
 
     // Helper: add a river channel, return its segments
+    let river: { x: number; amp: number; freq: number; phase: number; width: number } | null = null;
     const addChannel = (cx: number, amp: number, freq: number, phase: number, width = 52): TerrainObject[] => {
+      river = { x: cx, amp, freq, phase, width };
       const segs: TerrainObject[] = [];
       for (let y = -400; y < CANVAS_HEIGHT + 400; y += 20) {
         const x = cx + Math.sin(y * freq + phase) * amp;
@@ -1054,6 +1084,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const seg = segs.reduce((a, b) => Math.abs(a.y - by) < Math.abs(b.y - by) ? a : b);
       t.push({ id: gid(), x: seg.x, y: by, type: 'bridge', size: 0, width: w, height: 40 });
     };
+
+    // The railway. On its own stream, so it leaves the rest of the map alone.
+    const layRail = (options: (side: number) => Rail[]) => {
+      const side = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_TRAIN))() < 0.5 ? 1 : -1;
+      const poles = gameModeRef.current === 'ctf' ? ctfFlagsRef.current : [captureRef.current, ...flankCapsRef.current];
+      const rail = pickRail(options(side), poles);
+      railRef.current = rail;
+      t.push({ id: gid(), x: rail.x, y: CANVAS_HEIGHT / 2, type: 'rail', size: 0, rail });
+      return rail;
+    };
+    const offRail = (x: number, y: number, room: number) => !railRef.current || Math.abs(railX(railRef.current, y) - x) > room;
+    railRef.current = null;
 
     // Helper: try placing a terrain object with rejection sampling
     const avoidCheck = (x: number, y: number, size: number, riverSegs: TerrainObject[], rBuf: number) => {
@@ -1118,6 +1160,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const s: TerrainObject = { id: gid(), x: wallX, y, type: 'river', size: 0, width: 40, height: 22 };
         t.push(s); wallSegs.push(s);
       }
+      layRail(side => [56, -56].map(o => ({ x: wallX + side * o, amp: 0, freq: 0, phase: 0, swing: 0 })));
       const span = CANVAS_HEIGHT - HORIZON_Y - 130;
       t.push({ id: gid(), x: wallX, y: HORIZON_Y + 65 + span * 0.28 + (trand() - 0.5) * 18, type: 'bridge', size: 0, width: 85, height: 40 });
       t.push({ id: gid(), x: wallX, y: HORIZON_Y + 65 + span * 0.72 + (trand() - 0.5) * 18, type: 'bridge', size: 0, width: 85, height: 40 });
@@ -1130,7 +1173,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const x = xMin + trand() * (xMax - xMin);
           const y = HORIZON_Y + 22 + trand() * (CANVAS_HEIGHT - HORIZON_Y - 44);
           const size = 18 + trand() * 22;
-          if (!avoidCheck(x, y, size, wallSegs, 34) && !t.some(o => o.type === 'building' && Math.sqrt((o.x - x) ** 2 + (o.y - y) ** 2) < size + (o.size || 0) + 84))
+          if (!avoidCheck(x, y, size, wallSegs, 34) && offRail(x, y, size * 1.3 + 16) && !t.some(o => o.type === 'building' && Math.sqrt((o.x - x) ** 2 + (o.y - y) ** 2) < size + (o.size || 0) + 84))
             { t.push({ id: gid(), x, y, type: 'building', size, width: size * 2.6, height: size * 2.0 }); return; }
         }
       };
@@ -1187,6 +1230,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       placeRocks(18, 40, CANVAS_WIDTH - 40, rSegs);
     }
 
+    // Along the river bank where there is one river, round the flag where there
+    // is none (or where the river is a strait on either side)
+    if (!railRef.current) {
+      const r = river as { x: number; amp: number; freq: number; phase: number; width: number } | null;
+      layRail(side => r && mapType !== MapType.ARCHIPELAGO
+        ? [32, -32, 42, -42, 54, -54].map(o => ({ x: r.x + side * (o + Math.sign(o) * r.width / 2), amp: r.amp, freq: r.freq, phase: r.phase, swing: 0 }))
+        : [58, -58].map(o => ({ x: CANVAS_WIDTH / 2, amp: 8, freq: 0.006, phase: 0, swing: side * o })));
+    }
+
     // Occupiable buildings: infantry strongpoints seeded across the contested
     // middle band of every map (not in either spawn zone), so both sides can
     // race to garrison them. Sizes vary → capacity and HP vary. On URBAN these
@@ -1205,6 +1257,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (t.some(o => o.type === 'building' &&
           Math.abs(o.x - x) < (o.width || o.size * 2.6) / 2 + w2 + 26 &&
           Math.abs(o.y - y) < (o.height || o.size * 2.0) / 2 + h2 + 18)) return false;
+        if (![y - h2, y, y + h2].every(yy => offRail(x, yy, w2 + 16))) return false;
         // Never on a goldmine's or CTF flag's capture ring: a house there
         // swallows the line infantry sent to hold it (they garrison instead
         // of capturing)
@@ -1244,7 +1297,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           !riverSegs.some(s => Math.abs(s.x - x) < (s.width ?? 40) / 2 + 6 && Math.abs(s.y - y) < 14) &&
           !t.some(o => o.type === 'bridge' && Math.abs(o.x - x) < (o.width || 60) / 2 && Math.abs(o.y - y) < (o.height || 40) / 2) &&
           !t.some(o => o.type === 'building' && Math.abs(o.x - x) < (o.width || 60) / 2 + 4 && Math.abs(o.y - y) < (o.height || 40) / 2 + 4) &&
-          !hills.some(o => Math.hypot(o.x - x, o.y - y) < (o.size ?? 0));
+          !hills.some(o => Math.hypot(o.x - x, o.y - y) < (o.size ?? 0)) && offRail(x, y, 30);
         const farFromCaps = (x: number, y: number) =>
           Math.hypot(captureRef.current.x - x, captureRef.current.y - y) > 90 &&
           flankCapsRef.current.every(f => Math.hypot(f.x - x, f.y - y) > 70);
@@ -1333,6 +1386,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         placed++;
       }
+    }
+
+    // The railway has a clear run
+    for (let k = t.length - 1; k >= 0; k--) {
+      const o = t[k];
+      const r = o.type === 'tree' || o.type === 'bush' ? 24 : o.type === 'rock' ? o.size + 13 : o.type === 'crate' || o.type === 'barrel' ? 22 : -1;
+      if (r > 0 && !offRail(o.x, o.y, r)) t.splice(k, 1);
     }
 
     // Bridges are destructible: explosives damage them, engineers repair them
@@ -1696,13 +1756,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // A frozen channel (Winter) is not open water: nothing sails through ice.
     if (type === UnitType.GUNBOAT && options?.absolutePos) {
       const p = options.absolutePos;
-      const onWater = terrainRef.current.some(t => t.type === 'river' && !t.frozen &&
+      // (and Urban's "river" is the city wall)
+      const onWater = mapTypeRef.current !== MapType.URBAN && terrainRef.current.some(t => t.type === 'river' && !t.frozen &&
         Math.abs(p.x - t.x) < (t.width ?? 40) / 2 + 16 &&
         Math.abs(p.y - t.y) < (t.height ?? 22) / 2 + 16);
       if (!onWater) {
         pushEvent('command', `${teamName(team)} gunboat needs open water — deployment aborted`, team);
         return false;
       }
+    }
+
+    if (type === UnitType.BUNKER && options?.absolutePos && railRef.current &&
+        Math.abs(railX(railRef.current, options.absolutePos.y) - options.absolutePos.x) < 28) {
+      pushEvent('command', `${teamName(team)}: no bunkers on the railway line`, team);
+      return false;
     }
 
     if ((type === UnitType.AIRSTRIKE || type === UnitType.AIRBORNE || type === UnitType.MISSILE_STRIKE || type === UnitType.NUKE || type === UnitType.GUNSHIP) && options?.absolutePos) {
@@ -2032,6 +2099,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     for (const m of missilesRef.current) { mixS(m.id); mixF(m.current.x); mixF(m.current.y); }
     for (const sm of smokesRef.current) { mixS(sm.id); mixF(sm.x); mixF(sm.y); mixF(sm.life); }
     for (const c of cratesRef.current) { mixS(c.id); mixF(c.x); mixF(c.y); mixF(c.alt); mixF(c.life); mixS(c.type); }
+    mix(nextTrainRef.current);
+    if (trainRef.current) { mixF(trainRef.current.y); mixF(trainRef.current.hp); trainRef.current.sacks.forEach(mix); }
     for (const c4 of c4Ref.current) { mixS(c4.id); mixF(c4.x); mixF(c4.y); mix(c4.fuse); }
     for (const L of lasersRef.current) { mixS(L.id); mixF(L.x); mixF(L.y); mixF(L.life); }
     return h >>> 0;
@@ -2273,11 +2342,68 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     };
 
+    // The gold train comes off the rails: what is left of the gold lies there
+    const derail = (by?: Team) => {
+      const tr = trainRef.current;
+      if (!tr) return;
+      trainRef.current = null;
+      trainStatsRef.current.derailed++;
+      nextTrainRef.current = tickCountRef.current + TRAIN_GAP_TICKS + Math.floor(srand() * TRAIN_GAP_SPREAD);
+      const inField = (y: number) => Math.max(HORIZON_Y + 18, Math.min(CANVAS_HEIGHT - 18, y));
+      const left = goldLeft(tr), heaps = Math.min(5, Math.ceil(left / 60));
+      for (let k = 0; k < heaps; k++) {
+        const car = tr.cars[GOLD_CARS[k % GOLD_CARS.length]];
+        cratesRef.current.push({
+          id: simId(), type: 'gold', alt: 0, life: 1500,
+          value: Math.floor(left / heaps / 5) * 5,
+          x: car.x + (srand() - 0.5) * 70, y: inField(car.y + (srand() - 0.5) * 30),
+        });
+      }
+      ([['locomotive', 0, 17], ['wagon', CARS.length - 1, 13]] as const).forEach(([of, i, size]) => {
+        const car = tr.cars[i];
+        if (car.y < HORIZON_Y || car.y > CANVAS_HEIGHT) return;
+        const wrecks = terrainRef.current.filter(o => o.type === 'wreck');
+        if (wrecks.length >= WRECK_MAX) {
+          const oldest = wrecks.reduce((a, b) => (a.health ?? 0) < (b.health ?? 0) ? a : b);
+          terrainRef.current.splice(terrainRef.current.indexOf(oldest), 1);
+        }
+        terrainRef.current.push({
+          id: simId(), type: 'wreck', wreckOf: of, size, state: 'burning', health: WRECK_LIFE_TICKS * 0.6,
+          x: car.x + (srand() < 0.5 ? -1 : 1) * 17, y: car.y,
+        });
+      });
+      tr.cars.forEach((car, i) => {
+        if (car.y < HORIZON_Y - 40 || car.y > CANVAS_HEIGHT + 60) return;
+        fireball(car.x, car.y, i === 0 ? 34 : 16 + Math.random() * 8);
+        for (let k = 0; k < 7; k++) {
+          particlesRef.current.push({
+            id: generateId(), position: { x: car.x, y: car.y },
+            velocity: { x: (Math.random() - 0.5) * 3.4, y: (Math.random() - 0.5) * 3.4 }, drag: 0.94,
+            life: 40 + Math.random() * 40, color: k % 3 === 0 ? '#fbbf24' : k % 3 === 1 ? '#78350f' : '#292524',
+            size: 3 + Math.random() * 5, alt: 8 + Math.random() * 8, altVel: 0.8 + Math.random() * 0.8,
+          });
+        }
+      });
+      particlesRef.current.push({ id: generateId(), position: { ...tr.cars[0] }, life: 16, color: '#fdba74', size: 60, isShockwave: true });
+      shakeRef.current = Math.max(shakeRef.current, 9);
+      shockCam(tr.cars[0].x, 0.4);
+      soundService.playLargeExplosion(tr.cars[0].x);
+      callout(2, 'Train derailed', left > 0 ? `$${heaps * Math.floor(left / heaps / 5) * 5} in gold lies on the ground` : 'the wagons were empty', by);
+      pushEvent('train', by ? `${teamName(by)} blows the gold train off the rails` : 'The gold train is off the rails', by);
+    };
+    const hitTrain = (dmg: number, by?: Team) => {
+      const tr = trainRef.current;
+      if (!tr || dmg < TRAIN_MIN_HIT) return;
+      tr.hp -= dmg;
+      if (tr.hp <= 0) derail(by);
+    };
+
     // Explosive damage to bridges; collapse blocks crossings until repaired.
     // `levelsBuildings` (air-delivered ordnance — airstrikes, missile strikes,
     // nukes, cruise) flattens ANY house in the blast, empty or manned; ground
     // splash only chews a house that's actually garrisoned.
     const damageBridges = (x: number, y: number, radius: number, dmg: number, levelsBuildings = false) => {
+      if (trainRef.current?.cars.some(c => Math.hypot(c.x - x, c.y - y) < radius + 14)) hitTrain(dmg);
       // Props caught in any blast break too
       terrainRef.current.forEach(p => {
         if ((p.type !== 'crate' && p.type !== 'barrel') || p.state === 'broken') return;
@@ -2783,10 +2909,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (tickCountRef.current >= nextCrateTickRef.current) {
       nextCrateTickRef.current = tickCountRef.current + 900 + Math.floor(srand() * 900);
       const types: SupplyCrate['type'][] = ['cash', 'cash', 'cash', 'squad', 'medkit']; // cash-heavy
+      const cx = 300 + srand() * 200, cy = HORIZON_Y + 60 + srand() * (CANVAS_HEIGHT - HORIZON_Y - 120);
+      const onTrack = railRef.current && Math.abs(railX(railRef.current, cy) - cx) < 22;
       cratesRef.current.push({
         id: simId(),
-        x: 300 + srand() * 200,
-        y: HORIZON_Y + 60 + srand() * (CANVAS_HEIGHT - HORIZON_Y - 120),
+        x: onTrack ? cx + 36 : cx, // never on the railway
+        y: cy,
         alt: 230,
         type: types[Math.floor(srand() * types.length)],
         life: 1300, // ~22s on the ground before it despawns
@@ -2811,8 +2939,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       const team = claimer.team;
       soundService.playSpawnSound(team === Team.EAST, c.x);
-      pushEvent('crate', `${teamName(team)} claims the supply drop (${c.type === 'cash' ? '+$150' : c.type === 'squad' ? 'veteran squad' : 'field medkit'})`, team);
-      if (c.type === 'cash') {
+      if (c.type !== 'gold') pushEvent('crate', `${teamName(team)} claims the supply drop (${c.type === 'cash' ? '+$150' : c.type === 'squad' ? 'veteran squad' : 'field medkit'})`, team);
+      if (c.type === 'gold') {
+        moneyRef.current[team] += c.value ?? 0;
+        trainStatsRef.current.robbed[team] += c.value ?? 0;
+        soundService.playCoinSound(c.x);
+        particlesRef.current.push({ id: generateId(), position: { x: c.x, y: c.y }, velocity: { x: 0, y: 0.5 }, life: 90, color: '#fbbf24', size: 8, text: `+$${c.value}` });
+      } else if (c.type === 'cash') {
         moneyRef.current[team] += 150;
         particlesRef.current.push({ id: generateId(), position: { x: c.x, y: c.y }, velocity: { x: 0, y: 0.5 }, life: 90, color: '#22c55e', size: 8, text: '+$150' });
       } else if (c.type === 'squad') {
@@ -2851,6 +2984,101 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
       }
       cratesRef.current.splice(i, 1);
+    }
+
+    // @lat: [[lat.md/game-loop#Game loop#The gold train]]
+    // ── The gold train (goldTrain.ts) ───────────────────────────────────────
+    if (trainOnRef.current && railRef.current) {
+      const rail = railRef.current;
+      const tr = trainRef.current;
+      if (!tr) {
+        if (tickCountRef.current >= nextTrainRef.current) {
+          const dir = srand() < 0.5 ? 1 : -1;
+          trainRef.current = newTrain(simId(), rail, dir);
+          trainStatsRef.current.runs++;
+          soundService.playTrainWhistle();
+          callout(2, 'Gold train', `from the ${dir === 1 ? 'north' : 'south'}. Get men to the track!`);
+          pushEvent('train', `Gold train from the ${dir === 1 ? 'north' : 'south'}: riflemen rob it, mines derail it`);
+        }
+      } else if (tr.hp <= 0) {
+        derail();
+      } else if (!rollTrain(tr, rail)) {
+        trainRef.current = null;
+        nextTrainRef.current = tickCountRef.current + TRAIN_GAP_TICKS + Math.floor(srand() * TRAIN_GAP_SPREAD);
+        const w = tr.taken[Team.WEST], e = tr.taken[Team.EAST];
+        pushEvent('train', w || e ? `The gold train got through. Robbed: West $${w}, East $${e}` : 'The gold train got through untouched', w === e ? undefined : w > e ? Team.WEST : Team.EAST);
+      } else {
+        // Hulks on the line are shoved aside by the cowcatcher
+        if (tickCountRef.current % 8 === 0) {
+          for (let i = terrainRef.current.length - 1; i >= 0; i--) {
+            const o = terrainRef.current[i];
+            if (o.type === 'wreck' && Math.hypot(o.x - tr.cars[0].x, o.y - tr.cars[0].y) < 26 + o.size) {
+              o.x += (Math.sign(o.x - railX(rail, o.y)) || 1) * (CRUSH_HALF + o.size + 6 - Math.min(CRUSH_HALF + o.size + 6, Math.abs(o.x - railX(rail, o.y))));
+            }
+          }
+        }
+        for (const u of unitsRef.current) {
+          if (u.health <= 0 || u.boarded || (UNIT_CONFIG[u.type] as any).isFlying || u.type === UnitType.NAPALM || u.type === UnitType.GUNBOAT) continue;
+          const off = Math.abs(railX(rail, u.position.y) - u.position.x);
+          if (off > ROB_REACH + 10) continue;
+          if (u.type === UnitType.AIRBORNE && simNow() - (u.spawnTime || 0) < 3000) continue; // still under canopy
+          const passing = ticksUntil(tr, u.position.y) === 0;
+          if (u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK) {
+            if (passing && off < CRUSH_HALF + 8) {
+              u.health = 0;
+              soundService.playMineExplosion(u.position.x);
+              derail(u.team);
+              break;
+            }
+            continue;
+          }
+          if (passing && off < CRUSH_HALF + 3) {
+            u.health = 0;
+            u.lastHitTime = simNow();
+            if (!trainStatsRef.current.crushed++) pushEvent('train', 'The gold train stops for nobody', u.team);
+            continue;
+          }
+          // Men on foot help themselves from the nearest wagon with gold in it
+          if (getMoveClass(u.type) !== 'foot' || !(UNIT_CONFIG[u.type] as any).speed) continue;
+          if ((tickCountRef.current + u.id.charCodeAt(u.id.length - 1) * 7) % ROB_TICKS !== 0) continue;
+          const w = GOLD_CARS.findIndex((c, k) => tr.sacks[k] > 0 && Math.hypot(tr.cars[c].x - u.position.x, tr.cars[c].y - u.position.y) < ROB_REACH);
+          if (w < 0) continue;
+          tr.sacks[w]--;
+          tr.taken[u.team] += SACK_VALUE;
+          trainStatsRef.current.robbed[u.team] += SACK_VALUE;
+          moneyRef.current[u.team] += SACK_VALUE;
+          soundService.playCoinSound(u.position.x);
+          particlesRef.current.push({ id: generateId(), position: { ...u.position }, velocity: { x: 0, y: 0.5 }, life: 60, color: '#fbbf24', size: 6, text: `+$${SACK_VALUE}` });
+          for (let k = 0; k < 4; k++) {
+            particlesRef.current.push({
+              id: generateId(), position: { x: tr.cars[GOLD_CARS[w]].x, y: tr.cars[GOLD_CARS[w]].y },
+              velocity: { x: (u.position.x - tr.cars[GOLD_CARS[w]].x) * 0.05 + (Math.random() - 0.5) * 0.6, y: (Math.random() - 0.5) * 0.8 }, drag: 0.96,
+              life: 26 + Math.random() * 12, color: '#fcd34d', size: 1.6 + Math.random() * 1.4, alt: 14, altVel: 0.5,
+            });
+          }
+        }
+        // Smoke and noise
+        const live = trainRef.current;
+        if (live && live.y > -560 && live.y < 940) {
+          const stack = { x: live.cars[0].x, y: live.cars[0].y + live.dir * 16 };
+          if (tickCountRef.current % 4 === 0) {
+            const dark = Math.random() < 0.4;
+            particlesRef.current.push({
+              id: generateId(), position: { x: stack.x + (Math.random() - 0.5) * 3, y: stack.y },
+              velocity: { x: 0.12 + (Math.random() - 0.5) * 0.25, y: -live.dir * 0.1 }, drag: 0.99,
+              life: 80 + Math.random() * 50, color: dark ? '#57534e' : '#d6d3d1', size: 6 + Math.random() * 6, alt: 30, altVel: 0.42 + Math.random() * 0.2,
+            });
+          }
+          if (tickCountRef.current % 24 === 0) {
+            soundService.playChuffSound(live.cars[0].x);
+            // Steam from the cylinders, low and to both sides
+            for (const side of [-1, 1]) particlesRef.current.push({
+              id: generateId(), position: { x: stack.x + side * 7, y: stack.y },
+              velocity: { x: side * 0.9, y: 0 }, drag: 0.92, life: 26, color: '#f5f5f4', size: 4 + Math.random() * 3, alt: 4, altVel: 0.12,
+            });
+          }
+        }
+      }
     }
 
     // Smoke screens: tick down and keep the cloud churning with fresh wisps
@@ -3967,6 +4195,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
+        // Level crossing: wait for the train to pass, and get off the rails if
+        // it is about to run you over
+        if (trainRef.current && railRef.current && !config.isFlying && config.speed > 0) {
+          const dx = railX(railRef.current, unit.position.y) - unit.position.x, off = Math.abs(dx);
+          const clear = CRUSH_HALF + 5 + (profile.radius ?? 6);
+          if (off < clear + 16 && ticksUntil(trainRef.current, unit.position.y) < TRAIN_WARN_TICKS) {
+            if (off < clear) {
+              moveX = -(Math.sign(dx) || 1) * Math.max(0.7, config.speed) * 1.3; moveY *= 0.3;
+            } else if (moveX * dx > 0) {
+              moveX = 0; moveY = 0; toldToStand = true;
+            }
+          }
+        }
+
         // Inertia: a tank leans into a turn, a soldier just turns. Smoothing the
         // heading also kills the tick-to-tick jitter that let a vehicle vibrate
         // in place against an obstacle instead of driving clear of it.
@@ -5034,6 +5276,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
+      // The train is a wall on wheels: flat fire stops at its side
+      if (!explode && p.targetType !== 'air' && !p.arcH && trainRef.current && railRef.current && ticksUntil(trainRef.current, p.position.y) === 0) {
+        const rx = railX(railRef.current, p.position.y);
+        if (Math.abs(p.position.x - rx) < CRUSH_HALF || (p.position.x - rx) * (p.position.x - p.velocity.x - rx) < 0) {
+          hit = true; explode = true;
+          if (!p.explosionRadius) hitTrain(p.damage, p.team);
+        }
+      }
+
       // Check Collision (Simple Circle)
       if (!explode) {
         const target = unitsRef.current.find(u => {
@@ -5606,6 +5857,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         add(UnitType.MORTAR, 1);
         add(UnitType.FIGHTER, 1);
         if (myInfCount >= 4) add(UnitType.TRANSPORT, 2);
+        // Riflemen rob trains: have some at the track when it comes
+        if (trainOnRef.current && (trainRef.current || nextTrainRef.current - tickCountRef.current < 900)) add(UnitType.SOLDIER, 3);
 
         // --- Special tactics (override normal spawn with a chance) ---
         let specialSpawned = false;
@@ -5645,6 +5898,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           spawnUnit(ME, UnitType.SMOKE, { absolutePos: { x: cx, y: cy } });
           moneyRef.current[ME] -= (UNIT_CONFIG[UnitType.SMOKE] as any).cost;
           specialSpawned = true;
+        }
+
+        // The foe is robbing the train and I am not: put it off the rails
+        const gold = trainRef.current;
+        if (!specialSpawned && gold && airReady && can(UnitType.MISSILE_STRIKE) && gold.taken[FOE] > gold.taken[ME] && goldLeft(gold) >= 160 && srand() < 0.35 * DIFF.special * PERS.tactic.missile) {
+          const car = gold.cars[2];
+          if (car.y > HORIZON_Y && car.y < CANVAS_HEIGHT && spawnUnit(ME, UnitType.MISSILE_STRIKE, { absolutePos: { x: car.x, y: Math.max(HORIZON_Y, Math.min(CANVAS_HEIGHT, car.y + gold.dir * 60)) } }) !== false) {
+            moneyRef.current[ME] -= (UNIT_CONFIG[UnitType.MISSILE_STRIKE] as any).cost;
+            specialSpawned = true;
+          }
         }
 
         // Missile strike at enemy cluster
@@ -5730,7 +5993,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Naval picket: anchor a gunboat on a river segment to guard crossings
         // (spawnUnit vetoes dry positions, so a failed roll costs nothing)
         if (!specialSpawned && can(UnitType.GUNBOAT) && money > 300 && srand() < 0.08 * DIFF.special * PERS.tactic.gunboat) {
-          const rivers = terrainRef.current.filter(t => t.type === 'river' && !t.frozen);
+          const rivers = mapType === MapType.URBAN ? [] : terrainRef.current.filter(t => t.type === 'river' && !t.frozen);
           const myBoats = unitsRef.current.filter(u => u.team === ME && u.type === UnitType.GUNBOAT).length;
           if (rivers.length > 0 && myBoats < 2) {
             const seg = rivers[Math.floor(srand() * rivers.length)];
@@ -5850,7 +6113,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -6026,6 +6289,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         simSeed: simSeedRef.current,
         simDraws: simDrawsRef.current,
         checksum: () => simChecksum(),
+        // Gold train: where it is, what it carried off; callTrain starts one now
+        train: () => ({
+          ...trainStatsRef.current, robbed: { ...trainStatsRef.current.robbed }, next: nextTrainRef.current,
+          now: trainRef.current && { y: trainRef.current.y, dir: trainRef.current.dir, hp: trainRef.current.hp, gold: goldLeft(trainRef.current), cars: trainRef.current.cars.map(c => ({ ...c })) },
+        }),
+        // What stands on the line: the terrain effect must keep it clear
+        onTrack: () => terrainRef.current.filter(o => {
+          if (!railRef.current || o.type === 'rail' || o.type === 'river' || o.type === 'hill' || o.type === 'crater') return false;
+          const box = o.type === 'building' || o.type === 'bridge';
+          const hw = box ? (o.width ?? o.size * 2.6) / 2 : o.type === 'rock' ? o.size : 4, hh = box ? (o.height ?? o.size * 2) / 2 : 0;
+          return [o.y - hh, o.y, o.y + hh].some(y => Math.abs(railX(railRef.current!, y) - o.x) < hw + CRUSH_HALF);
+        }).map(o => `${o.type}@${Math.round(o.x)},${Math.round(o.y)}`),
+        railX: (y: number) => railRef.current ? railX(railRef.current, y) : null,
+        crateList: () => cratesRef.current.map(c => ({ ...c })),
+        derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
+        callTrain: () => { nextTrainRef.current = tickCountRef.current; },
         checksums: { ...checksumLogRef.current }, // tick -> hash checkpoints
         checksumInfo: { ...checksumInfoRef.current }, // tick -> compact state journal (desync triage)
         // Schedule a spawn for an exact future tick through the real input
@@ -6172,6 +6451,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         missiles={missilesRef.current}
         lasers={lasersRef.current}
         crates={cratesRef.current}
+        trainRef={trainRef}
         smokes={smokesRef.current}
         selectedIds={selectedIds}
         fx={fx}
@@ -6253,7 +6533,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ))}
       </div>
 
-      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
+      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
 
       {paused && !gameOver && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-[2px] pointer-events-none">

@@ -1,4 +1,5 @@
 import { TerrainObject } from '../types';
+import { Rail, railX } from '../goldTrain';
 
 // The shape of the high ground, in one place. The renderer used to know it
 // twice (a cone mesh here, a plateau formula there), so units floated over the
@@ -35,12 +36,16 @@ const heightOf = (h: HillShape, x: number, z: number): number => {
 
 export interface Relief {
     key: string;
+    rail?: Rail; // the line that is cut through it
     height: (x: number, z: number) => number;
     // Upward surface normal, written into `out`
     normal: (x: number, z: number, out: { x: number; y: number; z: number }) => void;
 }
 
-const buildRelief = (key: string, hills: TerrainObject[]): Relief => {
+// The railway goes through a hill in a cutting, not over it
+const CUT_FLOOR = 14, CUT_EDGE = 40;
+
+const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief => {
     const shapes: HillShape[] = hills.map(h => {
         const p = Math.abs(Math.sin(h.x * 12.9898 + h.y * 78.233) * 43758.5453) % (Math.PI * 2);
         return { x: h.x, z: h.y, r: h.size, c2: Math.cos(p), s2: Math.sin(p), c3: Math.cos(p * 2.3), s3: Math.sin(p * 2.3), ph: p };
@@ -52,10 +57,15 @@ const buildRelief = (key: string, hills: TerrainObject[]): Relief => {
             if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
             top = Math.max(top, heightOf(h, x, z));
         }
+        if (top > 0 && rail) {
+            const off = Math.abs(railX(rail, z) - x);
+            if (off < CUT_EDGE) top *= off <= CUT_FLOOR ? 0 : smooth((off - CUT_FLOOR) / (CUT_EDGE - CUT_FLOOR));
+        }
         return top;
     };
     return {
         key,
+        rail,
         height,
         normal: (x, z, out) => {
             const e = 3;
@@ -76,8 +86,9 @@ export const reliefOf = (terrain: TerrainObject[]): Relief => {
     let r = BY_ARRAY.get(terrain);
     if (r) return r;
     const hills = terrain.filter(t => t.type === 'hill');
-    const key = hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|');
-    if (key !== last.key) last = buildRelief(key, hills);
+    const rail = terrain.find(t => t.type === 'rail')?.rail;
+    const key = hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|') + (rail ? `/${rail.x.toFixed(1)},${rail.swing}` : '');
+    if (key !== last.key) last = buildRelief(key, hills, rail);
     r = last;
     // An array that is still being filled must not pin an empty answer
     if (terrain.length) BY_ARRAY.set(terrain, r);

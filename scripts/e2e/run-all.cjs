@@ -31,7 +31,8 @@
  * reached at every size (smoke33), the Daily Operation and Rematch returning to
  * the battle just fought (smoke34), hills, houses and the home view
  * (smoke35), no light appearing mid-battle (smoke36), counter-offensives and
- * escalating points (smoke37), and the victory-screen battle timeline (timeline-test).
+ * escalating points (smoke37), the gold train and its clear track (smoke38),
+ * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
  *  - Pin localStorage 'ewv-fx' to 'high' unless testing the auto-drop — the

@@ -17,6 +17,8 @@
  *   settled  how far into the match the winner took the lead for good
  *            (0% = led from the first point to the last, higher = more of a fight)
  *   mp-lost  the side that reached match point first went on to lose
+ *   trains   gold trains per match, how many of them were derailed, dollars of
+ *            gold taken per match and the winner's share of it
  */
 const fs = require('fs');
 const puppeteer = require('puppeteer-core');
@@ -60,12 +62,12 @@ const playMatch = async (map, seed) => {
         }
         await new Promise(r => setTimeout(r, 0));
       } while (!s.decided && s.simSec < limit);
-      return { track, end: s };
+      return { track, end: s, train: window.__ewDebug.train?.() };
     }, LIMIT_SEC, MODE === 'basehp');
   } finally { await browser.close(); }
 };
 
-const digest = ({ track, end }) => {
+const digest = ({ track, end, train }) => {
   const last = track[track.length - 1];
   const winner = !end.decided ? null : last.w > last.e ? 'WEST' : 'EAST';
   const sign = winner === 'EAST' ? -1 : 1;
@@ -84,6 +86,9 @@ const digest = ({ track, end }) => {
     loser: Math.round(100 * Math.min(last.w, last.e) / Math.max(1, Math.max(last.w, last.e))),
     settled: Math.round(100 * settled / last.t), comeback: Math.round(worst),
     mpLost: !!winner && !!firstMp && firstMp !== winner,
+    trains: train?.runs ?? 0, derailed: train?.derailed ?? 0, crushed: train?.crushed ?? 0,
+    gold: train ? train.robbed.WEST + train.robbed.EAST : 0,
+    winnerGold: train && winner ? train.robbed[winner] : 0,
   };
 };
 
@@ -102,13 +107,15 @@ const digest = ({ track, end }) => {
     }
   }));
   const mean = (rows, k) => rows.length ? rows.reduce((n, r) => n + r[k], 0) / rows.length : 0;
-  console.log('\nmap           n  west-wins  sec  loser%  leads  settled%  mp-lost  loser<15%');
+  console.log('\nmap           n  west-wins  sec  loser%  leads  settled%  mp-lost  loser<15%  trains derailed  gold  to-winner');
   for (const map of [...MAPS, 'ALL']) {
     const r = done.filter(d => map === 'ALL' || d.map === map);
     if (!r.length) continue;
     console.log([map.padEnd(12), String(r.length).padStart(2), String(r.filter(d => d.winner === 'WEST').length).padStart(9),
       String(Math.round(mean(r, 'sec'))).padStart(5), mean(r, 'loser').toFixed(0).padStart(6), mean(r, 'leads').toFixed(1).padStart(6),
-      mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9)].join(' '));
+      mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9),
+      mean(r, 'trains').toFixed(1).padStart(8), (100 * mean(r, 'derailed') / Math.max(0.01, mean(r, 'trains'))).toFixed(0).padStart(7) + '%', ('$' + Math.round(mean(r, 'gold'))).padStart(6),
+      (100 * mean(r, 'winnerGold') / Math.max(1, mean(r, 'gold'))).toFixed(0).padStart(6) + '%'].join(' '));
   }
   if (args.json) fs.writeFileSync(args.json, JSON.stringify(done));
 })();

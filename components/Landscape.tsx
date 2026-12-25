@@ -6,6 +6,7 @@ import { MapType, TerrainObject } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT } from '../constants';
 import { HILL_HEIGHT, Relief } from '../utils/relief';
 import { Channel, channelsOf } from './River';
+import { Rail, railX } from '../goldTrain';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
 
@@ -88,8 +89,11 @@ const HILL_LOOK: Record<MapType, { crown: string; mix: number; flank: string; fl
     [MapType.WINTER]:      { crown: '#ffffff', mix: 0.6, flank: '#a9bfd2', flankMix: 0.55 },
 };
 
-const HILL_RINGS = 15, HILL_SEGS = 44;
 const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry => {
+    const rail = relief.rail;
+    // A hill with a railway cutting through it needs the finer mesh
+    const cut = !!rail && Math.abs(railX(rail, hill.y) - hill.x) < hill.size + 45;
+    const HILL_RINGS = cut ? 34 : 15, HILL_SEGS = cut ? 110 : 44;
     const look = HILL_LOOK[map];
     const crown = new THREE.Color(look.crown), flank = new THREE.Color(look.flank), c = new THREE.Color();
     const pos: number[] = [], tint: number[] = [], idx: number[] = [];
@@ -128,6 +132,7 @@ const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
 // Merged, so a hill is two draw calls however much is strewn over it.
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry | null => {
+    const rail = relief.rail;
     const urban = map === MapType.URBAN;
     const rnd = lcg(Math.abs(Math.round(hill.x * 7919 + hill.y * 104729)));
     const base = urban ? BOX.toNonIndexed() : GEO_BOULDER;
@@ -137,6 +142,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     for (let i = 0; i < (urban ? 34 : 7); i++) {
         const a = rnd() * Math.PI * 2, d = hill.size * (urban ? 0.1 + rnd() * 0.75 : 0.42 + rnd() * 0.42);
         const lx = Math.cos(a) * d, lz = Math.sin(a) * d, s = urban ? 3 + rnd() * 8 : 2.2 + rnd() * rnd() * 9;
+        if (rail && Math.abs(railX(rail, hill.y + lz) - hill.x - lx) < 16 + s) continue;
         if (urban) sc.set(s * (1 + rnd()), s * (0.3 + rnd() * 0.5), s * (0.6 + rnd() * 0.6)); else sc.set(s, s * 0.7, s);
         e.set(urban ? (rnd() - 0.5) * 1.1 : 0, rnd() * 6.28, urban ? (rnd() - 0.5) * 1.1 : 0);
         v.set(lx, relief.height(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
@@ -149,7 +155,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
         g.setAttribute('color', new THREE.BufferAttribute(out, 3));
         parts.push(g);
     }
-    const merged = mergeBufferGeometries(parts);
+    const merged = parts.length ? mergeBufferGeometries(parts) : null;
     parts.forEach(p => p.dispose());
     return merged;
 };
@@ -179,7 +185,7 @@ const SEA_LEVEL = -2;
 // How far past the field the home island reaches before the beach
 const shoreAt = (x: number, z: number) => 104 + (fbm(x / 130 + 3, z / 130 + 8) - 0.5) * 130;
 
-const countryHeight = (map: MapType, x: number, z: number, channels: Channel[]): number => {
+export const countryHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
     const d = outside(x, z);
     if (d <= 0) return 0;
     // The camera stands to the south: nothing there may rise into the view
@@ -188,10 +194,14 @@ const countryHeight = (map: MapType, x: number, z: number, channels: Channel[]):
     let valley = 1;
     for (const c of channels) valley = Math.min(valley, smoothstep(c.width / 2 + (map === MapType.ARCHIPELAGO ? -14 : 12), c.width / 2 + (map === MapType.ARCHIPELAGO ? 26 : 150), Math.abs(x - c.xAt(z))));
 
+    // and so does the railway: a vale through the hills, wider in the mountains
+    if (rail && (map !== MapType.ARCHIPELAGO || d > 190)) valley = Math.min(valley, smoothstep(60, 170 + Math.max(0, -z) * 0.2, Math.abs(x - railX(rail, z))));
+
     if (map === MapType.ARCHIPELAGO) {
         // Home island: turf out to a ragged coast, then sand running under water
         const shore = shoreAt(x, z);
-        const home = 7 * smoothstep(4, 50, d) * (0.4 + fbm(x / 90, z / 90)) - 26 * smoothstep(shore - 30, shore + 44, d);
+        const cutting = rail ? smoothstep(42, 84, Math.abs(x - railX(rail, z))) : 1;
+        const home = 7 * smoothstep(4, 50, d) * (0.4 + fbm(x / 90, z / 90)) * cutting - 26 * smoothstep(shore - 30, shore + 44, d);
         // and its neighbours out to sea
         const n = fbm(x / 420 + 21, z / 420 + 5);
         const isle = d > 210 ? smoothstep(210, 330, d) * (n - 0.56) * 520 * south : -99;
@@ -211,11 +221,11 @@ const countryHeight = (map: MapType, x: number, z: number, channels: Channel[]):
     return (roll + range * (z > CANVAS_HEIGHT ? 0 : 1)) * south * valley;
 };
 
-const buildCountry = (map: MapType, channels: Channel[], step: number): THREE.BufferGeometry => {
+const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Rail): THREE.BufferGeometry => {
     const nx = Math.ceil((X1 - X0) / step), nz = Math.ceil((Z1 - Z0) / step);
     const H = new Float32Array((nx + 1) * (nz + 1));
     const at = (i: number, j: number) => j * (nx + 1) + i;
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H[at(i, j)] = countryHeight(map, X0 + i * step, Z0 + j * step, channels);
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H[at(i, j)] = countryHeight(map, X0 + i * step, Z0 + j * step, channels, rail);
 
     const rock = new THREE.Color(), pale = new THREE.Color(), c = new THREE.Color();
     if (map === MapType.DESERT) { rock.set('#a3613a'); pale.set('#cf9566'); }
@@ -305,7 +315,7 @@ const WOODS: Partial<Record<MapType, { pines: number; broad: number; pine: strin
     [MapType.WINTER]: { pines: 460, broad: 0, pine: ['#ffffff', '#dfe9e4', '#c3d3cb'], leaf: [] },
 };
 
-const Woods = ({ mapType, channels }: { mapType: MapType, channels: Channel[] }) => {
+const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channel[], rail?: Rail }) => {
     const plan = WOODS[mapType]!;
     const pineRef = useRef<THREE.InstancedMesh>(null!), broadRef = useRef<THREE.InstancedMesh>(null!);
     useEffect(() => {
@@ -323,7 +333,8 @@ const Woods = ({ mapType, channels }: { mapType: MapType, channels: Channel[] })
                 // Woods have edges: trees gather where the noise says forest
                 if (fbm(x / 150 + 60, z / 150 + 2) < 0.47 && rnd() > 0.1) continue;
                 if (channels.some(c => Math.abs(x - c.xAt(z)) < c.width / 2 + 24)) continue;
-                const y = countryHeight(mapType, x, z, channels);
+                if (rail && Math.abs(x - railX(rail, z)) < 34) continue;
+                const y = countryHeight(mapType, x, z, channels, rail);
                 if (y > 210 || (mapType === MapType.ARCHIPELAGO && y < 3)) continue;
                 const s = scale * (0.6 + rnd() * 0.65);
                 dummy.position.set(x, y - 2, z);
@@ -340,7 +351,7 @@ const Woods = ({ mapType, channels }: { mapType: MapType, channels: Channel[] })
         };
         plant(pineRef.current, plan.pines, plan.pine, 0.95);
         plant(broadRef.current, plan.broad, plan.leaf, 1);
-    }, [mapType, plan, channels]);
+    }, [mapType, plan, channels, rail]);
     return (
         <group>
             <instancedMesh ref={pineRef} args={[woodTree('pine', mapType === MapType.WINTER), MAT_WOOD, plan.pines]} frustumCulled={false} castShadow />
@@ -397,7 +408,7 @@ const BLOCK_GEOS = FLOORS.map(blockGeo);
 // A house of the size the engine asked for, wearing the city's facade
 export const cityBlock = (h: number) => BLOCK_GEOS[h < 48 ? 0 : 1];
 
-const City = ({ wallX }: { wallX: number }) => {
+const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
     const refs = [useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!)];
     const mat = useMemo(() => new THREE.MeshStandardMaterial({ map: facadeTexture(), roughness: 0.9 }), []);
     useEffect(() => () => mat.dispose(), [mat]);
@@ -407,7 +418,7 @@ const City = ({ wallX }: { wallX: number }) => {
         const build = (x: number, z: number, tall: number) => {
             const pick = tall + rnd() * 0.55 < 0.5 ? 0 : tall + rnd() * 0.5 < 1 ? 1 : 2;
             const mesh = refs[pick].current;
-            if (!mesh || n[pick] >= 130 || Math.abs(x - wallX) < 62) return;
+            if (!mesh || n[pick] >= 130 || Math.abs(x - wallX) < 62 || (rail && Math.abs(x - railX(rail, z)) < 54)) return;
             d.position.set(x + (rnd() - 0.5) * 14, -1, z + (rnd() - 0.5) * 12);
             d.scale.set(44 + rnd() * 24, FLOORS[pick] * (8.5 + rnd() * 3), 40 + rnd() * 20);
             d.updateMatrix();
@@ -418,7 +429,7 @@ const City = ({ wallX }: { wallX: number }) => {
             build(x, 26 - row * 92 - row * row * 6, row * 0.16);
         for (let c = 0; c < 6; c++) for (let z = 110; z < 560; z += 80) { build(-104 - c * 90, z, 0.05 + c * 0.13); build(CANVAS_WIDTH + 104 + c * 90, z, 0.05 + c * 0.13); }
         refs.forEach((r, i) => { if (!r.current) return; r.current.count = n[i]; r.current.instanceMatrix.needsUpdate = true; if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true; });
-    }, [wallX]);
+    }, [wallX, rail]);
     return <group>{BLOCK_GEOS.map((g, i) => <instancedMesh key={i} ref={refs[i]} args={[g, mat, 130]} frustumCulled={false} castShadow receiveShadow />)}</group>;
 };
 
@@ -456,14 +467,15 @@ const Sea = () => {
 
 export const Country = React.memo(({ mapType, terrain, fx }: { mapType: MapType, terrain: TerrainObject[], fx: 'high' | 'low' }) => {
     const channels = channelsOf(terrain);
-    const geo = useMemo(() => mapType === MapType.URBAN ? null : buildCountry(mapType, channels, fx === 'low' ? 60 : mapType === MapType.ARCHIPELAGO ? 24 : 36), [mapType, channels, fx]);
+    const rail = terrain.find(t => t.type === 'rail')?.rail;
+    const geo = useMemo(() => mapType === MapType.URBAN ? null : buildCountry(mapType, channels, fx === 'low' ? 44 : mapType === MapType.ARCHIPELAGO ? 24 : 36, rail), [mapType, channels, fx, rail]);
     useEffect(() => () => geo?.dispose(), [geo]);
     return (
         <group>
             {mapType === MapType.ARCHIPELAGO && <Sea />}
-            {mapType === MapType.URBAN && <City wallX={channels[0]?.pts[0].x ?? CANVAS_WIDTH / 2} />}
+            {mapType === MapType.URBAN && <City wallX={channels[0]?.pts[0].x ?? CANVAS_WIDTH / 2} rail={rail} />}
             {geo && <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow />}
-            {WOODS[mapType] && fx !== 'low' && <Woods mapType={mapType} channels={channels} />}
+            {WOODS[mapType] && fx !== 'low' && <Woods mapType={mapType} channels={channels} rail={rail} />}
         </group>
     );
 });

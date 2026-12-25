@@ -440,6 +440,49 @@ class SoundService {
     this.snare(t, 0.16); this.snare(t + 0.16, 0.16); this.kick(t + 0.32, 0.5);
   }
 
+  // ── The gold train ───────────────────────────────────────────────────────
+  // A steam whistle is a chord of organ pipes with the steam audible in it:
+  // one short, one long that sags as the pressure drops.
+  public playTrainWhistle(x?: number) {
+    if (!this.ctx || !this.canPlay('whistle', 3000)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x);
+    const blow = (at: number, dur: number) => {
+      const t = this.ctx!.currentTime + at;
+      for (const [f, g] of [[466, 0.09], [554, 0.08], [698, 0.07], [932, 0.025]] as const) {
+        const osc = this.ctx!.createOscillator(), amp = this.ctx!.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f * 0.94, t);
+        osc.frequency.linearRampToValueAtTime(f, t + 0.09);
+        osc.frequency.setValueAtTime(f, t + dur * 0.7);
+        osc.frequency.linearRampToValueAtTime(f * 0.9, t + dur);
+        amp.gain.setValueAtTime(0.0001, t);
+        amp.gain.linearRampToValueAtTime(g * a, t + 0.07);
+        amp.gain.setValueAtTime(g * a, t + dur * 0.75);
+        amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(amp); amp.connect(o);
+        osc.start(t); osc.stop(t + dur + 0.02);
+      }
+    };
+    blow(0.02, 0.45); blow(0.62, 1.35);
+    const hiss = this.noise(1.9, (i, n) => 0.6 * Math.min(1, (1 - i / n) * 5));
+    if (hiss) this.playNoise(hiss, 'bandpass', 2600, 2200, 0.05 * a, 1.9, o);
+  }
+  public playChuffSound(x?: number) {
+    if (!this.ctx || !this.canPlay('chuff', 120)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x);
+    const buf = this.noise(0.16, (i, n) => Math.pow(1 - i / n, 1.6));
+    if (buf) this.playNoise(buf, 'bandpass', 520, 180, 0.2 * a, 0.16, o);
+  }
+  public playCoinSound(x?: number) {
+    if (!this.ctx || !this.canPlay('coin', 70)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('high', x);
+    this.playOsc('triangle', 1318, 1318, 0.07 * a, 0.07, 0, o);
+    this.playOsc('triangle', 1976, 1976, 0.07 * a, 0.16, 0.06, o);
+  }
+
   // ── Wood Crack (crates splintering) ──────────────────────────────────────
   public playCrackSound(x?: number) {
     if (!this.ctx || !this.canPlay('crack', 90)) return;

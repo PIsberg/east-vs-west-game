@@ -17,14 +17,19 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [], fails = [];
-  const open = async (map, seed, w = 700, h = 480) => {
+  const open = async (map, seed, quiet = false) => {
+    const w = 700, h = 480;
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.setViewport({ width: w, height: h });
     await p.setRequestInterception(true);
     p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
-    await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low'); });
-    await p.goto(`${BASE}?spectate&map=${map}&seed=${seed}`, { waitUntil: 'load', timeout: 60000 });
+    await p.evaluateOnNewDocument(mapType => { localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType })); }, map);
+    await p.goto(`${BASE}?seed=${seed}${quiet ? '' : `&spectate&map=${map}`}`, { waitUntil: 'load', timeout: 60000 });
+    if (quiet) { // a field with nobody on it
+      await p.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
+      await p.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('DEPLOY FORCES')).click());
+    }
     await p.waitForFunction(() => window.__ewDebug?.hills && window.__ewCamObj && window.__ewCam?.state(), { timeout: 60000 });
     return p;
   };
@@ -42,7 +47,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   if (!hills || !houses) fails.push(`nothing to compare: ${hills} hills, ${houses} houses`);
 
   // A tank on a hill stands on the surface that is drawn there
-  const p = await open('COUNTRYSIDE', 3);
+  const p = await open('COUNTRYSIDE', 3, true);
   const stand = await p.evaluate(async () => {
     const out = [];
     for (const h of __ewDebug.hills) for (const k of [0.1, 0.45, 0.7]) {
@@ -53,12 +58,15 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       await new Promise(r => setTimeout(r, 500));
       const u = __ewDebug.unitList.find(u => !before.has(u.id) && u.type === 'BUNKER');
       if (!u) continue;
-      const ys = [], land = [], v = __ewCamObj.position.clone();
-      __ewScene.traverse(o => {
-        if (o.isGroup && Math.abs(o.position.x - u.position.x) < 0.01 && Math.abs(o.position.z - u.position.y) < 0.01 ) ys.push(o.getWorldPosition(v).y); // world: an explosion shakes the whole rig
+      let ys = [], land = [], wx = u.position.x, wz = u.position.y;
+      const v = __ewCamObj.position.clone();
+      // The engine knows the bunker before the scene has drawn it
+      for (let i = 0; i < 40 && !ys.length; i++) { await new Promise(r => setTimeout(r, 200)); land = []; __ewScene.traverse(o => {
+        if (o.isGroup && Math.abs(o.position.x - u.position.x) < 0.01 && Math.abs(o.position.z - u.position.y) < 0.01 ) { o.getWorldPosition(v); ys.push(v.y); wx = v.x; wz = v.z; } // world: an explosion shakes the whole rig
         if (o.isMesh && o.geometry?.getAttribute('aTint')) land.push(o);
-      });
-      const ray = __ewRaycaster, from = __ewCamObj.position.clone().set(u.position.x, 400, u.position.y);
+      }); }
+      if (!ys.length && !__ewDebug.unitList.some(x => x.id === u.id)) continue; // shot meanwhile
+      const ray = __ewRaycaster, from = __ewCamObj.position.clone().set(wx, 400, wz);
       ray.set(from, from.clone().set(0, -1, 0));
       const hit = ray.intersectObjects(land, false)[0];
       if (hit) out.push({ k, ys, at: u.position, ground: hit.point.y });

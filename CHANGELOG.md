@@ -1,5 +1,14 @@
 # Changelog
 
+## The Gold Train (December 2026)
+
+- **A railway runs down the front, and there is gold on it.** An old steam engine with a big stack, three open wagons of gold and a red caboose comes through every minute and a half, whistle first. It follows the river bank, bends round the flag on open maps, runs through the hills in a cutting and out to sea on a trestle.
+- **Rob it.** Anyone on foot beside a wagon lifts $20 at a time. Tanks can only watch.
+- **Or wreck it.** A mine on the rails throws it off at once, and enough shells do too. The gold that is left lies on the ground for whoever gets there first.
+- **It stops for nobody.** Flat fire ends at its side, so for ten seconds the armies cannot see each other across the line. Your units wait at the crossing by themselves.
+- The computer sends riflemen when a train is due, and may send a missile when you are robbing it and it is not.
+- **Fixed: gunboats anchored on the city wall.** Urban's wall is a river as far as the engine knows, and both sides could park a ship on it.
+
 ## It isn't over (December 2026)
 
 - **Battles are fights to the end.** Whoever won the first big clash used to win the war: in 25 test matches between two equal commanders the loser never got past 2 points, and 25 of 25 were decided after a sixth of the time. Now the loser gets halfway on average, the lead changes hands in most battles, and the winner takes it for good at around 70% of the match. They also last longer, about nine minutes instead of six and a half.

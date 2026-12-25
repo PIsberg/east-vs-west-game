@@ -14,6 +14,9 @@ ground/accent colors and river-vs-channel visuals.
 visual branch in `GameScene.tsx`, a `GROUND_PALETTE` entry, a `countryHeight`
 branch in `components/Landscape.tsx`, and a menu entry in `App.tsx`.
 
+Last comes the railway (`layRail`): one `rail` object per map that houses,
+mines and props must keep clear of, see [[game-loop#The gold train]].
+
 ## Relief and country
 
 Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`. The

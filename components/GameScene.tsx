@@ -12,6 +12,8 @@ import { FireLayer, Flame } from './FireFx';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, worldUV } from './Landscape';
+import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
+import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
@@ -26,6 +28,7 @@ interface GameSceneProps {
     missiles: any[];
     lasers?: LaserStrike[];
     crates?: SupplyCrate[];
+    trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     smokes?: SmokeZone[];
     selectedIds?: string[];
     // Imperative camera controls for the on-screen zoom/scroll buttons
@@ -2923,6 +2926,17 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
         const burning = item.state === 'burning';
         const life = item.health ?? 0;
         const fade = Math.min(1, life / 300); // sink + flatten over the last ~5s
+        if (item.wreckOf === 'locomotive' || item.wreckOf === 'wagon') return (
+            <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, (seed % 100) / 100 - 0.5, 0]} scale={[1, fade, 1]}>
+                <TrainWreck of={item.wreckOf} />
+                {burning && <Flame position={[0, s * 0.5, s * 0.7]} size={s * 0.9} />}
+                {burning && <Flame position={[s * 0.4, s * 0.4, -s * 0.6]} size={s * 0.6} />}
+                <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <circleGeometry args={[s * 1.7, 14]} />
+                    <meshBasicMaterial color="#0c0a09" transparent opacity={0.4 * fade} depthWrite={false} />
+                </mesh>
+            </group>
+        );
         const tracked = item.wreckOf === UnitType.TANK || item.wreckOf === UnitType.ARTILLERY || item.wreckOf === UnitType.APC;
         return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, yaw, 0]} scale={[1, fade, 1]}>
@@ -3479,15 +3493,15 @@ const Flyover3D = ({ fly }: { fly: any }) => {
 };
 
 // Supply crate: parachutes down, then sits beaconed until claimed or despawned
-const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80' };
+const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80', gold: '#fbbf24' };
 const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
     const color = CRATE_COLORS[crate.type];
     const landed = crate.alt <= 0;
     const fading = crate.life < 240 ? (Math.floor(Date.now() / 200) % 2 === 0 ? 0.4 : 1) : 1; // blink before despawn
     return (
         <group position={[crate.x, crate.alt + lift(crate.x, crate.y), crate.y]}>
-            {/* Crate */}
-            <group rotation={[0, 0.5, 0]}>
+            {/* Gold off the train is a heap, not a parcel */}
+            {crate.type === 'gold' ? <GoldHeap /> : <group rotation={[0, 0.5, 0]}>
                 <mesh position={[0, 4, 0]} castShadow>
                     <boxGeometry args={[10, 8, 10]} />
                     <meshStandardMaterial color="#78350f" roughness={1} transparent opacity={fading} />
@@ -3496,7 +3510,7 @@ const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
                     <boxGeometry args={[10.3, 2.2, 10.3]} />
                     <meshBasicMaterial color={color} toneMapped={false} transparent opacity={fading} />
                 </mesh>
-            </group>
+            </group>}
             {/* Parachute while descending */}
             {!landed && (
                 <group position={[0, 22, 0]}>
@@ -3653,22 +3667,6 @@ const Missile3D = ({ m }: { m: any }) => {
         </group>
     );
 }
-
-// Border Line Component
-const BorderLine = React.memo(({ onCanvasClick }: { onCanvasClick: (x: number, y: number) => void }) => {
-    const dashes = [];
-    const centerX = 400;
-    // Z range extended for infinite look
-    for (let z = -1000; z < 2000; z += 40) {
-        dashes.push(
-            <mesh key={z} position={[centerX, 0.5, z]} rotation={[-Math.PI / 2, 0, 0]} onClick={(e) => { e.stopPropagation(); if (onCanvasClick) onCanvasClick(e.point.x, e.point.z); }}>
-                <planeGeometry args={[6, 25]} />
-                <meshStandardMaterial color="white" opacity={0.42} transparent depthWrite={false} />
-            </mesh>
-        );
-    }
-    return <group>{dashes}</group>;
-});
 
 // -- Sky --
 // A gradient dome replaces the flat clear colour: haze at the horizon, deeper
@@ -3937,7 +3935,9 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
         const blockers = terrain
             .filter(t => t.type === 'river' || t.type === 'bridge')
             .map(t => ({ x: t.x, y: t.y, hw: (t.width || 40) / 2, hh: (t.height || 22) / 2 }));
+        const rail = terrain.find(t => t.type === 'rail')?.rail;
         const inWater = (x: number, z: number, margin: number) =>
+            (!!rail && Math.abs(x - railX(rail, z)) < 12 + margin) ||
             blockers.some(b => Math.abs(x - b.x) < b.hw + margin && Math.abs(z - b.y) < b.hh + margin);
 
         // Grass tufts — dense, colour-varied, some blades standing taller than others
@@ -4094,7 +4094,7 @@ const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
     return null;
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
@@ -4276,14 +4276,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                         />
                     </mesh>
                 ))}
-                <BorderLine onCanvasClick={onCanvasClick} />
                 {capture && <CapturePoint3D cap={capture} />}
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
                 {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
 
+                <Railway terrain={terrain} mapType={mapType} />
+                {trainRef && <Train trainRef={trainRef} />}
                 {terrain.map(t => {
-                    if (t.type === 'river') return null; // Skip old river segments
+                    if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway
                     return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
                 })}
 

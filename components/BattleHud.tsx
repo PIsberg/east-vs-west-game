@@ -66,7 +66,13 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     <>
     <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
-      <span />
+      {gs.train ? (
+        <div data-testid="train-chip" className={`font-display font-bold uppercase tracking-[0.14em] whitespace-nowrap self-start rounded border border-amber-400/50 bg-black/60 text-amber-300 ${compact ? 'text-[8px] px-1.5' : 'text-[10px] px-2.5 py-0.5'}`}>
+          <span className={gs.train.west ? teamText(Team.WEST, cb) : 'hidden'}>${gs.train.west} ◂ </span>
+          Gold train ${gs.train.gold}
+          <span className={gs.train.east ? teamText(Team.EAST, cb) : 'hidden'}> ▸ ${gs.train.east}</span>
+        </div>
+      ) : <span />}
       <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
     </div>
     <div
