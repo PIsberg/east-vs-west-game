@@ -1230,6 +1230,9 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
     const color = unit.team === Team.WEST ? config.colorWest : config.colorEast;
     const isWest = unit.team === Team.WEST;
     const rotation = [0, isWest ? 0 : Math.PI, 0];
+    // An aircraft's heading is a direction on the map, but East's units already
+    // stand in a frame turned about. Their models have the nose at -Z.
+    const heading = (unit.rotation ?? (isWest ? 0 : Math.PI)) - Math.PI / 2 - (isWest ? 0 : Math.PI);
 
     // Walk bob for infantry on the move
     const isInfantry = unit.type === UnitType.SOLDIER || unit.type === UnitType.SPECIAL_FORCES || unit.type === UnitType.SNIPER ||
@@ -1510,33 +1513,33 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
 
                 {
                     unit.type === UnitType.HELICOPTER && (
-                        <group position={[0, 15, 0]} rotation={[0, (unit.rotation || 0) - Math.PI / 2, 0]}>
-                            <group position={[0, -12, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                        <group position={[0, 15, 0]} rotation={[0, heading, 0]}>
+                            <group position={[0, -12, 0]} rotation={[0, Math.PI, 0]}>
                                 <Suspense fallback={null}>
                                     <StaticModel url={MODEL_URL.helicopter} targetLen={38} axis="x" yaw={0} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.72 }]} />
                                 </Suspense>
                             </group>
-                            {/* Rotor blur disc (the model's rotor is static) */}
-                            <group position={[0, 10, 0]} rotation={[0, (Date.now() / 40), 0]}>
+                            {/* Rotor blur disc (the model's rotor is static), on the model's hub */}
+                            <group position={[0, -1.4, 0]} rotation={[0, (Date.now() / 40), 0]}>
                                 <mesh>
-                                    <boxGeometry args={[42, 0.4, 2.2]} />
+                                    <boxGeometry args={[38, 0.4, 2.2]} />
                                     <meshStandardMaterial color="#111" />
                                 </mesh>
                                 <mesh rotation={[0, Math.PI / 2, 0]}>
-                                    <boxGeometry args={[42, 0.4, 2.2]} />
+                                    <boxGeometry args={[38, 0.4, 2.2]} />
                                     <meshStandardMaterial color="#111" />
                                 </mesh>
                             </group>
-                            <mesh position={[0, 10, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                                <circleGeometry args={[21, 24]} />
+                            <mesh position={[0, -1.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                                <circleGeometry args={[19, 24]} />
                                 <meshBasicMaterial color="#94a3b8" transparent opacity={0.13} side={THREE.DoubleSide} depthWrite={false} />
                             </mesh>
 
                             {/* Muzzle Flashes (Missiles/Guns) */}
                             {firing && (
                                 <group>
-                                    <group position={[6, -2, 4]} rotation={[0, -Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
-                                    <group position={[-6, -2, 4]} rotation={[0, -Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
+                                    <group position={[6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
+                                    <group position={[-6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
                                 </group>
                             )}
                         </group>
@@ -1721,19 +1724,19 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
 
                 {/* FIGHTER — swept-wing jet at altitude */}
                 {unit.type === UnitType.FIGHTER && (
-                    <group rotation={[0, (unit.rotation || 0) - Math.PI / 2, 0]}>
+                    <group rotation={[0, heading, 0]}>
                         <group position={[0, -4, 0]}>
                             <Suspense fallback={null}>
                                 <StaticModel url={MODEL_URL.fighter} targetLen={30} axis="z" yaw={Math.PI} tints={[{ materials: ['mat21'], color: teamTint(unit.team), strength: 0.4 }]} />
                             </Suspense>
                         </group>
                         {/* Afterburner glow */}
-                        <mesh position={[0, 0, -14.5]}>
+                        <mesh position={[0, 0, 13]}>
                             <sphereGeometry args={[1.8, 8, 8]} />
                             <meshBasicMaterial color="#fb923c" toneMapped={false} />
                         </mesh>
                         {firing && (
-                            <group position={[0, -1.5, 14]} rotation={[0, Math.PI / 2, 0]}>
+                            <group position={[0, -1.5, -14]} rotation={[0, Math.PI / 2, 0]}>
                                 <MuzzleFlash size={1.5} />
                             </group>
                         )}

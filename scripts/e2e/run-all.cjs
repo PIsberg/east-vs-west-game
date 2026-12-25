@@ -33,6 +33,7 @@
  * (smoke35), no light appearing mid-battle (smoke36), counter-offensives and
  * escalating points (smoke37), the gold train and its clear track (smoke38),
  * the enemy commanders' portraits and radio (smoke39),
+ * aircraft that fly nose first (smoke41),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

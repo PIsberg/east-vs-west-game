@@ -1,5 +1,10 @@
 # Changelog
 
+## Pilots who look where they are going (December 2026)
+
+- **Fixed: West's fighters flew backwards**, afterburner first, **and every helicopter flew sideways.** Both now point where they are going.
+- **Fixed: the helicopter's rotor hovered above it.** It sits on its hub now.
+
 ## Time fought is time fought (December 2026)
 
 - **Fixed: Blitzkrieg's five minutes ran on while the game was paused.** Its countdown and its verdict now count time fought, as the end screen already did.
