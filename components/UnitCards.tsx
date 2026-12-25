@@ -14,7 +14,7 @@ const T = UnitType;
  */
 const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?: UnitType[] }>> = {
   [T.SOLDIER]: { role: 'Three riflemen. They take houses, man bunkers and rob trains.', beats: [T.SNIPER, T.ANTI_AIR, T.TANK], fears: [T.HELICOPTER, T.SPECIAL_FORCES, T.FLAMETHROWER] },
-  [T.SNIPER]: { role: 'One shot from very far away. Told to hold in the woods, he vanishes.', beats: [T.FIGHTER, T.HELICOPTER], fears: [T.SOLDIER, T.APC, T.TESLA] },
+  [T.SNIPER]: { role: 'One shot from very far away. Told to hold in the woods, he vanishes.', beats: [T.FIGHTER], fears: [T.SOLDIER, T.APC, T.TESLA] },
   [T.SPECIAL_FORCES]: { role: 'Fires almost three times as fast as a rifleman and takes five times the punishment.', beats: [T.ARTILLERY, T.FLAMETHROWER, T.SOLDIER], fears: [T.HELICOPTER, T.TANK, T.TESLA] },
   [T.FLAMETHROWER]: { role: 'Has to get close. Cover is no help against fire, and neither is a house.', beats: [T.ARTILLERY, T.SOLDIER], fears: [T.TANK, T.SPECIAL_FORCES, T.HELICOPTER] },
   [T.MEDIC]: { role: 'Goes to whoever is hurt worst and patches them up. Unarmed.', fears: [T.SNIPER, T.JEEP] },
@@ -31,7 +31,7 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.MINE_TANK]: { role: 'Waits for something heavy. Throws trains off the rails too.', beats: [T.TANK, T.APC, T.ARTILLERY], fears: [T.ENGINEER] },
   [T.BUNKER]: { role: 'Takes 9 seconds to set. Riflemen told to hold nearby walk in and man it.', beats: [T.SOLDIER, T.JEEP], fears: [T.ARTILLERY] },
   [T.GUNBOAT]: { role: 'Anchors on open water and covers both banks.', beats: [T.SOLDIER, T.JEEP], fears: [T.HELICOPTER, T.ARTILLERY] },
-  [T.HELICOPTER]: { role: 'Goes over everything. Hunts Tesla coils before anything else.', beats: [T.SOLDIER, T.TANK, T.TESLA], fears: [T.ANTI_AIR, T.SNIPER, T.FIGHTER] },
+  [T.HELICOPTER]: { role: 'Goes over everything. Hunts Tesla coils before anything else.', beats: [T.SOLDIER, T.TANK, T.TESLA], fears: [T.ANTI_AIR, T.FIGHTER] },
   [T.FIGHTER]: { role: 'Finds enemy aircraft anywhere on the map.', beats: [T.DRONE, T.HELICOPTER, T.TANK], fears: [T.ANTI_AIR, T.SNIPER, T.SOLDIER] },
   [T.DRONE]: { role: 'A flying bomb that looks for a target by itself.', beats: [T.ARTILLERY, T.JEEP, T.TANK], fears: [T.FIGHTER, T.ANTI_AIR, T.HELICOPTER] },
   [T.AIRBORNE]: { role: 'Four paratroopers, dropped where you click. Aim behind the front.', beats: [T.ARTILLERY, T.MORTAR, T.SNIPER], fears: [T.ANTI_AIR] },

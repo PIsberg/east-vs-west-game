@@ -1,5 +1,12 @@
 # Changelog
 
+## Every weapon does its job (December 2026)
+
+- **Fighters win dogfights.** The jet that is supposed to hunt helicopters lost to them every single time for the same money. Its guns now bite against aircraft, and a helicopter's door gun has trouble keeping up with it.
+- **Fixed: Tesla coils ignored half the infantry.** Flamethrowers, mortars, medics and engineers could walk up to one untouched. The bolt now takes anybody on foot, jumps through six men instead of four, and the coil is sturdier. Vehicles still leave it cold.
+- **The flamethrower beats riflemen** if it gets there: a little faster and a little tougher. It no longer burns jets out of the sky.
+- **What the buy panel says about who beats whom is measured.** `scripts/duel-matrix.cjs` lets every pair of units fight for the same money and names each tip that does not hold.
+
 ## Know what you are buying (December 2026)
 
 - **The buy panel shows the units.** Every card has a photograph of the actual model in your colours instead of a 13-pixel symbol, a larger name and a price you can read. A strip along the bottom fills up while you save for something you cannot afford yet.

@@ -5,7 +5,7 @@
  *   node scripts/match-harness.cjs [--seeds=6] [--maps=COUNTRYSIDE,DESERT]
  *                                  [--mode=points|basehp] [--cards] [--jobs=4]
  *                                  [--url=http://localhost:3000/east-vs-west-game/]
- *                                  [--json=out.json] [--query=extra=url&params=1]
+ *                                  [--json=out.json] [--query=extra=url&params=1] [--units]
  *
  * Needs the dev server and puppeteer-core, like the e2e suite. The matches run
  * through __ewDebug.fastForward, so a six-minute battle takes seconds and the
@@ -19,8 +19,13 @@
  *   mp-lost  the side that reached match point first went on to lose
  *   trains   gold trains per match, how many of them were derailed, dollars of
  *            gold taken per match and the winner's share of it
+ *
+ * --units adds what every unit type did in all those matches together: how many
+ * were bought, and the value it destroyed per dollar it cost (0.5 to 1.5 is
+ * healthy; Anti-Air trades up by design, medics and engineers do not kill).
  */
 const fs = require('fs');
+const path = require('path');
 const puppeteer = require('puppeteer-core');
 
 const args = Object.fromEntries(process.argv.slice(2).map(a => {
@@ -62,7 +67,7 @@ const playMatch = async (map, seed) => {
         }
         await new Promise(r => setTimeout(r, 0));
       } while (!s.decided && s.simSec < limit);
-      return { track, end: s, train: window.__ewDebug.train?.() };
+      return { track, end: s, train: window.__ewDebug.train?.(), types: window.__ewDebug.typeStats };
     }, LIMIT_SEC, MODE === 'basehp');
   } finally { await browser.close(); }
 };
@@ -100,7 +105,7 @@ const digest = ({ track, end, train }) => {
     for (let job; (job = todo.shift());) {
       try {
         const run = await playMatch(job.map, job.seed);
-        done.push({ ...job, ...digest(run), track: run.track });
+        done.push({ ...job, ...digest(run), track: run.track, types: run.types });
         const d = done[done.length - 1];
         console.log(`${d.map.padEnd(12)} seed ${String(d.seed).padStart(2)}  ${d.winner ?? 'undecided'}  ${d.w}-${d.e}  ${d.sec}s  loser ${d.loser}%  leads ${d.leads}  settled ${d.settled}%  climbed ${d.comeback}`);
       } catch (e) { console.log(`${job.map} seed ${job.seed} FAILED: ${e.message}`); process.exitCode = 1; }
@@ -116,6 +121,16 @@ const digest = ({ track, end, train }) => {
       mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9),
       mean(r, 'trains').toFixed(1).padStart(8), (100 * mean(r, 'derailed') / Math.max(0.01, mean(r, 'trains'))).toFixed(0).padStart(7) + '%', ('$' + Math.round(mean(r, 'gold'))).padStart(6),
       (100 * mean(r, 'winnerGold') / Math.max(1, mean(r, 'gold'))).toFixed(0).padStart(6) + '%'].join(' '));
+  }
+  if (args.units) {
+    // One purchase puts several men on the field: a squad is 3, a paradrop 4
+    const men = { SOLDIER: 3, AIRBORNE: 4 }, config = fs.readFileSync(path.join(__dirname, '../constants.ts'), 'utf8').split('export const UNIT_CONFIG')[1];
+    const cost = u => Number(new RegExp(`\\[UnitType\\.${u}\\]: \\{[^}]*?cost: (\\d+)`).exec(config)?.[1] ?? 0) / (men[u] ?? 1);
+    const sum = {};
+    for (const d of done) for (const side of Object.values(d.types)) for (const k of ['spawned', 'lost', 'killValue']) for (const [u, n] of Object.entries(side[k])) (sum[u] ??= { spawned: 0, lost: 0, killValue: 0 })[k] += n;
+    console.log('\nunit             spawned/match  lost  destroyed per $');
+    for (const [u, s] of Object.entries(sum).sort((a, b) => b[1].spawned * cost(b[0]) - a[1].spawned * cost(a[0])))
+      if (s.spawned) console.log(`${u.padEnd(16)} ${(s.spawned / done.length).toFixed(1).padStart(13)} ${(100 * s.lost / s.spawned).toFixed(0).padStart(4)}% ${cost(u) ? (s.killValue / s.spawned / cost(u)).toFixed(2).padStart(14) : ''}`);
   }
   if (args.json) fs.writeFileSync(args.json, JSON.stringify(done));
 })();

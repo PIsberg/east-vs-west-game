@@ -67,25 +67,25 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 ### Infantry
 | Unit | Role | Weakness |
 | :--- | :--- | :--- |
-| **Squad** | Basic grunts. Cheap & swarmable. | Splash damage, Snipers. |
-| **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. | Swarms, Close combat. |
-| **Special Forces** | Hero unit. Rapid fire minigun. | Tanks, Artillery. |
-| **Flamer** | Short-range cone of fire that ignores cover. | Snipers, anything with range. |
+| **Squad** | Basic grunts. Cheap & swarmable. | Helicopters, Special Forces, Flamers. |
+| **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. | Swarms, APCs, Tesla. |
+| **Special Forces** | Hero unit. Rapid fire minigun. | Helicopters, Tanks, Tesla. |
+| **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
 | **Engineer** | Detects & defuses enemy mines, repairs bridges, and welds damaged vehicles & bunkers back to health anywhere on the map. Unarmed. | Everything that shoots. |
-| **Mortar** | Indirect splash fire at long range. Stops to shoot. | Rushes, Snipers. |
+| **Mortar** | Indirect splash fire at long range. Stops to shoot. | Any vehicle that reaches it. |
 
 ### Vehicles
 | Unit | Role | Weakness |
 | :--- | :--- | :--- |
-| **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Tanks, Mines. |
+| **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Helicopters, Tanks, Mines. |
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
-| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Anti-Tank Mines, Air attacks. |
-| **Tesla** | Chain-lightning vehicle. Melts infantry, ignores vehicles entirely. | Tanks, Helicopters. |
-| **APC** | Armored fighting vehicle; disgorges 3 soldiers when destroyed. | Anti-tank fire. |
-| **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Fast units, Air attacks. |
-| **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Infantry. |
+| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
+| **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
+| **APC** | Armored fighting vehicle; disgorges 3 soldiers when destroyed. | Helicopters, Special Forces, Mines. |
+| **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
+| **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |
 | **Bunker** | Static strongpoint placed anywhere on your half. | Artillery, being bypassed. |
 | **Gunboat** | Naval gun platform — station it on a river or channel to guard the crossings. | Artillery, aircraft. |
@@ -94,8 +94,8 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 | Unit | Role | Note |
 | :--- | :--- | :--- |
 | **Helicopter** | **Flying Gunship**. Hovers at range. Attacks Ground & Air. | Anti-Air (AA), Fighters. |
-| **Fighter** | **Air superiority jet**. Hunts enemy aircraft, strafes ground. | Anti-Air (AA). |
-| **Drone** | **Kamikaze**. Flying bomb. Targets specific units. | Anti-Air (AA). |
+| **Fighter** | **Air superiority jet**. Hunts enemy aircraft, strafes ground. | Anti-Air (AA), massed rifles, Snipers. |
+| **Drone** | **Kamikaze**. Flying bomb. Targets specific units. | Fighters, Anti-Air (AA), Helicopters. |
 | **Airstrike** | **Napalm Run**. Burns a wide area over time. | Cooldown/Money. |
 | **Paratroopers** | **Deep Strike**. Drop squad behind enemy lines. | Vulnerable while falling. |
 | **Missile** | **Precision Strike**. High damage to single point. | - |

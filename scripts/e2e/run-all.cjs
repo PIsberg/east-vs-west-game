@@ -34,7 +34,8 @@
  * escalating points (smoke37), the gold train and its clear track (smoke38),
  * the enemy commanders' portraits and radio (smoke39),
  * aircraft that fly nose first (smoke41), the buy panel's pictures and tips
- * and the slim header (smoke40),
+ * and the slim header (smoke40), whom each unit beats and fears against what
+ * the panel says (smoke42),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

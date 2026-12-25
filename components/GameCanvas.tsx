@@ -55,6 +55,8 @@ import {
   isSuppressible,
   armorFacingMult,
   AIRBORNE_STICK,
+  FIGHTER_VS_AIR,
+  HELI_VS_FIGHTER,
   IMPACT_SHAKE_MIN_DAMAGE,
   getMoveClass,
   CLASS_PROFILE,
@@ -4469,7 +4471,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             victims.forEach(v => {
               if (v.team !== unit.team && v.type !== UnitType.NAPALM && v.type !== UnitType.MINE_PERSONAL && v.type !== UnitType.MINE_TANK) {
                 const dist = Math.sqrt((v.position.x - unit.position.x) ** 2 + (v.position.y - unit.position.y) ** 2);
-                if (dist < range) {
+                if (dist < range && !(UNIT_CONFIG[v.type] as any).isFlying) { // it does not reach the sky
                   v.health -= config.damage * vetMult;
                   v.lastHitTime = simNow();
                   v.lastAttackerId = unit.id;
@@ -4614,9 +4616,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // squad instead of dumping its whole charge into one 20-HP rifleman
             // (the old 5-round burst overkilled him five times and never touched
             // the mob beside him). No fallback — it ignores vehicles entirely.
-            const isZappable = (o: Unit) =>
-              o.type === UnitType.SOLDIER || o.type === UnitType.SNIPER ||
-              o.type === UnitType.SPECIAL_FORCES || o.type === UnitType.AIRBORNE;
+            // Everybody on foot, that is: the flamethrower at the coil's feet and the
+            // mortar behind the hill used to be left alone, because they were
+            // not on a list of four.
+            const isZappable = (o: Unit) => TRANSPORTABLE.has(o.type);
             const primary = potentialTargets.find(o =>
               o.team !== unit.team && isZappable(o) && !smokeBlocked(unit, o) &&
               Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) < range
@@ -5338,6 +5341,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (target.type === UnitType.HELICOPTER) damage *= 3;
               else if (target.type === UnitType.DRONE || target.type === UnitType.FIGHTER) damage *= 2;
             }
+            // Air-to-air is what a fighter is bought for
+            if (p.sourceType === UnitType.FIGHTER && (UNIT_CONFIG[target.type] as any).isFlying) damage *= FIGHTER_VS_AIR;
+            if (p.sourceType === UnitType.HELICOPTER && target.type === UnitType.FIGHTER) damage *= HELI_VS_FIGHTER;
             // Small arms (soldiers, special forces) are 30% effective against aircraft
             if ((UNIT_CONFIG[target.type] as any).isFlying &&
               (p.sourceType === UnitType.SOLDIER || p.sourceType === UnitType.SPECIAL_FORCES)) {
@@ -6255,6 +6261,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (!ut) return false;
           return spawnUnit(t, ut, x !== undefined && y !== undefined ? { absolutePos: { x, y } } : undefined) !== false;
         },
+        // Test hook: a bare plain (the line stays, or the next train has no way
+        // to come). What a duel between two units decides on real ground is mostly
+        // who had the hill.
+        flatten: () => { terrainRef.current = terrainRef.current.filter(t => t.type === 'rail'); cratersRef.current = []; goldMinesRef.current = []; },
         // Test hook: end the match immediately (drives the real gameOver path)
         winTeam: (t: 'WEST' | 'EAST') => setGameOver(t === 'WEST' ? Team.WEST : Team.EAST),
         // Test hook: set a side's score (points mode) so the match-point
