@@ -79,7 +79,7 @@ const DAY = 86400000;
   const field = await p.evaluate(() => ({
     seed: __ewDebug.simSeed, cards: __ewDebug.cards,
     giants: __ewDebug.unitList.filter(u => u.colossus).map(u => u.team).sort(),
-    heli: document.querySelector('button[title="HELI"]')?.disabled, tank: document.querySelector('button[title="TANK"]')?.disabled,
+    heli: document.querySelector('button[data-unit="HELICOPTER"]')?.disabled, tank: document.querySelector('button[data-unit="TANK"]')?.disabled,
     chip: document.querySelector('[data-testid="daily-chip"]')?.textContent,
   }));
   check(field.seed === op.seed, `fought on seed ${field.seed}, the card's is ${op.seed}`);
@@ -109,7 +109,7 @@ const DAY = 86400000;
   // ── Rematch after a challenge ─────────────────────────────────────────────
   ({ p, ctx } = await open(start));
   await p.evaluate(() => Array.from(document.querySelectorAll('button')).find(x => /Boots Only/i.test(x.textContent)).click());
-  const rules = () => p.evaluate(() => ({ chip: document.querySelector('[data-testid="challenge-chip"]')?.textContent ?? null, tankLocked: document.querySelector('button[title="TANK"]')?.disabled }));
+  const rules = () => p.evaluate(() => ({ chip: document.querySelector('[data-testid="challenge-chip"]')?.textContent ?? null, tankLocked: document.querySelector('button[data-unit="TANK"]')?.disabled }));
   await inBattle(p);
   const boots = await rules();
   await p.evaluate(() => __ewDebug.winTeam('EAST'));

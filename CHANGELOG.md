@@ -1,5 +1,12 @@
 # Changelog
 
+## Know what you are buying (December 2026)
+
+- **The buy panel shows the units.** Every card has a photograph of the actual model in your colours instead of a 13-pixel symbol, a larger name and a price you can read. A strip along the bottom fills up while you save for something you cannot afford yet.
+- **Rest the mouse on a card** and it tells you what the unit is for, how tough, strong and far-reaching it is, whom it beats and whom it should avoid, plus its hotkey. That tip existed before, but the panel cut it off after a few letters.
+- **Orders and lanes have words on them**: Attack, Hold, Back; Any, Top, Mid, Low.
+- **A slimmer header.** The score stood there twice, once above the field and once on it. The header is a single row now and the battlefield gets the height. What both sides have in the bank is on the scoreboard.
+
 ## Pilots who look where they are going (December 2026)
 
 - **Fixed: West's fighters flew backwards**, afterburner first, **and every helicopter flew sideways.** Both now point where they are going.

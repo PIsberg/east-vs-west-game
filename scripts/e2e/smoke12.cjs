@@ -22,10 +22,13 @@ const puppeteer = require('puppeteer-core');
     await p.waitForFunction(() => !document.querySelector('img[alt="East vs West"]'), { timeout: 30000 });
     await new Promise(r => setTimeout(r, 250));
 
-    // Tooltip content present in DOM (hidden until hover)
+    // What the mouse gets to read on a card
+    const card = await p.evaluate(() => { const r = document.querySelector('[data-unit="TANK"][data-team="WEST"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.mouse.move(...card);
+    await p.waitForSelector('[data-testid=unit-intel]', { timeout: 15000 }).catch(() => { });
     results.tooltip = await p.evaluate(() => {
-      const t = document.body.textContent;
-      return { statline: t.includes('♥') && t.includes('⚔'), hotkeyBadge: t.includes('Hotkey:') };
+      const tip = document.querySelector('[data-testid=unit-intel]');
+      return { statline: /Health.*240.*Damage.*95/.test(tip?.textContent ?? ''), hotkeyBadge: tip?.querySelector('kbd')?.textContent === '7' };
     });
 
     // Hotkey '7' spawns a tank; '9' a helicopter (also arms the rotor loop path)

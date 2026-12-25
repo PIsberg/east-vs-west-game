@@ -125,7 +125,7 @@ const PORT = process.env.EW_PORT || 3000;
   // Conscription: buy a squad through the real button, before and after
   const buySquad = async () => {
     const n = (await unit('SOLDIER')).length;
-    await p.evaluate(() => document.querySelector('button[title="SQUAD"]').click());
+    await p.evaluate(() => document.querySelector('button[data-unit="SOLDIER"]').click());
     await p.waitForFunction(k => __ewDebug.unitList.filter(u => u.type === 'SOLDIER' && u.team === 'WEST').length > k, { timeout: 20000 }, n);
     await ticks(p, 10);
     return (await unit('SOLDIER')).length - n;

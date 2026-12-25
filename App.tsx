@@ -6,6 +6,7 @@ import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
+import { UnitCatalogue } from './components/UnitCards';
 import { DebriefCard, ServiceCard } from './components/ServiceRecord';
 import { DailyCard, DailyResult } from './components/DailyOperation';
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
@@ -14,7 +15,7 @@ import { SACK_VALUE } from './goldTrain';
 import { fileReport, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
-import { Sword, Shield, User, Truck, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, CircleDashed, Radio, ShieldAlert, Skull, Plane, Heart, Cpu, Building2, Pause, Play, FastForward, Car, PlaneTakeoff, Rocket, Satellite, Bus, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Ship, Eye } from 'lucide-react';
+import { Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2 } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
 import { OnlineSession, type OnlineSnapshot } from './services/online';
@@ -24,30 +25,6 @@ import {
 } from './campaign';
 import type { TerritoryBonus } from './campaign';
 
-const TankIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 12h20" />
-    <path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
-    <path d="M6 12V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v4" />
-    <line x1="12" y1="6" x2="18" y2="2" /> {/* Gun */}
-    <circle cx="6" cy="18" r="1.5" />
-    <circle cx="12" cy="18" r="1.5" />
-    <circle cx="18" cy="18" r="1.5" />
-  </svg>
-);
-
-const ArtilleryIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="14" width="18" height="6" rx="2" />
-    <path d="M5 14v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
-    <line x1="8" y1="10" x2="6" y2="4" />
-    <line x1="12" y1="10" x2="12" y2="2" />
-    <line x1="16" y1="10" x2="18" y2="4" />
-    <circle cx="7" cy="17" r="1" />
-    <circle cx="17" cy="17" r="1" />
-  </svg>
-);
-
 const ParachuteIcon = ({ size = 20 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 14c-4 0-7-4-7-9 0 0 2-2 7-2s7 2 7 2c0 5-3 9-7 9z" />
@@ -56,90 +33,6 @@ const ParachuteIcon = ({ size = 20 }: { size?: number }) => (
     <path d="M12 14v8" />
     <path d="M12 22l-3-3" />
     <path d="M12 22l3-3" />
-  </svg>
-);
-
-const BandanaIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 12h16" /> {/* Headband */}
-    <path d="M4 12l2 4h-2l-2-4" /> {/* Ties */}
-    <path d="M20 12l-2 4h2l2-4" />
-    <circle cx="12" cy="10" r="4" opacity="0.5" /> {/* Head outline faint */}
-  </svg>
-);
-
-const AntiAirIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    {/* Plane */}
-    <path d="M2 12h20" strokeWidth="1" />
-    <path d="M10 8l2 4 2-4" strokeWidth="1" />
-    {/* Forbidden Sign */}
-    <circle cx="12" cy="12" r="10" strokeWidth="2" className="text-red-500" />
-    <line x1="5" y1="5" x2="19" y2="19" strokeWidth="2" className="text-red-500" />
-  </svg>
-);
-
-const SquadIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 14h16" strokeWidth="3" /> {/* Stock & Barrel - Thicker */}
-    <path d="M6 14v4" strokeWidth="2" /> {/* Grip */}
-    <path d="M12 14v4" strokeWidth="2" /> {/* Mag */}
-    <path d="M2 14l-2 3" />
-  </svg>
-);
-
-const PersonalMineIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="8" />
-    <path d="M12 4v4" />
-    <path d="M12 16v4" />
-    <path d="M4 12h4" />
-    <path d="M16 12h4" />
-  </svg>
-);
-
-const TankMineIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="9" />
-    <circle cx="12" cy="12" r="3" fill="currentColor" />
-  </svg>
-);
-
-const HelicopterIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 8h20" strokeWidth="2" /> {/* Main Rotor */}
-    <path d="M12 8v4" strokeWidth="2" /> {/* Rotor Shaft */}
-    <path d="M6 12h12c2 0 3 2 3 5v1H3v-1c0-3 1-5 3-5z" fill="currentColor" fillOpacity="0.2" /> {/* Body */}
-    <path d="M12 12v-1" />
-    <path d="M14 12h2" />
-    <circle cx="20" cy="10" r="3" strokeWidth="1.5" strokeDasharray="2 2" /> {/* Tail Rotor Effect */}
-    <path d="M5 18h14" strokeWidth="2" /> {/* Skids */}
-  </svg>
-);
-
-const SniperIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="8" strokeWidth="1.5" />
-    <line x1="12" y1="4" x2="12" y2="8" strokeWidth="1.5" />
-    <line x1="12" y1="16" x2="12" y2="20" strokeWidth="1.5" />
-    <line x1="4" y1="12" x2="8" y2="12" strokeWidth="1.5" />
-    <line x1="16" y1="12" x2="20" y2="12" strokeWidth="1.5" />
-    <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-  </svg>
-);
-
-const MortarIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M8 18L18 6" strokeWidth="3" /> {/* Tube */}
-    <path d="M5 20h8" /> {/* Baseplate */}
-    <path d="M9 17l-3 4" /> {/* Bipod */}
-    <circle cx="19" cy="5" r="1.5" /> {/* Round leaving tube */}
-  </svg>
-);
-
-const TeslaIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
   </svg>
 );
 
@@ -521,7 +414,7 @@ const App: React.FC = () => {
       const padX = compact ? 8 : 32;                  // page container horizontal padding
       const gapX = compact ? 8 : 16;                  // side-panel margins toward the canvas
       const padY = compact ? 8 : 32;
-      const headerMb = compact ? 4 : 12;              // header mb-1 / mb-3
+      const headerMb = compact ? 4 : 8;               // header mb-1 / mb-2
       const cmdMt = cmdH > 0 ? (compact ? 4 : 8) : 0; // command bar mt-1 / mt-2
       const availW = Math.min(1600, Math.max(280, window.innerWidth - westW - eastW - gapX - padX));
       const availH = Math.max(158, window.innerHeight - headerH - headerMb - cmdH - cmdMt - padY);
@@ -907,106 +800,21 @@ const App: React.FC = () => {
 
   const renderUnitButtons = (team: Team, panelRef?: React.RefObject<HTMLDivElement | null>) => {
     const isWest = team === Team.WEST;
-    const colorClass = isWest ? "blue" : "red";
     const money = gameState.money[team];
     // Air Command rearm: all air-delivered strikes share one readiness clock
     const airWait = gameState.airOpsReadyIn?.[team] ?? 0;
 
-    const UNIT_COUNTERS: Record<UnitType, React.ReactNode[]> = {
-      [UnitType.SOLDIER]: [<User size={8} key="u" />],
-      [UnitType.SPECIAL_FORCES]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.SNIPER]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.MINE_PERSONAL]: [<User size={8} key="u" />],
-      [UnitType.TANK]: [<Shield size={8} key="s" />, <User size={8} key="u" />],
-      [UnitType.ARTILLERY]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.HELICOPTER]: [<Shield size={8} key="s" />, <Plane size={8} key="p" />],
-      [UnitType.ANTI_AIR]: [<Plane size={8} key="p" />, <CircleDashed size={8} key="c" />],
-      [UnitType.DRONE]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.MINE_TANK]: [<Shield size={8} key="s" />],
-      [UnitType.AIRBORNE]: [<User size={8} key="u" />],
-      [UnitType.AIRSTRIKE]: [<User size={8} key="u" />],
-      [UnitType.MISSILE_STRIKE]: [<Shield size={8} key="s" />, <User size={8} key="u" />],
-      [UnitType.NUKE]: [<Skull size={8} key="k" />],
-      [UnitType.NAPALM]: [<User size={8} key="u" />],
-      [UnitType.TESLA]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.FLAMETHROWER]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.MEDIC]: [<Heart size={8} key="h" />],
-      [UnitType.ENGINEER]: [<PersonalMineIcon size={8} key="m" />, <TankMineIcon size={8} key="t" />],
-      [UnitType.MORTAR]: [<User size={8} key="u" />, <CircleDashed size={8} key="c" />],
-      [UnitType.JEEP]: [<User size={8} key="u" />],
-      [UnitType.FIGHTER]: [<Plane size={8} key="p" />, <Radio size={8} key="r" />],
-      [UnitType.SATELLITE]: [<Shield size={8} key="s" />, <User size={8} key="u" />],
-      [UnitType.CRUISE]: [<Shield size={8} key="s" />, <Building2 size={8} key="b" />],
-      [UnitType.TRANSPORT]: [<User size={8} key="u" />, <FastForward size={8} key="f" />],
-      [UnitType.APC]: [<User size={8} key="u" />],
-      [UnitType.BUNKER]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.GUNBOAT]: [<User size={8} key="u" />, <Truck size={8} key="t" />],
-      [UnitType.GUNSHIP]: [<User size={8} key="u" />, <Shield size={8} key="s" />],
-      [UnitType.SMOKE]: [<SniperIcon size={8} key="s" />, <ArtilleryIcon size={8} key="a" />],
-    };
-
-    const renderGroup = (title: string, units: { type: UnitType, label: string, icon: React.ReactNode, special?: boolean }[]) => (
-      <div className="flex flex-col gap-0.5">
-        <div className="text-[8px] font-display font-bold text-stone-400 uppercase tracking-[0.2em] text-center border-b border-stone-700/70 pb-0.5">{title}</div>
-        <div className="grid grid-cols-2 gap-0.5">
-          {units.filter(({ type }) => factionAllowed(team, type, effAsym)).map(({ type, label, icon, special }) => (
-            <button
-              key={type}
-              title={label}
-              className={`group unit-card ${targetingInfo?.team === team && targetingInfo.type === type ? 'bg-amber-600 animate-pulse' : special ? (isWest ? 'bg-indigo-700' : 'bg-rose-700') : `bg-${colorClass}-800`} hover:opacity-100 text-white px-0.5 py-1 rounded shadow transition-all active:scale-95 flex flex-col items-center border border-white/10 disabled:opacity-30 relative overflow-visible w-11`}
-              onClick={() => handleSpawnRequest(team, type)}
-              disabled={money < UNIT_CONFIG[type].cost || cpuTeam === team || (airWait > 0 && AIR_OPS_UI.has(type)) || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(type)) || (banned?.[team]?.includes(type) ?? false)}
-            >
-              <span className="[&>svg]:w-[13px] [&>svg]:h-[13px]">{icon}</span>
-              <span className="font-display font-bold text-[7px] uppercase leading-none mt-0.5 tracking-wide whitespace-nowrap">{label}</span>
-              <span className="text-[8px] opacity-75 leading-none font-mono score-num">${UNIT_CONFIG[type].cost}</span>
-              {/* Rearm countdown over locked air ordnance */}
-              {airWait > 0 && AIR_OPS_UI.has(type) && (
-                <span data-testid="airops-lock" className="absolute inset-0 flex items-center justify-center bg-black/65 rounded text-amber-300 text-[10px] font-bold">
-                  {airWait}s
-                </span>
-              )}
-
-              {/* Tooltip Popup */}
-              <div className={`hidden group-hover:flex absolute top-1/2 -translate-y-1/2 ${isWest ? 'left-full ml-2' : 'right-full mr-2'} bg-stone-950 border border-stone-600 p-2 rounded shadow-2xl z-[100] flex-col gap-1 w-max pointer-events-none items-center`}>
-                <div className="text-[9px] font-bold text-white uppercase whitespace-nowrap">{label} — ${UNIT_CONFIG[type].cost}</div>
-                {(() => {
-                  const c = UNIT_CONFIG[type] as any;
-                  if (!c.health || !c.damage) return null; // strikes/mines have no combat statline
-                  return (
-                    <div className="flex gap-2 text-[8px] font-mono text-stone-300 whitespace-nowrap">
-                      <span title="Hit points">♥ {c.health}</span>
-                      <span title="Damage per shot">⚔ {c.damage}</span>
-                      <span title="Range">➶ {c.range}</span>
-                      <span title="Speed">» {c.speed >= 1.1 ? 'fast' : c.speed >= 0.5 ? 'med' : 'slow'}</span>
-                    </div>
-                  );
-                })()}
-                <div className="text-[8px] font-bold text-stone-500 uppercase whitespace-nowrap">Effective Vs</div>
-                <div className="flex gap-2 text-stone-300">
-                  {UNIT_COUNTERS[type as UnitType]}
-                </div>
-                {team === playerSide && HOTKEY_OF[type] && (
-                  <div className="text-[8px] text-stone-500 whitespace-nowrap">Hotkey: <span className="text-stone-300 font-mono">{HOTKEY_OF[type]}</span></div>
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-
     const laneOptions: { key: 'random' | 'top' | 'mid' | 'bot', label: string }[] = [
-      { key: 'random', label: '⤨' }, { key: 'top', label: '▲' }, { key: 'mid', label: '●' }, { key: 'bot', label: '▼' },
+      { key: 'random', label: 'Any' }, { key: 'top', label: 'Top' }, { key: 'mid', label: 'Mid' }, { key: 'bot', label: 'Low' },
     ];
-    const stanceOptions: { key: Stance, label: string, title: string, activeColor: string }[] = [
-      { key: 'advance', label: '⏩', title: 'Advance — push toward the enemy edge', activeColor: 'border-green-400 bg-green-900/70 text-green-300' },
-      { key: 'hold', label: '⏸', title: 'Hold — stop and defend current ground', activeColor: 'border-amber-400 bg-amber-900/70 text-amber-300' },
-      { key: 'retreat', label: '⏪', title: 'Fall back — withdraw toward your edge', activeColor: 'border-red-400 bg-red-900/70 text-red-300' },
+    const stanceOptions: { key: Stance, label: string, icon: React.ReactNode, title: string, activeColor: string }[] = [
+      { key: 'advance', label: 'Attack', icon: <Sword />, title: 'Advance: push toward the enemy edge', activeColor: 'border-green-400 bg-green-900/70 text-green-300' },
+      { key: 'hold', label: 'Hold', icon: <Shield />, title: 'Hold: stop and defend current ground', activeColor: 'border-amber-400 bg-amber-900/70 text-amber-300' },
+      { key: 'retreat', label: 'Back', icon: <Undo2 />, title: 'Fall back: withdraw toward your edge', activeColor: 'border-red-400 bg-red-900/70 text-red-300' },
     ];
 
     return (
-      <div ref={panelRef} className={`flex flex-col gap-1.5 rounded-lg bg-black/25 p-1 ${isWest ? (compact ? 'mr-1' : 'mr-2') : (compact ? 'ml-1' : 'ml-2')} overflow-y-auto overscroll-contain ${compact ? 'max-h-[calc(100dvh-88px)]' : 'max-h-[calc(100dvh-124px)]'}`}>
+      <div ref={panelRef} data-panel={team} className={`flex flex-col gap-1.5 rounded-lg bg-black/25 p-1 ${isWest ? (compact ? 'mr-1' : 'mr-2') : (compact ? 'ml-1' : 'ml-2')} overflow-y-auto overscroll-contain ${compact ? 'max-h-[calc(100dvh-76px)]' : 'max-h-[calc(100dvh-84px)]'}`}>
         {/* Stance orders */}
         <div className="flex flex-col gap-1">
           <div className="text-[8px] font-display font-bold text-stone-400 uppercase tracking-[0.2em] text-center border-b border-stone-700/70 pb-0.5 mb-0.5">Orders</div>
@@ -1017,9 +825,9 @@ const App: React.FC = () => {
                 title={o.title}
                 onClick={() => setStances(prev => ({ ...prev, [team]: o.key }))}
                 disabled={cpuTeam === team}
-                className={`w-6 h-6 text-[11px] leading-none rounded border transition-colors disabled:opacity-30 ${stances[team] === o.key ? o.activeColor : 'border-stone-700 text-stone-500 hover:text-white'}`}
+                className={`flex-1 flex flex-col items-center gap-0.5 rounded border transition-colors disabled:opacity-30 font-display font-bold uppercase leading-none ${compact ? 'py-1 text-[7px] [&>svg]:w-3 [&>svg]:h-3' : 'py-1.5 text-[8px] [&>svg]:w-3.5 [&>svg]:h-3.5'} ${stances[team] === o.key ? o.activeColor : 'border-stone-700 text-stone-400 hover:text-white'}`}
               >
-                {o.label}
+                {o.icon}{o.label}
               </button>
             ))}
           </div>
@@ -1033,50 +841,58 @@ const App: React.FC = () => {
                 key={o.key}
                 title={o.key === 'random' ? 'Random lane' : `${o.key} lane`}
                 onClick={() => setLaneChoice(prev => ({ ...prev, [team]: o.key }))}
-                className={`w-5 h-5 text-[10px] leading-none rounded border transition-colors ${laneChoice[team] === o.key ? 'border-amber-400 bg-amber-900/70 text-amber-300' : 'border-stone-700 text-stone-500 hover:text-white'}`}
+                className={`flex-1 rounded border transition-colors font-display font-bold uppercase leading-none ${compact ? 'py-1 text-[7px]' : 'py-1.5 text-[8px]'} ${laneChoice[team] === o.key ? 'border-amber-400 bg-amber-900/70 text-amber-300' : 'border-stone-700 text-stone-400 hover:text-white'}`}
               >
                 {o.label}
               </button>
             ))}
           </div>
         </div>
-        {renderGroup("Infantry", [
-          { type: UnitType.SOLDIER, label: "SQUAD", icon: <SquadIcon size={16} /> },
-          { type: UnitType.SNIPER, label: "SNIPER", icon: <SniperIcon size={16} /> },
-          { type: UnitType.SPECIAL_FORCES, label: "SPEC FORCES", icon: <BandanaIcon size={16} />, special: true },
-          { type: UnitType.FLAMETHROWER, label: "FLAMER", icon: <Flame size={16} /> },
-          { type: UnitType.MEDIC, label: "MEDIC", icon: <Heart size={16} /> },
-          { type: UnitType.ENGINEER, label: "ENGINEER", icon: <ShieldAlert size={16} /> },
-          { type: UnitType.MORTAR, label: "MORTAR", icon: <MortarIcon size={16} /> },
-          { type: UnitType.MINE_PERSONAL, label: "P.MINE", icon: <PersonalMineIcon size={14} /> },
-        ])}
-        {renderGroup("Vehicles", [
-          { type: UnitType.JEEP, label: "JEEP", icon: <Car size={16} /> },
-          { type: UnitType.TRANSPORT, label: "TRUCK", icon: <Bus size={16} /> },
-          { type: UnitType.TANK, label: "TANK", icon: <TankIcon size={16} /> },
-          { type: UnitType.TESLA, label: "TESLA", icon: <TeslaIcon size={16} />, special: true },
-          { type: UnitType.APC, label: "APC", icon: <Truck size={16} /> },
-          { type: UnitType.ARTILLERY, label: "ARTY", icon: <ArtilleryIcon size={16} /> },
-          { type: UnitType.ANTI_AIR, label: "ANTI-AIR", icon: <AntiAirIcon size={16} /> },
-          { type: UnitType.MINE_TANK, label: "T.MINE", icon: <TankMineIcon size={16} /> },
-          { type: UnitType.BUNKER, label: "BUNKER", icon: <Building2 size={16} /> },
-          { type: UnitType.GUNBOAT, label: "GUNBOAT", icon: <Ship size={16} /> }
-        ])}
-        {renderGroup("Aircraft", [
-          { type: UnitType.HELICOPTER, label: "HELI", icon: <HelicopterIcon size={16} /> },
-          { type: UnitType.FIGHTER, label: "FIGHTER", icon: <PlaneTakeoff size={16} /> },
-          { type: UnitType.DRONE, label: "DRONE", icon: <Radio size={16} /> },
-        ])}
-        {renderGroup("Airstrikes", [
-          { type: UnitType.AIRBORNE, label: "DROP", icon: <ParachuteIcon size={16} /> },
-          { type: UnitType.SMOKE, label: "SMOKE", icon: <Cloud size={16} /> },
-          { type: UnitType.AIRSTRIKE, label: "NAPALM", icon: <Flame size={16} /> },
-          { type: UnitType.MISSILE_STRIKE, label: "MISSILE", icon: <Crosshair size={16} /> },
-          { type: UnitType.CRUISE, label: "CRUISE", icon: <Rocket size={16} /> },
-          { type: UnitType.GUNSHIP, label: "GUNSHIP", icon: <Plane size={16} />, special: true },
-          { type: UnitType.SATELLITE, label: "SAT LASER", icon: <Satellite size={16} />, special: true },
-          { type: UnitType.NUKE, label: "NUKE", icon: <Skull size={16} />, special: true },
-        ])}
+        <UnitCatalogue
+          groups={[
+            { title: 'Infantry', units: [
+              { type: UnitType.SOLDIER, label: "SQUAD" },
+              { type: UnitType.SNIPER, label: "SNIPER" },
+              { type: UnitType.SPECIAL_FORCES, label: "SPEC FORCES", special: true },
+              { type: UnitType.FLAMETHROWER, label: "FLAMER" },
+              { type: UnitType.MEDIC, label: "MEDIC" },
+              { type: UnitType.ENGINEER, label: "ENGINEER" },
+              { type: UnitType.MORTAR, label: "MORTAR" },
+              { type: UnitType.MINE_PERSONAL, label: "P.MINE" },
+            ] },
+            { title: 'Vehicles', units: [
+              { type: UnitType.JEEP, label: "JEEP" },
+              { type: UnitType.TRANSPORT, label: "TRUCK" },
+              { type: UnitType.TANK, label: "TANK" },
+              { type: UnitType.TESLA, label: "TESLA", special: true },
+              { type: UnitType.APC, label: "APC" },
+              { type: UnitType.ARTILLERY, label: "ARTY" },
+              { type: UnitType.ANTI_AIR, label: "ANTI-AIR" },
+              { type: UnitType.MINE_TANK, label: "T.MINE" },
+              { type: UnitType.BUNKER, label: "BUNKER" },
+              { type: UnitType.GUNBOAT, label: "GUNBOAT" }
+            ] },
+            { title: 'Aircraft', units: [
+              { type: UnitType.HELICOPTER, label: "HELI" },
+              { type: UnitType.FIGHTER, label: "FIGHTER" },
+              { type: UnitType.DRONE, label: "DRONE" },
+            ] },
+            { title: 'Airstrikes', units: [
+              { type: UnitType.AIRBORNE, label: "DROP", icon: <ParachuteIcon size={16} /> },
+              { type: UnitType.SMOKE, label: "SMOKE", icon: <Cloud size={16} /> },
+              { type: UnitType.AIRSTRIKE, label: "NAPALM", icon: <Flame size={16} /> },
+              { type: UnitType.MISSILE_STRIKE, label: "MISSILE", icon: <Crosshair size={16} /> },
+              { type: UnitType.CRUISE, label: "CRUISE", icon: <Rocket size={16} /> },
+              { type: UnitType.GUNSHIP, label: "GUNSHIP", icon: <Plane size={16} />, special: true },
+              { type: UnitType.SATELLITE, label: "SAT LASER", icon: <Satellite size={16} />, special: true },
+              { type: UnitType.NUKE, label: "NUKE", icon: <Skull size={16} />, special: true },
+            ] },
+          ].map(g => ({ ...g, units: g.units.filter(u => factionAllowed(team, u.type, effAsym)) }))}
+          team={team} cb={cb} compact={compact} money={money} hotkeys={team === playerSide ? HOTKEY_OF : {}}
+          armed={targetingInfo?.team === team ? targetingInfo.type : null} airWait={t => AIR_OPS_UI.has(t) ? airWait : 0}
+          isLocked={t => cpuTeam === team || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(t)) || (banned?.[team]?.includes(t) ?? false)}
+          onBuy={t => handleSpawnRequest(team, t)}
+        />
       </div>
     );
   };
@@ -1416,11 +1232,9 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <div ref={headerRef} data-testid="hud-header" className={`w-full max-w-5xl flex justify-between items-center hud-panel rounded-lg ${compact ? 'mb-1 p-1.5' : 'mb-3 p-3'}`}>
-        <div className="flex items-center gap-3 text-blue-400"><Shield className={compact ? 'w-4 h-4' : 'w-6 h-6'} /><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>West</h2><p className="text-xs score-num text-blue-200/90 whitespace-nowrap">{effGameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.west ?? 0}` : effGameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.WEST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.WEST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.WEST])}</p></div></div>
-        <div className="text-center flex flex-col items-center">
-          {!compact && <h1 className="text-xl font-display font-bold tracking-[0.2em] hud-title uppercase leading-none mb-1 whitespace-nowrap">East vs West 3D</h1>}
-          <div className={`flex items-center ${compact ? 'gap-1' : 'gap-4'}`}>
+      <div ref={headerRef} data-testid="hud-header" className={`w-full max-w-5xl flex justify-between items-center hud-panel rounded-lg ${compact ? 'mb-1 px-1.5 py-1 gap-2' : 'mb-2 px-4 py-2 gap-4'}`}>
+        {!compact && <h1 className="text-lg font-display font-bold tracking-[0.18em] hud-title uppercase leading-none whitespace-nowrap">East vs West</h1>}
+        <div className={`flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
             <button onClick={() => { if (onlinePlaying) { endOnline(); } else { resetGame(); } }} title={onlinePlaying ? 'Leave the online match (forfeits)' : 'Reset the battle'} className="flex items-center gap-1 text-[9px] text-stone-400 hover:text-white uppercase font-display font-bold tracking-wide"><RotateCcw size={10} />{onlinePlaying ? 'Leave' : 'Reset'}</button>
             <button onClick={() => setPaused(p => !p)} disabled={onlinePlaying} title={onlinePlaying ? 'No pausing online (v1) — both sims must advance together' : undefined} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap disabled:opacity-30 ${paused ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}>{paused ? <Play size={10} /> : <Pause size={10} />}{paused ? 'Resume' : 'Pause'}</button>
             <button onClick={() => setGameSpeed(s => s === 1 ? 2 : 1)} disabled={onlinePlaying} title={onlinePlaying ? 'Speed is locked at 1x online' : undefined} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap disabled:opacity-30 ${gameSpeed === 2 ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><FastForward size={10} />{gameSpeed}x</button>
@@ -1447,6 +1261,8 @@ const App: React.FC = () => {
             <button onClick={cycleCpuLevel} disabled={!!daily} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${effCpu !== 'off' ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Cpu size={10} />CPU {effCpu.toUpperCase()}</button>
             <button onClick={() => setFxPersist(fx === 'high' ? 'low' : 'high')} title={fx === 'high' ? 'Switch to low graphics (no shadows/bloom) for weak devices' : 'Switch to full graphics'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${fx === 'low' ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Sparkles size={10} />FX {fx.toUpperCase()}</button>
             <button onClick={toggleCb} title={cb ? 'Standard team colors' : 'Colorblind assist: East shows as amber in rings, minimap and indicators'} className={`flex items-center gap-1 text-[9px] uppercase font-display font-bold tracking-wide border px-1.5 py-0.5 rounded transition-colors hud-chip whitespace-nowrap ${cb ? 'border-amber-500 text-amber-400 bg-amber-950' : 'border-stone-600 text-stone-400 hover:text-white'}`}><Eye size={10} />CB</button>
+        </div>
+        <div className={`flex items-center justify-end ${compact ? 'gap-1.5' : 'gap-3 min-w-[130px]'}`}>
             {daily && !showSplash && (
               <div data-testid="daily-chip" className="flex items-center gap-1 text-amber-300 whitespace-nowrap" title={daily.twists.map(t => t.text).join(' · ')}>
                 <Target size={12} /><span className="text-[10px] font-bold uppercase">Daily #{daily.no}</span>
@@ -1480,9 +1296,7 @@ const App: React.FC = () => {
                 ))}
               </div>
             )}
-          </div>
         </div>
-        <div className="flex items-center gap-3 text-red-400 text-right"><div><h2 className={`font-display font-bold uppercase tracking-wider ${compact ? 'text-xs leading-none' : 'text-lg'}`}>East</h2><p className="text-xs score-num text-red-200/90 whitespace-nowrap">{effGameMode === 'ctf' ? `Flags: ⚑ ${gameState.ctf?.east ?? 0}` : effGameMode === 'basehp' ? `Base: ${gameState.baseHP?.[Team.EAST] ?? BASE_HP} HP` : `Score: ${gameState.score[Team.EAST]}`}</p><p className="text-amber-400 font-mono text-[10px] score-num">${Math.floor(gameState.money[Team.EAST])}</p></div><Sword className={compact ? 'w-4 h-4' : 'w-6 h-6'} /></div>
       </div>
       <div className="relative flex items-center justify-center">
         {!westIsCpu && renderUnitButtons(Team.WEST, westPanelRef)}

@@ -46,7 +46,9 @@ This split is intentional. Never move hot-path game data into React state.
 | `components/River.tsx` | `channelsOf(terrain)` (the river as an ordered line, continued past both ends of the field), water, ice, silt, banks, the city wall |
 | `components/groundTexture.ts`, `components/flora.ts` | Painted ground and bump textures plus `lcg`; shared tree and boulder geometry |
 | `components/ClickableGroup.tsx` | R3F click-target helper |
-| `components/BattleHud.tsx` | DOM HUD over the battlefield: `ScoreBoard` (both sides' standing, clock, match-point notch; hidden in CTF, whose flag clock is the scoreboard) and `CalloutBanner` (`GameState.callout`). Fed by the 10fps snapshot |
+| `components/BattleHud.tsx` | DOM HUD over the battlefield: `ScoreBoard` (both sides' standing and cash, clock, match-point notch; hidden in CTF, whose flag clock is the scoreboard) and `CalloutBanner` (`GameState.callout`). Fed by the 10fps snapshot |
+| `components/UnitCards.tsx` | The buy panel: `UnitCatalogue` (a side's cards) and the intel tip beside them. `INTEL` holds what each unit is for, whom it beats and whom it fears. The tip is a portal on `body`, because the panel scrolls and so clips whatever is inside it; cards listen for `pointerover`, since React drops the `pointerenter` when the element under the mouse was just removed (the menu, on Deploy). Cards are found by `[data-unit][data-team]` |
+| `components/UnitPicture.tsx` | `UnitPicture` and `UNIT_SHEET`, the cell order of `public/units.webp`. **Changed a model, its paint or that list? Run `node scripts/unit-portraits.cjs`** (dev server, ~2 min): it photographs every unit out of the running game |
 | `components/WarCards.tsx` | `CardDraft` (a human side's open hand, plus the hotkey table `cardKeysFor`) and `CardsInPlay` (the chips under the scoreboard) |
 | `warCards.ts` | War Cards rules, pure data-in/data-out: the card table, `cardMods(owned)`, when a deal is due, the seeded deal, the CPU's pick. New cards are new entries here plus one read of the mod in GameCanvas |
 | `counterOffensive.ts` | The rules that keep a match open, pure data-in/data-out: when a side's reserves go in (`counterDue`), what they are, and what a late breakthrough counts for (`escalationAt`) |
@@ -236,5 +238,5 @@ Movement is regression-tested with a probe that samples unit positions over CPU-
 1. Add the enum value to `UnitType` in `types.ts`.
 2. Add a config entry to `UNIT_CONFIG` in `constants.ts` (and a `MOVE_CLASS` entry if it's a vehicle — anything unlisted walks).
 3. Add spawn/AI handling in `GameCanvas.tsx` (search for how an existing similar unit is handled).
-4. Add a button in `App.tsx` `renderUnitButtons()`.
+4. Add it to the groups in `App.tsx` `renderUnitButtons()`, to `INTEL` in `components/UnitCards.tsx`, and to `UNIT_SHEET` in `components/UnitPicture.tsx`, then run `node scripts/unit-portraits.cjs` for its picture.
 5. Optionally add it to the CPU AI weights in `GameCanvas.tsx` so East's computer player can use it.

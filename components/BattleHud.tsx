@@ -56,6 +56,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
           {gs.pointsMult && Array.from({ length: Math.ceil(100 / COUNTER_STEP) - 1 }, (_, i) => (
             <div key={i} data-testid="counter-notch" className="absolute inset-y-0 w-px bg-white/35" style={{ left: `${(i + 1) * COUNTER_STEP}%` }} />
           ))}
+          {!compact && <span className="absolute inset-y-0 px-1.5 flex items-center font-mono score-num text-[9px] font-bold text-white/90" style={{ [west ? 'right' : 'left']: 0, textShadow: '0 1px 2px #000' }}>${Math.floor(gs.money[t])}</span>}
           <div className="absolute inset-y-0 w-px bg-amber-300/80" style={{ [west ? 'left' : 'right']: `${notch}%` }} />
         </div>
       </div>

@@ -53,6 +53,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 13 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
+- **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.
 - **Mobile**: Play on your phone in **landscape** — the layout switches to a compact battle view (slim header, scrollable unit panels) and the field manual is tucked behind the **Manual** button in the top bar (toggleable on desktop too). Portrait shows a rotate prompt.
 
 #### Keyboard Shortcuts
