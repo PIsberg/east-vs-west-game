@@ -869,7 +869,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const playedSec = () => Math.round(tickCountRef.current / (60 * GAME_TEMPO));
   // Score-over-time samples for the victory-screen timeline (one every ~5s)
   const scoreHistoryRef = useRef<{ t: number, w: number, e: number }[]>([]);
-  const lastSampleRef = useRef(0);
   const baseHPRef = useRef({ [Team.WEST]: BASE_HP, [Team.EAST]: BASE_HP });
   const gameModeRef = useRef<GameMode>(gameMode);
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
@@ -977,14 +976,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ? ctfFlagsRef.current.filter(f => f.owner === t).length
       : hp ? baseHPRef.current[t] : scoreRef.current[t];
     scoreHistoryRef.current.push({
-      t: Date.now() - matchStartRef.current,
+      t: simNow(),
       w: stand(Team.WEST),
       e: stand(Team.EAST),
     });
     const humanWon = !cpuRef.current.teams.includes(gameOver);
     if (humanWon || cpuRef.current.teams.length === 2) soundService.playVictorySound();
     else soundService.playDefeatSound();
-    if (humanWon && challengeId && cpuRef.current.teams.length === 1) onChallengeWon?.(challengeId, Math.round((Date.now() - matchStartRef.current) / 1000));
+    if (humanWon && challengeId && cpuRef.current.teams.length === 1) onChallengeWon?.(challengeId, playedSec()); // time fought: a pause does not run the clock down
     const fought = playedSec();
     const human = localTeam ?? (cpuTeams.length === 1 ? (cpuTeams[0] === Team.WEST ? Team.EAST : Team.WEST) : null);
     let report: BattleReport | null = null;
@@ -1628,7 +1627,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         for (const team of [Team.WEST, Team.EAST]) {
           const hand = cardsRef.current[team];
           if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
-          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: Date.now() - matchStartRef.current, tick: now };
+          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: simNow(), tick: now };
         }
         soundService.playCardSound(false);
       }
@@ -6115,14 +6114,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     setFrame(f => f + 1);
 
     // Timeline sample for the victory-screen graph (CTF charts flag tallies)
-    if (Date.now() - lastSampleRef.current > 5000) {
-      lastSampleRef.current = Date.now();
+    // On the sim clock: a pause must not stretch the graph, nor 2x thin it out
+    if (tickCountRef.current % 300 === 0) {
       const hp = gameModeRef.current === 'basehp';
       const stand = (t: Team) => gameModeRef.current === 'ctf'
         ? ctfFlagsRef.current.filter(f => f.owner === t).length
         : hp ? baseHPRef.current[t] : scoreRef.current[t];
       scoreHistoryRef.current.push({
-        t: Date.now() - matchStartRef.current,
+        t: simNow(),
         w: stand(Team.WEST),
         e: stand(Team.EAST),
       });

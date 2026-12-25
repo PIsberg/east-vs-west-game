@@ -1,5 +1,10 @@
 # Changelog
 
+## Time fought is time fought (December 2026)
+
+- **Fixed: Blitzkrieg's five minutes ran on while the game was paused.** Its countdown and its verdict now count time fought, as the end screen already did.
+- **Fixed: the graph on the end screen** no longer stretches over a pause or loses detail at 2x speed.
+
 ## The commander on the radio (December 2026)
 
 - **The five enemy commanders have faces.** You pick yours from portraits in the menu, meet them over the radio during the battle, and they get the last word on the end screen.

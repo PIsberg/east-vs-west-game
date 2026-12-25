@@ -268,7 +268,6 @@ const App: React.FC = () => {
   );
   // Active challenge (null = free play) + persisted completion badges
   const [challenge, setChallenge] = useState<string | null>(REMATCH?.startsWith('challenge:') ? REMATCH.slice(10) : null);
-  const challengeStartRef = useRef(Date.now());
   // The Daily Operation being fought (null = any other battle), and its log
   const [daily, setDaily] = useState<DailyOp | null>(() => REMATCH === 'daily' ? dailyOp(Date.now()) : null);
   const [dailyLog, setDailyLog] = useState(loadDaily);
@@ -601,7 +600,6 @@ const App: React.FC = () => {
     setCpuLevel(c.cpu);
     setPlayerSide(Team.WEST);
     setChallenge(c.id);
-    challengeStartRef.current = Date.now();
     setGameKey(prev => prev + 1);
     handleStartClick();
   };
@@ -1459,7 +1457,7 @@ const App: React.FC = () => {
                 <Target size={12} />
                 <span className="text-[10px] font-bold uppercase">
                   {activeChallenge.name}
-                  {activeChallenge.maxDurSec ? ` ${Math.max(0, activeChallenge.maxDurSec - Math.floor((Date.now() - challengeStartRef.current) / 1000))}s` : ''}
+                  {activeChallenge.maxDurSec ? ` ${Math.max(0, activeChallenge.maxDurSec - Math.floor((gameState.simNowMs ?? 0) / 1000))}s` : ''}
                 </span>
               </div>
             )}
