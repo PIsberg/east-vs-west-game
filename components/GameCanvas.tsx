@@ -5801,6 +5801,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         overdrive: unitsRef.current.filter(u => (u.abilityUntil ?? 0) > tickCountRef.current).length,
         c4: c4Ref.current.map(c => ({ x: Math.round(c.x), y: Math.round(c.y), fuse: c.fuse })),
         craters: cratersRef.current.map(cr => ({ x: Math.round(cr.x), y: Math.round(cr.y), size: Math.round(cr.size) })),
+        captureOwner: captureRef.current.owner, // the centre flag
         goldmines: goldMinesRef.current.map(m => ({ x: m.x, y: m.y, owner: m.owner })),
         ctf: gameModeRef.current === 'ctf' ? {
           west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length,

@@ -69,7 +69,7 @@ const getDayFactor = () => {
 // Mid-map capture point: flag + capture-progress ring
 // A goldmine dig site: rock mound with glinting ore, a timber portal, and the
 // same capture ring/progress conventions as the flags. Emissive nuggets ride
-// bloom instead of a light (per the no-per-entity-pointLight rule).
+// bloom instead of a light (see GroundGlow: no light may come and go).
 const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
     const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
     const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
@@ -179,7 +179,6 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
                     <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
                 </mesh>
             </group>
-            {cap.owner && !small && <pointLight position={[0, 30, 0]} color={ownerColor} distance={70} intensity={1.5} />}
         </group>
     );
 };
@@ -2047,6 +2046,17 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 
 const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isCorpse || p.isShockwave || p.isSkid);
 
+// Light thrown on the ground by something far too bright, painted instead of
+// lit. No real light may come and go during a battle: three.js builds the number
+// of lights into every shader, so one appearing recompiles them all. Taking the
+// centre flag used to do that, and froze the picture for seconds on a laptop.
+const GEO_GLOW = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+const GroundGlow = ({ radius, color, opacity }: { radius: number, color: string, opacity: number }) => (
+    <mesh geometry={GEO_GLOW} position={[0, 1.2, 0]} scale={radius}>
+        <meshBasicMaterial map={puffTexture()} color={color} transparent opacity={opacity} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </mesh>
+);
+
 // Jagged vertical lightning bolt from the sky to a strike point
 const LightningBolt = ({ p }: { p: Particle }) => {
     // Random jag offsets, stable for this bolt's lifetime
@@ -2073,7 +2083,7 @@ const LightningBolt = ({ p }: { p: Particle }) => {
                     <meshBasicMaterial color={p.color} toneMapped={false} transparent opacity={flicker * Math.min(1, p.life / 6)} />
                 </mesh>
             ))}
-            <pointLight position={[0, 40, 0]} color="#bae6fd" intensity={8 * flicker} distance={220} />
+            <GroundGlow radius={150} color="#bae6fd" opacity={0.75 * flicker} />
         </group>
     );
 };
@@ -2576,7 +2586,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
         if (!mesh) return;
         let count = 0;
         for (const proj of projectiles) {
-            if (proj.isMissile) continue; // rendered as Projectile3D (has pointLight)
+            if (proj.isMissile) continue; // rendered as Projectile3D
             if (count >= MAX_PROJECTILE_INSTANCES) break;
             // Indirect fire LOBS: the shell climbs and falls across its flight,
             // which is the whole reason it out-ranges everything and clears cover.
@@ -3562,7 +3572,7 @@ const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
                 <ringGeometry args={[laser.radius * 0.7, laser.radius, 32]} />
                 <meshBasicMaterial color="#bae6fd" transparent opacity={0.5 * endFade} toneMapped={false} depthWrite={false} />
             </mesh>
-            <pointLight position={[0, 25, 0]} color="#bae6fd" intensity={6 * endFade} distance={160} />
+            <GroundGlow radius={laser.radius * 3} color="#7dd3fc" opacity={0.8 * endFade} />
         </group>
     );
 };
@@ -3639,7 +3649,6 @@ const Missile3D = ({ m }: { m: any }) => {
                     <cylinderGeometry args={[4, 4, 15, 8]} />
                     <meshStandardMaterial color="#f97316" emissive="#f97316" />
                 </mesh>
-                <pointLight intensity={2} distance={50} color="#f97316" />
             </group>
         </group>
     );
