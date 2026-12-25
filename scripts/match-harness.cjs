@@ -1,0 +1,112 @@
+/*
+ * Match-outcome harness: plays whole CPU-vs-CPU matches and reports how they
+ * went, not how single units did (that is balance-harness.cjs).
+ *
+ *   node scripts/match-harness.cjs [--seeds=6] [--maps=COUNTRYSIDE,DESERT]
+ *                                  [--mode=points|basehp] [--cards] [--jobs=4]
+ *                                  [--url=http://localhost:3000/east-vs-west-game/]
+ *                                  [--json=out.json]
+ *
+ * Needs the dev server and puppeteer-core, like the e2e suite. The matches run
+ * through __ewDebug.fastForward, so a six-minute battle takes seconds and the
+ * same seed always gives the same match: run it on two checkouts to compare.
+ *
+ * What the columns mean:
+ *   loser%   the loser's final score as a share of the winner's (100 = photo finish)
+ *   leads    times the lead changed hands
+ *   settled  how far into the match the winner took the lead for good
+ *            (0% = led from the first point to the last, higher = more of a fight)
+ *   mp-lost  the side that reached match point first went on to lose
+ */
+const fs = require('fs');
+const puppeteer = require('puppeteer-core');
+
+const args = Object.fromEntries(process.argv.slice(2).map(a => {
+  const m = a.match(/^--([^=]+)(?:=(.*))?$/);
+  return m ? [m[1], m[2] ?? true] : [a, true];
+}));
+const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
+const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER').split(',');
+const SEEDS = Number(args.seeds || 6);
+const JOBS = Number(args.jobs || 4);
+const MODE = args.mode || 'points';
+const LIMIT_SEC = 1500; // a match this long is reported as undecided, not waited for
+
+const playMatch = async (map, seed) => {
+  const browser = await puppeteer.launch({
+    executablePath: EDGE, headless: true, protocolTimeout: 600000,
+    args: ['--no-sandbox', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 480, height: 360 });
+    await page.setRequestInterception(true);
+    page.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); });
+    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}`, { waitUntil: 'load', timeout: 120000 });
+    await page.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 120000 });
+    return await page.evaluate(async (limit, basehp) => {
+      const track = [];
+      let s;
+      do {
+        // a second or so at a time, then let React commit what piled up
+        for (let i = 0; i < 10; i++) {
+          s = window.__ewDebug.fastForward(150);
+          track.push(basehp ? { t: s.simSec, w: 100 - s.baseHP.EAST, e: 100 - s.baseHP.WEST } : { t: s.simSec, w: s.score.WEST, e: s.score.EAST });
+          if (s.decided) break;
+        }
+        await new Promise(r => setTimeout(r, 0));
+      } while (!s.decided && s.simSec < limit);
+      return { track, end: s };
+    }, LIMIT_SEC, MODE === 'basehp');
+  } finally { await browser.close(); }
+};
+
+const digest = ({ track, end }) => {
+  const last = track[track.length - 1];
+  const winner = !end.decided ? null : last.w > last.e ? 'WEST' : 'EAST';
+  const sign = winner === 'EAST' ? -1 : 1;
+  let leads = 0, lead = 0, settled = 0, worst = 0;
+  for (const p of track) {
+    const d = Math.sign(p.w - p.e);
+    if (d && lead && d !== lead) leads++;
+    if (d) lead = d;
+    if (d * sign <= 0) settled = p.t;            // not ahead yet (or level again)
+    worst = Math.max(worst, -(p.w - p.e) * sign); // deepest hole the winner climbed out of
+  }
+  const mp = end.matchPoint;
+  const firstMp = mp.WEST == null && mp.EAST == null ? null : mp.EAST == null || (mp.WEST != null && mp.WEST <= mp.EAST) ? 'WEST' : 'EAST';
+  return {
+    winner, w: last.w, e: last.e, sec: Math.round(last.t), leads,
+    loser: Math.round(100 * Math.min(last.w, last.e) / Math.max(1, Math.max(last.w, last.e))),
+    settled: Math.round(100 * settled / last.t), comeback: Math.round(worst),
+    mpLost: !!winner && !!firstMp && firstMp !== winner,
+  };
+};
+
+(async () => {
+  const todo = [];
+  for (const map of MAPS) for (let seed = 1; seed <= SEEDS; seed++) todo.push({ map, seed });
+  const done = [];
+  await Promise.all(Array.from({ length: JOBS }, async () => {
+    for (let job; (job = todo.shift());) {
+      try {
+        const run = await playMatch(job.map, job.seed);
+        done.push({ ...job, ...digest(run), track: run.track });
+        const d = done[done.length - 1];
+        console.log(`${d.map.padEnd(12)} seed ${String(d.seed).padStart(2)}  ${d.winner ?? 'undecided'}  ${d.w}-${d.e}  ${d.sec}s  loser ${d.loser}%  leads ${d.leads}  settled ${d.settled}%  climbed ${d.comeback}`);
+      } catch (e) { console.log(`${job.map} seed ${job.seed} FAILED: ${e.message}`); process.exitCode = 1; }
+    }
+  }));
+  const mean = (rows, k) => rows.length ? rows.reduce((n, r) => n + r[k], 0) / rows.length : 0;
+  console.log('\nmap           n  west-wins  sec  loser%  leads  settled%  mp-lost  loser<15%');
+  for (const map of [...MAPS, 'ALL']) {
+    const r = done.filter(d => map === 'ALL' || d.map === map);
+    if (!r.length) continue;
+    console.log([map.padEnd(12), String(r.length).padStart(2), String(r.filter(d => d.winner === 'WEST').length).padStart(9),
+      String(Math.round(mean(r, 'sec'))).padStart(5), mean(r, 'loser').toFixed(0).padStart(6), mean(r, 'leads').toFixed(1).padStart(6),
+      mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9)].join(' '));
+  }
+  if (args.json) fs.writeFileSync(args.json, JSON.stringify(done));
+})();

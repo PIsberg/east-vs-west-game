@@ -1363,6 +1363,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const winProgress = (team: Team) => gameModeRef.current === 'basehp'
     ? 1 - baseHPRef.current[team === Team.WEST ? Team.EAST : Team.WEST] / BASE_HP
     : scoreRef.current[team] / WIN_SCORE;
+  // The rule the tick ends a match by, read straight from sim state. `gameOver`
+  // is React state and only catches up on the next render, which is too late for
+  // a caller that runs many ticks in one go.
+  const matchDecided = () => {
+    if (gameOverRef.current) return true;
+    if (gameModeRef.current === 'ctf') {
+      const held = (t: Team) => ctfFlagsRef.current.filter(f => f.owner === t).length;
+      return tickCountRef.current >= CTF_DURATION_TICKS && held(Team.WEST) !== held(Team.EAST);
+    }
+    return winProgress(Team.WEST) >= 1 || winProgress(Team.EAST) >= 1;
+  };
   // For the HUD: the side that most recently reached match point
   const matchPointLatest = (): GameState['matchPoint'] => {
     const w = matchPointRef.current[Team.WEST], e = matchPointRef.current[Team.EAST];
@@ -5925,6 +5936,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return true;
         },
         gameOver: gameOverRef.current,
+        // Run the sim flat out, without waiting for frames: a whole match takes
+        // seconds, which is what lets match-harness.cjs play dozens of them.
+        // Returns fresh values (the fields above are only snapshots). Stops when
+        // a side has won; never online, where the peer paces the ticks.
+        fastForward: (ticks: number) => {
+          if (!lockstepRef.current) {
+            for (let i = 0; i < ticks && !matchDecided(); i++) updateRef.current();
+          }
+          return {
+            tick: tickCountRef.current, simSec: tickCountRef.current / (60 * GAME_TEMPO),
+            score: { ...scoreRef.current }, baseHP: { ...baseHPRef.current },
+            money: { ...moneyRef.current }, income: { ...incomeLevelRef.current },
+            matchPoint: { ...matchPointRef.current }, decided: matchDecided(),
+          };
+        },
       };
     }
   }, [spawnQueue, clearSpawnQueue, onGameStateChange, spawnUnit, selectedIds]);

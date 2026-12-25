@@ -1,5 +1,10 @@
 # Changelog
 
+## Under the hood (December 2026)
+
+- **The simulation costs half as much.** Looking up who stands near a bullet built a text key for every grid cell it touched. With whole-number keys a tick went from 1.6-2.3 ms to 0.7-1.0 ms on three maps, and the same battles still play out identically.
+- **Whole matches can be measured.** `scripts/match-harness.cjs` plays CPU-vs-CPU battles from start to finish in seconds and reports how close they were.
+
 ## The Daily Operation (December 2026)
 
 - **One battle a day, the same for everyone.** The date picks the map, the terrain, the enemy commander and two twists: a piece of war gear both sides open with (a Colossus each, shells raining on both armies, four-man squads...) and a rule both sides fight under (no aircraft, no bunkers or guns, a third of the usual funds, fog...). It turns over at midnight UTC and needs no server.
