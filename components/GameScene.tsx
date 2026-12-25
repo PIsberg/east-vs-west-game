@@ -11,7 +11,7 @@ import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, B
 import { FireLayer, Flame } from './FireFx';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
-import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, worldUV } from './Landscape';
+import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
@@ -4097,6 +4097,7 @@ const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
 export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
+    setPlainLand(fx === 'low');
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
     if (simNow !== undefined) SIM_NOW = simNow;
     RELIEF = reliefOf(terrain);
@@ -4281,7 +4282,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
                 {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
 
-                <Railway terrain={terrain} mapType={mapType} />
+                <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {terrain.map(t => {
                     if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway

@@ -210,6 +210,7 @@ const BALLAST: Record<MapType, { stone: string; sleeper: string }> = {
     [MapType.WINTER]: { stone: '#8e99a6', sleeper: '#41372f' },
 };
 const GEO_SLEEPER = new THREE.BoxGeometry(14.5, 1, 2.8);
+const GEO_SLEEPER_FLAT = new THREE.PlaneGeometry(14.5, 2.8).rotateX(-Math.PI / 2).translate(0, 0.5, 0);
 const lineOf = (rail: Rail): Channel => {
     const pts: { x: number; z: number }[] = [];
     for (let z = NORTH; z <= SOUTH; z += z > 80 && z < 480 ? 10 : 20) pts.push({ x: railX(rail, z), z });
@@ -225,7 +226,7 @@ const bentGeo = () => new Kit()
     .box(15, 1.6, 2, '#5d4530', [0, 0.1, 0]).box(15, 1, 1, '#5d4530', [0, -2.6, 0.4], [0, 0, 0.2])
     .done();
 
-export const Railway = React.memo(({ terrain, mapType }: { terrain: TerrainObject[], mapType: MapType }) => {
+export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainObject[], mapType: MapType, fx: 'high' | 'low' }) => {
     const rail = terrain.find(t => t.type === 'rail')?.rail;
     const channels = channelsOf(terrain);
     const look = BALLAST[mapType];
@@ -252,7 +253,7 @@ export const Railway = React.memo(({ terrain, mapType }: { terrain: TerrainObjec
         const side = Math.sign(railX(rail, 275) - (channels.length === 1 ? channels[0].xAt(275) : 400)) || 1;
         return {
             bed, steel,
-            sleepers: along(7.4, () => true, z => { d.position.y = 1.25; d.rotation.y += jitter(z) * 0.05; }),
+            sleepers: along(7.4, z => z > -760 && z < 700, z => { d.position.y = 1.25; d.rotation.y += jitter(z) * 0.05; }),
             poles: along(118, z => !wet(z) && (z < 70 || z > 470), (z, x) => { d.position.x = x + side * 21; d.rotation.z = jitter(z) * 0.08; }),
             bents: along(26, wet, () => {}),
             pole: poleGeo(), bent: bentGeo(),
@@ -265,7 +266,7 @@ export const Railway = React.memo(({ terrain, mapType }: { terrain: TerrainObjec
             <mesh geometry={parts.bed} receiveShadow renderOrder={-1}>
                 <meshStandardMaterial vertexColors transparent depthWrite={false} roughness={1} />
             </mesh>
-            <Many at={parts.sleepers} geo={GEO_SLEEPER} color={look.sleeper} />
+            <Many at={parts.sleepers} geo={fx === 'low' ? GEO_SLEEPER_FLAT : GEO_SLEEPER} color={look.sleeper} />
             <mesh geometry={parts.steel} receiveShadow>
                 <meshStandardMaterial vertexColors roughness={0.35} side={THREE.DoubleSide} />
             </mesh>
@@ -273,7 +274,7 @@ export const Railway = React.memo(({ terrain, mapType }: { terrain: TerrainObjec
             <Many at={parts.bents} geo={parts.bent} />
         </group>
     );
-}, (a, b) => a.mapType === b.mapType && a.terrain.find(t => t.type === 'rail')?.rail === b.terrain.find(t => t.type === 'rail')?.rail);
+}, (a, b) => a.mapType === b.mapType && a.fx === b.fx && a.terrain.find(t => t.type === 'rail')?.rail === b.terrain.find(t => t.type === 'rail')?.rail);
 
 const Many = ({ at, geo, color, shadow }: { at: THREE.Matrix4[], geo: THREE.BufferGeometry, color?: string, shadow?: boolean }) => {
     const ref = useRef<THREE.InstancedMesh>(null!);

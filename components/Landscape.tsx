@@ -50,14 +50,19 @@ export const worldUV = (geo: THREE.BufferGeometry, ox = 0, oz = 0) => {
     return geo;
 };
 
-const LAND_MATS = new Map<string, THREE.MeshStandardMaterial>();
-export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshStandardMaterial => {
-    const key = `${map}:${tinted}`;
-    let m = LAND_MATS.get(key);
+const LAND_MATS = new Map<string, THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>();
+// Low graphics: the land fills the screen, so it is lit per pixel with neither
+// bumps nor a highlight. Set in the GameScene body, like CB_MODE; the Canvas
+// remounts when the setting changes.
+let PLAIN = false;
+export const setPlainLand = (on: boolean) => { PLAIN = on; };
+export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMaterial | THREE.MeshStandardMaterial => {
+    const key = `${map}:${tinted}:${PLAIN}`;
+    let m: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial | undefined = LAND_MATS.get(key);
     if (m) return m;
-    const bump = bumpTexture()?.clone() ?? null; // its own repeat: the tile is 40 units
+    const bump = PLAIN ? null : bumpTexture()?.clone() ?? null; // its own repeat: the tile is 40 units
     if (bump) { bump.repeat.set(GROUND_TILE / 40, GROUND_TILE / 40); bump.needsUpdate = true; }
-    m = new THREE.MeshStandardMaterial({
+    m = PLAIN ? new THREE.MeshLambertMaterial({ map: groundTexture(map) }) : new THREE.MeshStandardMaterial({
         map: groundTexture(map),
         bumpMap: bump,
         bumpScale: map === MapType.WINTER ? 0.35 : map === MapType.URBAN ? 0.3 : 0.7,
@@ -93,7 +98,7 @@ const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     const rail = relief.rail;
     // A hill with a railway cutting through it needs the finer mesh
     const cut = !!rail && Math.abs(railX(rail, hill.y) - hill.x) < hill.size + 45;
-    const HILL_RINGS = cut ? 34 : 15, HILL_SEGS = cut ? 110 : 44;
+    const HILL_RINGS = cut ? (PLAIN ? 22 : 34) : 15, HILL_SEGS = cut ? (PLAIN ? 72 : 110) : 44;
     const look = HILL_LOOK[map];
     const crown = new THREE.Color(look.crown), flank = new THREE.Color(look.flank), c = new THREE.Color();
     const pos: number[] = [], tint: number[] = [], idx: number[] = [];
