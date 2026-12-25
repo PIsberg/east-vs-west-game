@@ -13,7 +13,7 @@ export const DailyCard: React.FC<{ op: DailyOp; log: DailyLog; compact: boolean;
   return (
     <button data-testid="daily-card" data-no={op.no} onClick={onStart}
       title="One battle a day, the same for everyone. A star for winning, one for doing it inside eight minutes, one for keeping the enemy under half of the way."
-      className={`group flex items-stretch overflow-hidden rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-black/75 backdrop-blur-sm text-left transition-all max-w-full ${compact ? '' : 'w-[28rem]'}`}>
+      className={`group flex items-stretch overflow-hidden rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all w-full ${compact ? '' : 'min-h-[84px]'}`}>
       <MapThumb map={op.map} className={`shrink-0 transition-transform group-hover:scale-105 ${compact ? 'w-14' : 'w-28'}`} />
       <span className={`flex flex-col justify-center min-w-0 flex-1 ${compact ? 'px-2 py-1' : 'px-3 py-2 gap-0.5'}`}>
         <span className="flex items-baseline justify-between gap-3 whitespace-nowrap">
@@ -21,8 +21,8 @@ export const DailyCard: React.FC<{ op: DailyOp; log: DailyLog; compact: boolean;
           {stars}
         </span>
         {!compact && <span className="font-display font-bold uppercase tracking-wider text-stone-100">{op.name}</span>}
-        <span className="text-[10px] leading-tight text-stone-300">{compact ? `${op.name}: ` : ''}{op.twists.map(t => t.text).join(' · ')}</span>
-        {!compact && <span className="text-[10px] text-stone-400">
+        <span className="font-sans text-[11px] leading-tight text-stone-200">{compact ? `${op.name}: ` : ''}{op.twists.map(t => t.text).join(' · ')}</span>
+        {!compact && <span className="font-sans text-[11px] text-stone-400">
           {MAP_NAME[op.map]}, {op.mode === 'points' ? 'first to 100' : 'raze the base'}, against {CPU_PERSONALITY[op.persona].name}{run > 1 ? ` · ${run} days running` : ''}
         </span>}
       </span>

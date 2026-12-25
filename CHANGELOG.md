@@ -1,5 +1,11 @@
 # Changelog
 
+## A menu that lines up (December 2026)
+
+- **The menu is one piece.** Where, how, against whom and Deploy sit in one panel; the Daily, the campaign, the challenges and online play stand beside it, all the same width, all in the same lettering. Whatever is selected is lit up. Your rank and your last three battles have moved in as well.
+- **You can see the title again.** Nothing covers it on a normal window.
+- **Fixed: a stray click started the battle.** Clicking anywhere beside the panels deployed with whatever was selected. Only Deploy deploys now.
+
 ## Every weapon does its job (December 2026)
 
 - **Fighters win dogfights.** The jet that is supposed to hunt helicopters lost to them every single time for the same money. Its guns now bite against aircraft, and a helicopter's door gun has trouble keeping up with it.

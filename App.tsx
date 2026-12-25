@@ -6,6 +6,7 @@ import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
+import { Choice, MenuLabel, MenuPanel, Switch } from './components/MenuParts';
 import { UnitCatalogue } from './components/UnitCards';
 import { DebriefCard, ServiceCard } from './components/ServiceRecord';
 import { DailyCard, DailyResult } from './components/DailyOperation';
@@ -15,7 +16,7 @@ import { SACK_VALUE } from './goldTrain';
 import { fileReport, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
-import { Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2 } from 'lucide-react';
+import { Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, Map as MapIcon } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
 import { OnlineSession, type OnlineSnapshot } from './services/online';
@@ -102,14 +103,6 @@ const SAVED_PREFS: { playerSide?: string, cpuLevel?: string, gameMode?: string, 
   try { return JSON.parse(localStorage.getItem('ewv-prefs') || '{}') || {}; } catch { return {}; }
 })();
 
-/** One labelled row of buttons in the menu's setup panel */
-const MenuGroup: React.FC<{ label: string; compact: boolean; testId?: string; children: React.ReactNode }> = ({ label, compact, testId, children }) => (
-  <div data-testid={testId}>
-    <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-0.5' : 'mb-1.5'}`}>{label}</p>
-    <div className={`flex flex-wrap justify-center ${compact ? 'gap-1' : 'gap-1.5'}`}>{children}</div>
-  </div>
-);
-
 const App: React.FC = () => {
   const [gameKey, setGameKey] = useState(0);
   // Rewarded-ad bonus: armed on the splash, grants +50% starting cash for the next
@@ -121,7 +114,6 @@ const App: React.FC = () => {
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
-  const menuBtn = (on: boolean, tint = false) => `rounded border font-bold uppercase transition-all whitespace-nowrap ${compact ? 'px-1.5 py-1 text-[10px]' : 'px-2.5 py-1.5 text-xs'} ${on ? `border-amber-400 bg-amber-900/60${tint ? ' text-amber-300' : ''}` : `border-stone-600 hover:border-stone-400 bg-black/40${tint ? ' text-stone-400' : ''}`}`;
   // Service record (career.ts), and what the battle just fought added to it
   const [career, setCareer] = useState(loadCareer);
   const [debrief, setDebrief] = useState<Debriefing | null>(null);
@@ -956,15 +948,6 @@ const App: React.FC = () => {
     );
   };
 
-  const deployButton = (
-    <button
-      className={`font-display cta-pulse bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-95 text-stone-950 font-bold uppercase tracking-[0.25em] rounded border-2 border-amber-300/80 transition-all ${compact ? 'px-6 py-1.5 text-sm' : 'px-12 py-3 text-xl mt-1'}`}
-      onClick={handleStartClick}
-    >
-      ▶ DEPLOY FORCES
-    </button>
-  );
-
   return (
     <div className={`min-h-screen hud-bg text-stone-100 flex flex-col items-center font-serif overflow-hidden ${compact ? 'p-1 justify-start' : 'p-4 justify-center'}`}>
       {/* Portrait phones: the battlefield needs landscape */}
@@ -978,8 +961,7 @@ const App: React.FC = () => {
       {/* Splash Screen Overlay */}
       {showSplash && (
         <div
-          className={`fixed inset-0 z-[9999] flex flex-col items-center justify-start cursor-pointer transition-opacity duration-700 overflow-y-auto ${compact ? 'pt-2 pb-3' : 'pt-5 pb-6'} ${splashFading ? 'opacity-0' : 'opacity-100'}`}
-          onClick={handleStartClick}
+          className={`fixed inset-0 z-[9999] flex flex-col items-center justify-start transition-opacity duration-700 overflow-y-auto ${compact ? 'pt-2 pb-3' : 'pt-5 pb-6'} ${splashFading ? 'opacity-0' : 'opacity-100'}`}
         >
           <img
             src="splash.jpg"
@@ -990,244 +972,218 @@ const App: React.FC = () => {
               that band for legibility and let the title art at the bottom of
               the painting breathe (the stack used to cover it). */}
           <div className={`absolute inset-x-0 top-0 pointer-events-none ${compact ? 'h-full bg-black/60' : 'h-[62%] bg-gradient-to-b from-black/70 via-black/45 to-transparent'}`} />
-          <div className={`relative z-10 flex flex-col items-center select-none w-full ${compact ? 'gap-1.5 px-1' : 'gap-3 px-4 max-w-[1280px]'}`} onClick={e => e.stopPropagation()}>
-          {/* Wide screens: setup on the left, modes on the right, so the stack
-              stays short; phones keep the single column. */}
-          <div className={`w-full ${compact ? 'flex flex-col items-center gap-1.5' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3 items-start'}`}>
-          <div className={`flex flex-col items-center ${compact ? 'gap-1.5' : 'gap-3 lg:items-end'}`}>
-            {/* Map Selection */}
-            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 ${compact ? 'p-1.5' : 'p-3'}`}>
-              <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-2'}`}>Select Battlefield</p>
+          <div className={`relative z-10 select-none w-full ${compact ? 'px-1.5' : 'px-4 max-w-[1180px]'}`}>
+          <div className={`grid grid-cols-1 items-stretch ${compact ? 'gap-1.5' : 'gap-3 lg:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)]'}`}>
+            {/* The battle: where, how, against whom, go */}
+            <MenuPanel compact={compact} className={`flex flex-col ${compact ? 'gap-1.5' : 'gap-3'}`}>
               <div className={`grid grid-cols-5 ${compact ? 'gap-1' : 'gap-2'}`}>
                 {([
-                  { type: MapType.COUNTRYSIDE, label: 'Countryside', desc: 'Rivers & forests', color: 'text-green-400' },
-                  { type: MapType.URBAN,       label: 'Urban',       desc: 'City walls & rubble', color: 'text-slate-300' },
-                  { type: MapType.DESERT,      label: 'Desert',      desc: 'Dunes & wadis', color: 'text-amber-400' },
-                  { type: MapType.ARCHIPELAGO, label: 'Islands',     desc: 'Channels & bridges', color: 'text-cyan-400' },
-                  { type: MapType.WINTER,      label: 'Winter',      desc: 'Infantry cross the ice', color: 'text-sky-300' },
+                  { type: MapType.COUNTRYSIDE, label: 'Countryside', desc: 'Rivers and forests' },
+                  { type: MapType.URBAN,       label: 'Urban',       desc: 'City walls and rubble' },
+                  { type: MapType.DESERT,      label: 'Desert',      desc: 'Dunes and wadis' },
+                  { type: MapType.ARCHIPELAGO, label: 'Islands',     desc: 'Channels and bridges' },
+                  { type: MapType.WINTER,      label: 'Winter',      desc: 'Infantry crosses the ice' },
                 ] as const).map(m => (
                   <button
-                    key={m.type}
-                    onClick={() => setMapType(m.type)}
-                    className={`rounded border text-center transition-all overflow-hidden ${compact ? '' : 'pb-1.5'} ${mapType === m.type ? 'border-amber-400 bg-amber-900/60 ring-1 ring-amber-400' : 'border-stone-600 hover:border-stone-300 bg-black/40'}`}
+                    key={m.type} onClick={() => setMapType(m.type)} title={m.desc} aria-pressed={mapType === m.type}
+                    className={`relative rounded-md border-2 overflow-hidden transition-all ${mapType === m.type ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'}`}
                   >
-                    <MapThumb map={m.type} className={`block w-full ${compact ? 'h-4' : 'h-12 mb-1.5'} ${mapType === m.type ? '' : 'opacity-70'}`} />
-                    <div className={`font-display font-bold uppercase tracking-wider whitespace-nowrap ${compact ? 'text-[10px] px-1.5' : 'text-xs px-2'} ${m.color}`}>{m.label}</div>
-                    {!compact && <div className="text-stone-400 text-[9px] mt-0.5 px-1 leading-tight">{m.desc}</div>}
+                    <MapThumb map={m.type} className={`block w-full ${compact ? 'h-7' : 'h-[84px]'}`} />
+                    <span className={`absolute inset-x-0 bottom-0 font-display font-bold uppercase tracking-wider text-white bg-gradient-to-t from-black/90 to-transparent ${compact ? 'text-[9px] pt-1' : 'text-[13px] pt-4 pb-0.5'}`}>{m.label}</span>
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Side, opponent and rules. Groups wrap: a fixed row pushed the side
-                picker off the left edge on windows narrower than ~1300px */}
-            <div className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 mb-1 max-w-full flex flex-wrap items-start justify-center ${compact ? 'p-1.5 gap-x-3 gap-y-1' : 'p-3 gap-x-5 gap-y-3'}`}>
-              <MenuGroup label="Play As" compact={compact}>
-                <button onClick={() => setPlayerSide(Team.WEST)} className={`${menuBtn(playerSide === Team.WEST)} text-blue-400`}>West</button>
-                <button onClick={() => setPlayerSide(Team.EAST)} className={`${menuBtn(playerSide === Team.EAST)} text-red-400`}>East</button>
-              </MenuGroup>
-              <MenuGroup label="CPU Opponent" compact={compact}>
-                {(['off', 'easy', 'normal', 'hard'] as const).map(l => (
-                  <button
-                    key={l}
-                    onClick={() => setCpuLevel(l)}
-                    title={{
-                      off: 'No computer opponent — two-player hotseat',
-                      easy: 'Slow to act, rarely counters your army, never uses commands',
-                      normal: 'Reads your composition, counter-picks and calls strikes',
-                      hard: 'Fast and ruthless: perfect counters, economy & rally usage, and battlefield maneuvers',
-                    }[l]}
-                    className={menuBtn(cpuLevel === l, true)}
-                  >{l}</button>
-                ))}
-              </MenuGroup>
-              <MenuGroup label="Extras" compact={compact}>
-                <button data-testid="cards-toggle" onClick={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" className={menuBtn(warCards, true)}>🃏 Cards {warCards ? 'ON' : 'OFF'}</button>
-                {cpuLevel !== 'off' && (
-                  <button data-testid="radio-toggle" onClick={toggleRadio} title="Enemy radio: the commander you are fighting has opinions. Off = silence" className={menuBtn(radioOn, true)}><Radio size={10} className="inline mr-1 -mt-0.5" />Radio {radioOn ? 'ON' : 'OFF'}</button>
-                )}
-                {cpuLevel !== 'off' && (
-                  <button data-testid="fow-toggle" onClick={toggleFow} title="Fog of war: you only see what your units can see — scout before you strike (blind strikes scatter)" className={menuBtn(fow, true)}><Eye size={10} className="inline mr-1 -mt-0.5" />Fog {fow ? 'ON' : 'OFF'}</button>
-                )}
-              </MenuGroup>
-              <MenuGroup label="Win Mode" compact={compact}>
-                <button onClick={() => setGameMode('points')} title="First to 100 points wins" className={menuBtn(gameMode === 'points', true)}>Points</button>
-                <button onClick={() => setGameMode('basehp')} title={`Breakthroughs damage the enemy base (${BASE_HP} HP)`} className={menuBtn(gameMode === 'basehp', true)}>Base HP</button>
-                <button onClick={() => setGameMode('ctf')} title="Nine neutral flags on the field — stand near one to seize it instantly (it turns your colour). Most flags when the 4-minute clock runs out wins (ties go to overtime)" className={menuBtn(gameMode === 'ctf', true)}>⚑ Flags</button>
-              </MenuGroup>
-              <MenuGroup label="Armies" compact={compact} testId="doctrine">
-                <button onClick={() => setAsymPersist(false)} title="Both sides field identical armies" className={menuBtn(!asym, true)}>Classic</button>
-                <button onClick={() => setAsymPersist(true)} title="West: precision & mobility (satellite laser, cruise, faster wheels). East: armor & saturation (tougher tanks, heavier artillery, napalm airstrike, tesla)" className={menuBtn(asym, true)}>Asymmetric</button>
-              </MenuGroup>
-              {cpuLevel !== 'off' && (
-                <MenuGroup label="Enemy Commander" compact={compact} testId="cpu-persona">
+              <div className={compact ? 'flex flex-wrap justify-center gap-x-3 gap-y-1' : 'grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-2'}>
+                <Choice label="Play as" compact={compact} value={playerSide} onPick={setPlayerSide} options={[
+                  { value: Team.WEST, label: 'West', on: 'bg-blue-600 text-white' }, { value: Team.EAST, label: 'East', on: cb ? 'bg-amber-600 text-white' : 'bg-red-600 text-white' },
+                ]} />
+                <Choice label="Computer" compact={compact} value={cpuLevel} onPick={setCpuLevel} options={[
+                  { value: 'off', label: 'Off', title: 'No computer opponent: two players at one screen' },
+                  { value: 'easy', label: 'Easy', title: 'Slow to act, rarely counters your army, never uses commands' },
+                  { value: 'normal', label: 'Normal', title: 'Reads your army, picks counters and calls strikes' },
+                  { value: 'hard', label: 'Hard', title: 'Fast and ruthless: perfect counters, economy, rally horn, and an army that manoeuvres' },
+                ]} />
+                <Choice label="Win by" compact={compact} value={gameMode} onPick={setGameMode} options={[
+                  { value: 'points', label: 'Points', title: 'First to 100 points wins' },
+                  { value: 'basehp', label: 'Base HP', title: `Breakthroughs damage the enemy base (${BASE_HP} HP)` },
+                  { value: 'ctf', label: 'Flags', title: 'Nine neutral flags on the field: stand near one to take it at once. Most flags when the four minutes are up wins (a tie goes to overtime)' },
+                ]} />
+                <Choice label="Armies" compact={compact} testId="doctrine" value={asym ? 'asym' : 'classic'} onPick={v => setAsymPersist(v === 'asym')} options={[
+                  { value: 'classic', label: 'Classic', title: 'Both sides field the same army' },
+                  { value: 'asym', label: 'Asymmetric', title: 'West: precision and speed (satellite laser, cruise missile, faster wheels). East: armor and weight (tougher tanks, heavier artillery, napalm, Tesla)' },
+                ]} />
+                <div className={`flex items-center ${compact ? 'gap-1.5' : 'gap-2 md:col-span-2'}`}>
+                  <MenuLabel compact={compact} className={compact ? '' : 'w-[76px] shrink-0'}>Extras</MenuLabel>
+                  <Switch testId="cards-toggle" compact={compact} label="War cards" icon={<Layers size={11} />} on={warCards} onFlip={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" />
+                  {cpuLevel !== 'off' && <Switch testId="radio-toggle" compact={compact} label="Radio" icon={<Radio size={11} />} on={radioOn} onFlip={toggleRadio} title="Enemy radio: the commander you are fighting has opinions. Off means silence" />}
+                  {cpuLevel !== 'off' && <Switch testId="fow-toggle" compact={compact} label="Fog of war" icon={<Eye size={11} />} on={fow} onFlip={toggleFow} title="Fog of war: you only see what your units can see. Scout before you strike, a blind strike scatters" />}
+                </div>
+              </div>
+              {cpuLevel === 'off' ? (
+                <div className={`rounded-md bg-black/40 text-center font-sans text-stone-300 ${compact ? 'text-[9px] py-1' : 'text-xs py-4'}`}>Two commanders at one screen: West buys on the left, East on the right.</div>
+              ) : (
+                <div data-testid="cpu-persona" className={`flex items-center ${compact ? 'gap-1 justify-center' : 'gap-2'}`}>
                   {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={p} data-persona={p} aria-pressed={cpuPersona === p}
-                      onClick={() => setCpuPersona(p)}
+                      key={p} data-persona={p} aria-pressed={cpuPersona === p} onClick={() => setCpuPersona(p)}
                       title={p === 'random' ? 'A different commander every battle' : `${COMMANDERS[p].name}: ${CPU_PERSONALITY[p].blurb}`}
-                      className={`rounded border overflow-hidden text-center transition-all ${cpuPersona === p ? 'border-amber-400 ring-1 ring-amber-400 bg-amber-900/60' : 'border-stone-600 hover:border-stone-300 bg-black/40'} ${compact ? 'w-10' : 'w-[76px]'}`}
+                      className={`shrink-0 rounded-md border-2 overflow-hidden transition-all ${cpuPersona === p ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'} ${compact ? 'w-10' : 'w-[72px]'}`}
                     >
                       {p === 'random'
-                        ? <span className={`flex items-center justify-center bg-stone-800 text-stone-400 font-display font-bold ${compact ? 'h-8 text-lg' : 'h-[76px] text-4xl'}`}>?</span>
-                        : <Portrait who={p} mood={cpuPersona === p ? 'glad' : 'calm'} className={`block w-full ${compact ? 'h-8' : 'h-[76px]'}`} />}
-                      <span className={`block font-display font-bold uppercase tracking-wide text-stone-200 ${compact ? 'text-[8px]' : 'text-[10px] py-0.5'}`}>{p === 'random' ? 'Random' : p === 'balanced' ? 'Staff' : COMMANDERS[p].name.split(' ')[1]}</span>
+                        ? <span className={`flex items-center justify-center bg-stone-700 text-stone-300 font-display font-bold ${compact ? 'h-8 text-lg' : 'h-[72px] text-4xl'}`}>?</span>
+                        : <Portrait who={p} mood={cpuPersona === p ? 'glad' : 'calm'} className={`block w-full ${compact ? 'h-8' : 'h-[72px]'}`} />}
                     </button>
                   ))}
-                </MenuGroup>
-              )}
-            </div>
-            {compact && deployButton /* above the fold on a phone */}
-          </div>
-          <div className={`flex flex-col items-center ${compact ? 'gap-1.5' : 'gap-3 lg:items-start'}`}>
-            <DailyCard op={dailyOp(Date.now())} log={dailyLog} compact={compact} onStart={startDaily} />
-            <ServiceCard career={career} compact={compact} />
-            {/* Challenge missions */}
-            <div data-testid="challenges" className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 ${compact ? 'p-1.5' : 'p-2.5'}`}>
-              <p className={`font-display text-stone-300 text-[10px] uppercase tracking-[0.3em] text-center ${compact ? 'mb-1' : 'mb-1.5'}`}>Challenges</p>
-              <div className={compact ? 'flex flex-wrap justify-center gap-1' : 'grid grid-cols-3 gap-1.5'}>
-                {CHALLENGES.map(c => {
-                  const done = challengesDone.includes(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => startChallenge(c)}
-                      title={c.desc}
-                      className={`rounded border text-center transition-all ${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'} ${done ? 'border-green-500/70 bg-green-950/50' : 'border-stone-600 hover:border-amber-400 bg-black/40'}`}
-                    >
-                      <div className={`font-bold uppercase ${compact ? 'text-[9px]' : 'text-[11px]'} ${done ? 'text-green-400' : 'text-stone-200'}`}>{done ? '✓ ' : ''}{c.name}</div>
-                      {!compact && <div className="text-[9px] leading-tight text-stone-400">{c.desc}</div>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {/* Online 1v1 — peer-to-peer lockstep; a room code is the only handshake */}
-            <div data-testid="online-panel" className={`bg-black/70 backdrop-blur-sm rounded-lg border border-sky-800 ${compact ? 'p-1.5' : 'p-2.5'} flex flex-col items-center gap-1.5`}>
-              <p className="font-display text-sky-300 text-[10px] uppercase tracking-[0.3em] text-center">Online 1v1</p>
-              {!online ? (
-                <div className={`flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
-                  <button
-                    data-testid="host-btn"
-                    onClick={startHost}
-                    className={`rounded border border-sky-600 hover:border-sky-400 bg-sky-950/60 text-sky-200 font-bold uppercase transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'}`}
-                  >Host game</button>
-                  <input
-                    data-testid="join-input"
-                    value={joinCode}
-                    onChange={e => setJoinCode(e.target.value.toUpperCase())}
-                    onKeyDown={e => { if (e.key === 'Enter') startJoin(joinCode); }}
-                    placeholder="EW-XXXX"
-                    className={`bg-black/60 border border-stone-600 rounded font-mono text-stone-200 uppercase ${compact ? 'px-1.5 py-1 text-[10px] w-20' : 'px-2 py-1.5 text-xs w-24'}`}
-                  />
-                  <button
-                    data-testid="join-btn"
-                    onClick={() => startJoin(joinCode)}
-                    disabled={!joinCode.trim()}
-                    className={`rounded border border-stone-600 hover:border-sky-400 bg-black/40 text-stone-300 font-bold uppercase transition-all disabled:opacity-30 ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'}`}
-                  >Join</button>
-                </div>
-              ) : online.error ? (
-                <div className="flex flex-col items-center gap-1.5">
-                  <span className="text-red-400 text-[11px] max-w-sm text-center">{online.error}</span>
-                  <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Back</button>
-                </div>
-              ) : online.phase === 'connecting' ? (
-                <div className="flex flex-col items-center gap-1.5">
-                  {online.role === 'host' ? (
-                    <>
-                      <span className="text-stone-300 text-[11px]">Room code — send it to your opponent:</span>
-                      <div className="flex items-center gap-2">
-                        <span data-testid="room-code" className="font-mono text-lg text-amber-300 tracking-widest">{online.code}</span>
-                        <button
-                          onClick={() => { try { navigator.clipboard.writeText(online.code); } catch { /* clipboard may be blocked */ } }}
-                          className="rounded border border-stone-600 hover:border-stone-400 px-1.5 py-0.5 text-[9px] uppercase font-bold text-stone-400"
-                        >Copy</button>
-                      </div>
-                      <span className="text-stone-500 text-[10px] animate-pulse">Waiting for opponent to join…</span>
-                    </>
-                  ) : (
-                    <span className="text-stone-400 text-[11px] animate-pulse">Connecting to {online.code}…</span>
+                  {!compact && (
+                    <div className="min-w-0 pl-1 leading-tight">
+                      <MenuLabel compact={compact} className="text-stone-400">Against</MenuLabel>
+                      <div className="font-display font-bold uppercase tracking-wide text-amber-300 text-sm">{cpuPersona === 'random' ? 'Anybody' : COMMANDERS[cpuPersona].name}</div>
+                      <div className="font-sans text-[11px] text-stone-300">{cpuPersona === 'random' ? 'A different commander every battle' : CPU_PERSONALITY[cpuPersona].blurb}</div>
+                    </div>
                   )}
-                  <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Cancel</button>
-                </div>
-              ) : online.phase === 'lobby' ? (
-                <div className="flex flex-col items-center gap-1.5">
-                  <span className="text-stone-300 text-[11px]">
-                    <span className="text-green-400 font-bold">Opponent connected.</span>
-                    {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
-                  </span>
-                  {online.role === 'host'
-                    ? <span className="text-stone-500 text-[10px]">Map, mode and side follow your menu choices above</span>
-                    : <span className="text-stone-500 text-[10px]">The host picks map, mode and sides</span>}
-                  <div className="flex items-center gap-2">
-                    <button
-                      data-testid="ready-btn"
-                      onClick={() => sessionRef.current?.setReady(!online.selfReady)}
-                      className={`rounded border font-bold uppercase px-3 py-1.5 text-xs transition-all ${online.selfReady ? 'border-green-500 bg-green-950/60 text-green-300' : 'border-amber-400 bg-amber-900/60 text-amber-300 animate-pulse'}`}
-                    >{online.selfReady ? '✓ Ready' : 'Ready?'}</button>
-                    <span className={`text-[10px] uppercase font-bold ${online.peerReady ? 'text-green-400' : 'text-stone-500'}`}>
-                      {online.peerReady ? 'Opponent ready' : 'Opponent not ready'}
-                    </span>
-                    <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Leave</button>
-                  </div>
-                </div>
-              ) : null}
-              {!online && !compact && (
-                <span className="text-stone-500 text-[9px] max-w-md text-center">
-                  Peer-to-peer over the internet. Host a room, send the code, both press Ready. Same browser family (e.g. Chrome/Edge) recommended.
-                </span>
-              )}
-            </div>
-            {/* Grand Campaign: the strategic board wrapping the battles */}
-            <button
-              data-testid="campaign-btn"
-              onClick={openCampaign}
-              className={`bg-black/70 backdrop-blur-sm rounded-lg border-2 border-amber-600/70 hover:border-amber-400 hover:bg-amber-950/40 transition-all text-center ${compact ? 'px-3 py-1' : 'px-6 py-2'}`}
-            >
-              <div className={`font-black uppercase tracking-widest text-amber-300 ${compact ? 'text-[11px]' : 'text-sm'}`}>
-                🗺 {campaign && !campaignWinner(campaign) ? `Continue Campaign — Turn ${campaign.turn + 1}` : 'Grand Campaign'}
-              </div>
-              {!compact && (
-                <div className="text-[10px] text-stone-400 normal-case tracking-normal max-w-md">
-                  Conquer a 14-territory front, one real battle at a time — march armies, seize the airbase and silo, take the enemy capital
                 </div>
               )}
-            </button>
-          </div>
-          </div>
-            {!compact && deployButton}
-            {adsReady && (adCashBonus ? (
-              <span className="text-emerald-400 text-[11px] font-bold uppercase tracking-widest">✓ +50% starting cash armed for this battle</span>
-            ) : (
+              {/* Who is playing: the record so far, or how to begin */}
+              {career.battles === 0
+                ? <p className={`rounded-md bg-black/40 text-center font-sans text-stone-200 ${compact ? 'text-[9px] py-0.5' : 'text-sm leading-relaxed px-6 py-4 my-auto'}`}>
+                  Buy units from the side panels. Click your own units to give them orders, click an enemy to have everybody fire at it.
+                </p>
+                : !compact && <ServiceCard career={career} compact={false} />}
+              {!compact && history.length > 0 && (
+                <div data-testid="recent-battles" className="flex items-center gap-2 font-sans text-[11px] whitespace-nowrap overflow-hidden">
+                  <MenuLabel compact={compact} className="w-[76px] shrink-0">Last</MenuLabel>
+                  {history.slice(0, 3).map((h, i) => {
+                    const mins = Math.max(1, Math.round((Date.now() - h.when) / 60000));
+                    const ago = mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+                    return (
+                      <span key={i} title={`${Math.floor(h.dur / 60)}m ${h.dur % 60}s${h.spectate ? ', computer against computer' : ''}`} className="flex-1 rounded-md bg-black/40 px-2 py-1 text-center text-stone-300">
+                        <b className={h.winner === 'WEST' ? 'text-blue-400' : cb ? 'text-amber-400' : 'text-red-400'}>{h.winner === 'WEST' ? 'West' : 'East'}</b>{` ${h.w}:${h.e} ${h.map === 'ARCHIPELAGO' ? 'Islands' : h.map[0] + h.map.slice(1).toLowerCase()}, ${ago}`}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <button
-                onClick={async (e) => { e.stopPropagation(); if (await crazyAds.rewarded()) setAdCashBonus(true); }}
-                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-300 border border-amber-500/60 hover:bg-amber-950/60 active:scale-95 rounded px-3 py-1 transition-colors"
-              >📺 Watch ad: +50% starting cash</button>
-            ))}
-            {/* These two sit over the brightest part of the painting, so they
-                carry their own ground rather than relying on a text shadow */}
-            {!compact && <span className="font-display text-stone-200 text-xs tracking-[0.3em] uppercase bg-black/55 rounded px-3 py-1">Click anywhere to start</span>}
-            {career.battles === 0 && <span className={`text-stone-300 tracking-wide text-center bg-black/50 rounded px-3 py-1 ${compact ? 'text-[8px] max-w-sm' : 'text-[10px] max-w-md'}`}>
-              Buy units from the side panels · click <span className="text-stone-300">your</span> units to give Attack/Hold/Fall Back orders (double-click = all of that type) · click <span className="text-stone-300">enemy</span> units to focus fire
-            </span>}
-            {/* Recent battles */}
-            {!compact && history.length > 0 && (
-              <div data-testid="recent-battles" className="bg-black/70 backdrop-blur-sm rounded-lg border border-stone-700 px-3 py-1.5 flex flex-col gap-0.5 max-w-md">
-                <span className="text-[9px] uppercase tracking-widest text-stone-500 text-center">Recent battles</span>
-                {history.slice(0, 4).map((h, i) => {
-                  const mins = Math.max(1, Math.round((Date.now() - h.when) / 60000));
-                  const ago = mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
-                  return (
-                    <span key={i} className="text-[10px] text-stone-400 font-mono whitespace-nowrap">
-                      <span className={h.winner === 'WEST' ? 'text-blue-400' : 'text-red-400'}>{h.winner}</span>
-                      {` won ${h.w}-${h.e} · ${h.map.toLowerCase()} · ${Math.floor(h.dur / 60)}m${h.dur % 60}s · ${ago}`}
-                      {h.spectate ? ' · cpu-vs-cpu' : ''}
+                onClick={handleStartClick}
+                className={`mt-auto w-full font-display cta-pulse bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-[0.99] text-stone-950 font-bold uppercase tracking-[0.25em] rounded-md border-2 border-amber-300/80 transition-all ${compact ? 'py-1.5 text-sm' : 'py-3 text-2xl'}`}
+              >
+                ▶ DEPLOY FORCES
+              </button>
+              {adsReady && (adCashBonus ? (
+                <span className="self-center text-emerald-400 text-[11px] font-bold uppercase tracking-widest">✓ +50% starting cash armed for this battle</span>
+              ) : (
+                <button
+                  onClick={async (e) => { e.stopPropagation(); if (await crazyAds.rewarded()) setAdCashBonus(true); }}
+                  className="self-center flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-300 border border-amber-500/60 hover:bg-amber-950/60 active:scale-95 rounded px-3 py-1 transition-colors"
+                >📺 Watch ad: +50% starting cash</button>
+              ))}
+            </MenuPanel>
+
+            {/* Everything else there is to fight */}
+            <div className={`flex flex-col min-w-0 ${compact ? 'gap-1.5' : 'gap-3'}`}>
+              <DailyCard op={dailyOp(Date.now())} log={dailyLog} compact={compact} onStart={startDaily} />
+              {/* Grand Campaign: the strategic board wrapping the battles */}
+              <button data-testid="campaign-btn" onClick={openCampaign} className={`w-full flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-2 px-2 py-1' : 'gap-3 px-3 py-2.5'}`}>
+                <MapIcon size={compact ? 16 : 30} className="shrink-0 text-amber-400" />
+                <span className="min-w-0">
+                  <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[11px]' : ''}`}>{campaign && !campaignWinner(campaign) ? `Continue campaign, turn ${campaign.turn + 1}` : 'Grand Campaign'}</span>
+                  {!compact && <span className="block font-sans text-[11px] leading-snug text-stone-300">Fourteen territories, one real battle at a time. Take the airbase, the silo and their capital.</span>}
+                </span>
+              </button>
+              {/* Challenge missions */}
+              <MenuPanel title="Challenges" testId="challenges" compact={compact} className="flex-1">
+                <div className={`grid ${compact ? 'grid-cols-6 gap-1' : 'grid-cols-2 gap-1.5'}`}>
+                  {CHALLENGES.map(c => {
+                    const done = challengesDone.includes(c.id);
+                    return (
+                      <button key={c.id} onClick={() => startChallenge(c)} title={c.desc} className={`rounded-md border text-left transition-colors min-w-0 ${compact ? 'px-1 py-1 text-center' : 'px-2 py-1'} ${done ? 'border-green-500/60 bg-green-950/50 hover:border-green-300' : 'border-stone-600 bg-black/40 hover:border-amber-400'}`}>
+                        <span className={`block font-display font-bold uppercase tracking-wide whitespace-nowrap ${compact ? 'text-[8px]' : 'text-xs'} ${done ? 'text-green-400' : 'text-stone-100'}`}>{done ? '✓ ' : ''}{c.name}</span>
+                        {!compact && <span className="block font-sans text-[10px] leading-tight text-stone-300">{c.desc}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </MenuPanel>
+              {/* Online 1v1 — peer-to-peer lockstep; a room code is the only handshake */}
+              <div data-testid="online-panel" className={`w-full rounded-lg border border-sky-700 bg-stone-950/80 backdrop-blur-sm font-sans ${compact ? 'p-1.5' : 'p-3'} flex flex-col items-center gap-1.5`}>
+                <MenuLabel compact={compact} className="self-start !text-sky-300">Online, one against one</MenuLabel>
+                {!online ? (
+                  <div className={`self-stretch flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
+                    <button
+                      data-testid="host-btn"
+                      onClick={startHost}
+                      className={`flex-1 rounded-md border border-sky-500 hover:border-sky-300 bg-sky-800/70 text-white font-display tracking-wide font-bold uppercase transition-all ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'}`}
+                    >Host game</button>
+                    <input
+                      data-testid="join-input"
+                      value={joinCode}
+                      onChange={e => setJoinCode(e.target.value.toUpperCase())}
+                      onKeyDown={e => { if (e.key === 'Enter') startJoin(joinCode); }}
+                      placeholder="EW-XXXX"
+                      className={`bg-black/60 border border-stone-600 rounded-md font-mono text-stone-200 uppercase ${compact ? 'px-1.5 py-1 text-[10px] w-20' : 'px-2 py-1.5 text-xs w-28'}`}
+                    />
+                    <button
+                      data-testid="join-btn"
+                      onClick={() => startJoin(joinCode)}
+                      disabled={!joinCode.trim()}
+                      className={`rounded-md border border-stone-600 hover:border-sky-400 bg-black/40 text-stone-200 font-display tracking-wide font-bold uppercase transition-all disabled:opacity-40 ${compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-xs'}`}
+                    >Join</button>
+                  </div>
+                ) : online.error ? (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="text-red-400 text-[11px] max-w-sm text-center">{online.error}</span>
+                    <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Back</button>
+                  </div>
+                ) : online.phase === 'connecting' ? (
+                  <div className="flex flex-col items-center gap-1.5">
+                    {online.role === 'host' ? (
+                      <>
+                        <span className="text-stone-300 text-[11px]">Room code — send it to your opponent:</span>
+                        <div className="flex items-center gap-2">
+                          <span data-testid="room-code" className="font-mono text-lg text-amber-300 tracking-widest">{online.code}</span>
+                          <button
+                            onClick={() => { try { navigator.clipboard.writeText(online.code); } catch { /* clipboard may be blocked */ } }}
+                            className="rounded border border-stone-600 hover:border-stone-400 px-1.5 py-0.5 text-[9px] uppercase font-bold text-stone-400"
+                          >Copy</button>
+                        </div>
+                        <span className="text-stone-500 text-[10px] animate-pulse">Waiting for opponent to join…</span>
+                      </>
+                    ) : (
+                      <span className="text-stone-400 text-[11px] animate-pulse">Connecting to {online.code}…</span>
+                    )}
+                    <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Cancel</button>
+                  </div>
+                ) : online.phase === 'lobby' ? (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="text-stone-300 text-[11px]">
+                      <span className="text-green-400 font-bold">Opponent connected.</span>
+                      {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
                     </span>
-                  );
-                })}
+                    {online.role === 'host'
+                      ? <span className="text-stone-500 text-[10px]">Map, mode and side follow your menu choices above</span>
+                      : <span className="text-stone-500 text-[10px]">The host picks map, mode and sides</span>}
+                    <div className="flex items-center gap-2">
+                      <button
+                        data-testid="ready-btn"
+                        onClick={() => sessionRef.current?.setReady(!online.selfReady)}
+                        className={`rounded border font-bold uppercase px-3 py-1.5 text-xs transition-all ${online.selfReady ? 'border-green-500 bg-green-950/60 text-green-300' : 'border-amber-400 bg-amber-900/60 text-amber-300 animate-pulse'}`}
+                      >{online.selfReady ? '✓ Ready' : 'Ready?'}</button>
+                      <span className={`text-[10px] uppercase font-bold ${online.peerReady ? 'text-green-400' : 'text-stone-500'}`}>
+                        {online.peerReady ? 'Opponent ready' : 'Opponent not ready'}
+                      </span>
+                      <button onClick={endOnline} className="rounded border border-stone-600 hover:border-stone-400 px-2 py-1 text-[10px] uppercase font-bold text-stone-300">Leave</button>
+                    </div>
+                  </div>
+                ) : null}
+                {!online && !compact && (
+                  <span className="self-start text-stone-400 text-[11px]">
+                    Host a game, send your friend the code, both press Ready. Works best when you use the same browser.
+                  </span>
+                )}
               </div>
-            )}
+            </div>
+          </div>
+          {compact && <div className="mt-1.5"><ServiceCard career={career} compact /></div>}
           </div>
         </div>
       )}
