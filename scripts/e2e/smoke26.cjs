@@ -13,6 +13,9 @@
  *   - A second tank, crossing an empty field, is worth anything but 3 points,
  *     shows up as a loss, leaves a wreck or pays East: a unit that broke through
  *     went through the death pass again, as it used to.
+ *   - An APC and its squad, unopposed on bare ground, bring in anything but 4
+ *     points, or the men are not on foot before the vehicle crosses: the README
+ *     and the buy panel promise a point for each of them, earned by walking.
  * Counts come from __ewDebug.fxStats, which tallies particles CREATED (alive
  * particle counts decay every tick and cannot measure one event).
  */
@@ -71,10 +74,27 @@ const puppeteer = require('puppeteer-core');
   if (clean.lost) fails.push('a unit that broke through was counted as lost');
   if (clean.wrecks) fails.push('a unit that broke through left a wreck');
   if (clean.eastExtra > 12) fails.push(`the defender was paid ${clean.eastExtra} for letting it past`);
+  // The APC: one point for the vehicle, one for each man it put down on the way
+  const apc = await p.evaluate(async () => {
+    __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); __ewDebug.flatten();
+    const from = __ewDebug.fastForward(5).score.WEST;
+    __ewDebug.spawn('WEST', 'APC', 60, 250);
+    let points = 0, onFoot = 0;
+    for (let i = 0; i < 50 && points < 4; i++) {
+      points = __ewDebug.fastForward(80).score.WEST - from;
+      await new Promise(r => setTimeout(r, 120)); // unitList follows on the UI tick
+      if (!points) onFoot = Math.max(onFoot, __ewDebug.unitList.filter(u => u.team === 'WEST' && u.type === 'SOLDIER').length);
+    }
+    // Nobody may be left to bring in a fifth
+    points = __ewDebug.fastForward(400).score.WEST - from;
+    return { points, onFoot };
+  });
+  if (apc.points !== 4) fails.push(`an APC and its squad brought in ${apc.points} points, not 4`);
+  if (apc.onFoot !== 3) fails.push(`${apc.onFoot} men were on foot before the APC crossed, not 3`);
   if (errors.length) fails.push(`page errors: ${errors.join(' | ')}`);
   await b.close();
 
-  console.log(JSON.stringify({ jeep, tank, clean }));
+  console.log(JSON.stringify({ jeep, tank, clean, apc }));
   if (fails.length) { console.log('FAIL\n - ' + fails.join('\n - ')); process.exit(1); }
   console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });

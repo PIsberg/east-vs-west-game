@@ -13,7 +13,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what's new.
 ### Objective
 The first team to reach **100 Points** wins.
 - **Tanks** score **3 Points**.
-- **All other units** score **1 Point**.
+- **All other units** score **1 Point**, and so does every man still riding along.
+- An **APC** puts its three riflemen down by mid-field at the latest. The vehicle and each of them score a point, so a whole load that gets through brings in **4 Points**.
 - Points are scored by units reaching the far edge of the map. Every score lands with a team-colored burst on the line and a bugle call; a tank's 3-point run gets the bigger one.
 
 ### Resources
@@ -84,7 +85,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
 | **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
-| **APC** | Armored fighting vehicle; disgorges 3 soldiers when destroyed. | Helicopters, Special Forces, Mines. |
+| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Special Forces, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |

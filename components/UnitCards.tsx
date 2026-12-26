@@ -25,7 +25,7 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.TRANSPORT]: { role: 'Picks up infantry on the way and drops them at the front.', fears: [T.TANK, T.HELICOPTER] },
   [T.TANK]: { role: 'The backbone. Counts for three points at the far edge.', beats: [T.TESLA, T.ARTILLERY, T.JEEP], fears: [T.HELICOPTER, T.DRONE, T.MINE_TANK] },
   [T.TESLA]: { role: 'Lightning that jumps from man to man, up to six of them. Vehicles leave it cold.', beats: [T.FLAMETHROWER, T.SNIPER, T.SPECIAL_FORCES], fears: [T.TANK, T.JEEP, T.HELICOPTER] },
-  [T.APC]: { role: 'Armored, with a squad inside that gets out when the shooting starts.', beats: [T.ARTILLERY, T.MORTAR, T.SNIPER], fears: [T.HELICOPTER, T.SPECIAL_FORCES, T.MINE_TANK] },
+  [T.APC]: { role: 'Armored, with three riflemen inside who get out when the shooting starts. A point each at the far edge.', beats: [T.ARTILLERY, T.MORTAR, T.SNIPER], fears: [T.HELICOPTER, T.SPECIAL_FORCES, T.MINE_TANK] },
   [T.ARTILLERY]: { role: 'The longest reach on the field. Helpless up close.', beats: [T.MORTAR, T.ANTI_AIR, T.BUNKER], fears: [T.TANK, T.APC, T.SPECIAL_FORCES] },
   [T.ANTI_AIR]: { role: 'Shoots down aircraft, drones and the planes that bring strikes.', beats: [T.HELICOPTER, T.FIGHTER, T.DRONE], fears: [T.TANK, T.JEEP, T.SOLDIER] },
   [T.MINE_TANK]: { role: 'Waits for something heavy. Throws trains off the rails too.', beats: [T.TANK, T.APC, T.ARTILLERY], fears: [T.ENGINEER] },

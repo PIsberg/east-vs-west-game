@@ -23,6 +23,7 @@
 - **Fighters win dogfights.** The jet that is supposed to hunt helicopters lost to them every single time for the same money. Its guns now bite against aircraft, and a helicopter's door gun has trouble keeping up with it.
 - **Fixed: Tesla coils ignored half the infantry.** Flamethrowers, mortars, medics and engineers could walk up to one untouched. The bolt now takes anybody on foot, jumps through six men instead of four, and the coil is sturdier. Vehicles still leave it cold.
 - **The flamethrower beats riflemen** if it gets there: a little faster and a little tougher. It no longer burns jets out of the sky.
+- **An APC is worth four points, and now it says so.** One for the vehicle and one for each of its three riflemen, if they make it to the far edge on foot. That is how it always counted; the README claimed they only got out of the wreck.
 - **What the buy panel says about who beats whom is measured.** `scripts/duel-matrix.cjs` lets every pair of units fight for the same money and names each tip that does not hold.
 
 ## Know what you are buying (December 2026)

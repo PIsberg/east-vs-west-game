@@ -239,7 +239,7 @@ Three pieces work together in the `tick()` movement block of `GameCanvas.tsx`:
 2. **Heading smoothing** (`unit.vel`, lerped by `profile.steer`) — inertia for heavy units, and it kills the per-tick jitter that let a wedged vehicle vibrate in place.
 3. **The stuck watchdog** — samples net progress every `STUCK_SAMPLE_TICKS`; a unit that wants to move but hasn't gained `STUCK_MIN_PROGRESS` flips its committed side and gets shouldered sideways until it's free (vehicles crush props in the way). A unit ordered to stand is not "stuck" however much it drifts (`toldToStand`), and `keepOnField` clamps every unit at its own edge: fallen-back vehicles used to be shoved hundreds of units off the map.
 
-The APC deploys its squad on contact (`APC_DEPLOY_RANGE`/`APC_DEPLOY_HP`, sets `unit.deployed`) rather than only spilling troops from the wreck; the death spill is skipped once `deployed`.
+The APC deploys its squad on contact (`APC_DEPLOY_RANGE`/`APC_DEPLOY_HP`, sets `unit.deployed`) rather than only spilling troops from the wreck; the death spill is skipped once `deployed`. It also deploys at mid-field with nobody in sight, so it never reaches the far edge loaded: the 4 points of a whole load (vehicle plus three men on foot) are the rule, stated in the README and the buy panel and pinned by smoke26.
 
 Movement is regression-tested with a probe that samples unit positions over CPU-vs-CPU matches and counts 3-second windows where a vehicle went nowhere ("wedged"). Baseline before the overhaul was 22% of windows; healthy is ≤2%. `window.__ewDebug.unitList` exposes `position`, `health`, `isInCover`, `stuckSamples` and `deployed` for exactly this.
 
