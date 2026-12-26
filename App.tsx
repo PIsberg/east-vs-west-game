@@ -984,7 +984,7 @@ const App: React.FC = () => {
       {/* Splash Screen Overlay */}
       {showSplash && (
         <div
-          className={`fixed inset-0 z-[9999] flex flex-col items-center justify-start transition-opacity duration-700 overflow-y-auto ${compact ? 'pt-2 pb-3' : 'pt-5 pb-6'} ${splashFading ? 'opacity-0' : 'opacity-100'}`}
+          className={`fixed inset-0 z-[9999] flex flex-col items-center justify-start transition-opacity duration-700 overflow-y-auto ${compact ? 'pt-2 pb-3' : 'pt-5 pb-6'} ${splashFading ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
         >
           <img
             src="splash.jpg"

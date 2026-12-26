@@ -1,4 +1,8 @@
-/** Minimap click pans the camera to the clicked world x; volume slider persists to localStorage. */
+/**
+ * Minimap click pans the camera to the clicked world x; volume slider persists to localStorage.
+ * The click comes while the menu is still fading out: the battle runs by then, so a
+ * menu that goes on swallowing clicks fails this.
+ */
 const puppeteer = require('puppeteer-core');
 
 (async () => {
@@ -11,8 +15,14 @@ const puppeteer = require('puppeteer-core');
   await p.goto('http://localhost:3000/east-vs-west-game/', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
 
-  await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
-  await new Promise(r => setTimeout(r, 1500));
+  // Asked a tenth of a second into the fade: is the menu still there, and who gets a
+  // click on the minimap?
+  const fading = await p.evaluate(async () => {
+    Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click();
+    await new Promise(r => setTimeout(r, 100));
+    const r = document.querySelector('[data-testid="minimap"]').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width * 0.25, r.top + r.height / 2); return { menuUp: [...document.querySelectorAll('button')].some(b => b.textContent.includes('DEPLOY FORCES')), hit: hit?.dataset.testid ?? String(hit?.className).slice(0, 40) };
+  });
+  await p.waitForFunction(() => window.__ewDebug && window.__ewCam?.state(), { timeout: 60000 });
 
   const txBefore = await p.evaluate(() => window.__ewCam.state().tx);
   // Click the left quarter of the minimap → camera should jump to ~world x 200
@@ -31,9 +41,9 @@ const puppeteer = require('puppeteer-core');
     return { found: true, stored: localStorage.getItem('ewv-volume') };
   });
 
-  console.log(JSON.stringify({ txBefore: Math.round(txBefore), txAfter: Math.round(txAfter), vol }));
+  console.log(JSON.stringify({ txBefore: Math.round(txBefore), txAfter: Math.round(txAfter), fading, vol }));
   console.log(errors.length ? 'ERRORS:\n' + errors.join('\n') : 'no errors');
-  const ok = Math.abs(txAfter - 200) < 30 && Math.abs(txBefore - 400) < 30 && vol.found && vol.stored === '0.3' && errors.length === 0;
+  const ok = Math.abs(txAfter - 200) < 30 && Math.abs(txBefore - 400) < 30 && fading.menuUp && fading.hit === 'minimap' && vol.found && vol.stored === '0.3' && errors.length === 0;
   console.log(ok ? 'PASS' : 'FAIL');
   await b.close();
   process.exit(ok ? 0 : 1);

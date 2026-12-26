@@ -16,6 +16,7 @@
 - **The menu is one piece.** Where, how, against whom and Deploy sit in one panel; the Daily, the campaign, the challenges and online play stand beside it, all the same width, all in the same lettering. Whatever is selected is lit up. Your rank and your last three battles have moved in as well.
 - **You can see the title again.** Nothing covers it on a normal window.
 - **Fixed: a stray click started the battle.** Clicking anywhere beside the panels deployed with whatever was selected. Only Deploy deploys now.
+- **Fixed: the first click after Deploy was often lost.** The battle starts while the menu is still fading out, and the menu went on catching clicks for about a second. They reach the battlefield now.
 
 ## Every weapon does its job (December 2026)
 
