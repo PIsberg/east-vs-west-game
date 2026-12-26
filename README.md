@@ -4,7 +4,7 @@ A real-time tug-of-war strategy game inspired by the classic Commodore Amiga tit
 
 Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Five battlefields, two win modes (**100 Points** or **Base HP**).
 
-![Battle on the countryside map — 3D unit models, minimap and full HUD](docs/screenshot-battle.png)
+![Battle on the countryside map: the gold train runs between both armies](docs/screenshot-battle.png)
 
 See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
@@ -13,7 +13,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what's new.
 ### Objective
 The first team to reach **100 Points** wins.
 - **Tanks** score **3 Points**.
-- **All other units** score **1 Point**.
+- **All other units** score **1 Point**, and so does every man still riding along.
+- An **APC** puts its three riflemen down by mid-field at the latest. The vehicle and each of them score a point, so a whole load that gets through brings in **4 Points**.
 - Points are scored by units reaching the far edge of the map. Every score lands with a team-colored burst on the line and a bugle call; a tank's 3-point run gets the bigger one.
 
 ### Resources
@@ -33,22 +34,28 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 #### Mouse
 - **Click Unit Buttons** (Left/Right side) to spawn units.
 - **Click Terrain**: Inspect terrain or targeting (for airstrikes).
-- **Camera**: Drag to swing the view (locked to the front 180°), scroll/pinch to zoom — or use the **◀ ▶ + − ⌂ buttons** in the battlefield's corner (hold to keep moving, ⌂ resets the view).
+- **Camera**: Hold the right mouse button and drag to swing the view (one finger on a touch screen; locked to the front 180°), scroll/pinch to zoom — or use the **◀ ▶ + − ⌂ buttons** in the battlefield's corner (hold to keep moving, ⌂ resets the view).
 - **Click an Enemy Unit**: Your army focus-fires it for 6 seconds.
 - **Orders** (per side): Advance / Hold / Fall Back stances.
-- **Troop Control**: Click one of **your own units** to select it (squad-spawned infantry selects as a squad); **double-click to select every unit of that type**. An order panel appears: **⚔ Attack / ⛨ Hold / ⏪ Fall Back / Follow Team**. Per-unit orders override the team stance; a colored dot above each unit shows its personal order. Click open ground or press Esc to deselect.
+- **Troop Control**: Click one of **your own units**, or right beside it, to select it (squad-spawned infantry selects as a squad); **double-click to select every unit of that type**, or **drag a box** round several. An order panel appears: **⚔ Attack / ⛨ Hold / ⏪ Fall Back / Follow Team**. Per-unit orders override the team stance; a colored dot above each unit shows its personal order. Click open ground or press Esc to deselect.
 - **Command bar** (centered under the battlefield): **Economy upgrades** (3 levels, +25% income each — invest early or field units now) and the **Rally Horn** ($150: +45% fire rate & +25% speed for 8 seconds, long cooldown — time it with a push).
 - **Match point and the last stand**: when a side gets to 85 points (or knocks the enemy base down to 15%), the game calls MATCH POINT, the march switches to its tension layer, and the side about to lose gets a free 12-second rally surge. It fires once per side per match and costs no money or rally cooldown, so the leader has to finish through one last counter-punch.
+- **Counter-offensives**: at 25, 50 and 75 points against you (or that much of your base gone) your reserves go in for free: a barrage on whoever stands in your half, then three tanks, anti-air, a jeep, a medic and nine riflemen together, with 12 seconds of rally. Not if you are within 10 points of the leader. The faint notches on the score bars show where they come. Both sides get them.
+- **Commanders with faces**: the General Staff, Ironclad Ivan, Aviator Anna, Shadow Kenji and Fortress Frederick each have a portrait, a voice on the radio and an opinion about how the battle is going. Click the radio to hush them, or switch it off in the menu.
+- **The Gold Train**: every minute and a half or so a train whistles and rolls through the front with $360 in three open wagons. Riflemen, medics, anyone on foot near a wagon lifts $20 at a time. A mine on the rails derails it at once, and so does enough heavy fire: what is left spills on the ground for whoever fetches it. It is also a moving wall that stops flat fire. Units wait at the line while it passes.
+- **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation.
 - **Battle heroes**: every side's top-scoring single unit is tracked all match. Reaching ACE (rank 3, 12 kills) is announced in the battle feed, and the victory screen names each side's hero with its rank, kill count and whether it survived.
 - **Field Repairs**: Wounded units heal slowly near their own edge when out of combat — pull damaged veterans back with **Fall Back** instead of feeding kills to the enemy.
 - **Battle Feed**: Key events (big-unit kills, bridges, supply drops, capture point, nukes) scroll by in the lower-left corner.
 - **Sound & Music**: Toggle SFX mute and the procedural battle-march from the top bar; settings and your menu choices (map, side, CPU level, win mode) are remembered between visits.
 - **Minimap** (top-right of the battlefield): live unit dots, capture rings and the camera's current view — **click it to jump the camera** anywhere.
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
-- **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside six minutes, keep the enemy under a quarter of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 13 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
+- **Boot Camp** (splash screen): a drill sergeant teaches the game in seven orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, break through. Every order can be skipped. It pays a medal and 75 XP once.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 14 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
+- **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.
 - **Mobile**: Play on your phone in **landscape** — the layout switches to a compact battle view (slim header, scrollable unit panels) and the field manual is tucked behind the **Manual** button in the top bar (toggleable on desktop too). Portrait shows a rotate prompt.
 
 #### Keyboard Shortcuts
@@ -62,25 +69,25 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 ### Infantry
 | Unit | Role | Weakness |
 | :--- | :--- | :--- |
-| **Squad** | Basic grunts. Cheap & swarmable. | Splash damage, Snipers. |
-| **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. | Swarms, Close combat. |
-| **Special Forces** | Hero unit. Rapid fire minigun. | Tanks, Artillery. |
-| **Flamer** | Short-range cone of fire that ignores cover. | Snipers, anything with range. |
+| **Squad** | Basic grunts. Cheap & swarmable. | Helicopters, Special Forces, Flamers. |
+| **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. | Swarms, APCs, Tesla. |
+| **Special Forces** | Hero unit. Rapid fire minigun. | Helicopters, Tanks, Tesla. |
+| **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
 | **Engineer** | Detects & defuses enemy mines, repairs bridges, and welds damaged vehicles & bunkers back to health anywhere on the map. Unarmed. | Everything that shoots. |
-| **Mortar** | Indirect splash fire at long range. Stops to shoot. | Rushes, Snipers. |
+| **Mortar** | Indirect splash fire at long range. Stops to shoot. | Any vehicle that reaches it. |
 
 ### Vehicles
 | Unit | Role | Weakness |
 | :--- | :--- | :--- |
-| **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Tanks, Mines. |
+| **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Helicopters, Tanks, Mines. |
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
-| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Anti-Tank Mines, Air attacks. |
-| **Tesla** | Chain-lightning vehicle. Melts infantry, ignores vehicles entirely. | Tanks, Helicopters. |
-| **APC** | Armored fighting vehicle; disgorges 3 soldiers when destroyed. | Anti-tank fire. |
-| **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Fast units, Air attacks. |
-| **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Infantry. |
+| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
+| **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
+| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Special Forces, Mines. |
+| **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
+| **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |
 | **Bunker** | Static strongpoint placed anywhere on your half. | Artillery, being bypassed. |
 | **Gunboat** | Naval gun platform — station it on a river or channel to guard the crossings. | Artillery, aircraft. |
@@ -89,8 +96,8 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 | Unit | Role | Note |
 | :--- | :--- | :--- |
 | **Helicopter** | **Flying Gunship**. Hovers at range. Attacks Ground & Air. | Anti-Air (AA), Fighters. |
-| **Fighter** | **Air superiority jet**. Hunts enemy aircraft, strafes ground. | Anti-Air (AA). |
-| **Drone** | **Kamikaze**. Flying bomb. Targets specific units. | Anti-Air (AA). |
+| **Fighter** | **Air superiority jet**. Hunts enemy aircraft, strafes ground. | Anti-Air (AA), massed rifles, Snipers. |
+| **Drone** | **Kamikaze**. Flying bomb. Targets specific units. | Fighters, Anti-Air (AA), Helicopters. |
 | **Airstrike** | **Napalm Run**. Burns a wide area over time. | Cooldown/Money. |
 | **Paratroopers** | **Deep Strike**. Drop squad behind enemy lines. | Vulnerable while falling. |
 | **Missile** | **Precision Strike**. High damage to single point. | - |

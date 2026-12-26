@@ -82,11 +82,11 @@ export function dailyOp(nowMs: number): DailyOp {
   };
 }
 
-export const PAR_SEC = 360;
-/** One star for winning, one for doing it inside six minutes, one for keeping
- *  the enemy under a quarter of the way to theirs */
+export const PAR_SEC = 480;
+/** One star for winning, one for doing it inside eight minutes, one for keeping
+ *  the enemy under half of the way to theirs */
 export const rateDaily = (won: boolean, durSec: number, foeProgress: number) =>
-  won ? 1 + (durSec <= PAR_SEC ? 1 : 0) + (foeProgress < 0.25 ? 1 : 0) : 0;
+  won ? 1 + (durSec <= PAR_SEC ? 1 : 0) + (foeProgress < 0.5 ? 1 : 0) : 0;
 
 export interface DailyLog { no: number; stars: number; durSec: number; tries: number; run: number; lastWon: number }
 const KEY = 'ewv-daily';

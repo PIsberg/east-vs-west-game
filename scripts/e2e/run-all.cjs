@@ -29,8 +29,15 @@
  * and a newcomer gets an opponent (smoke31), box-select and the order panel
  * (smoke32), the service record, its medals and an end screen that can be
  * reached at every size (smoke33), the Daily Operation and Rematch returning to
- * the battle just fought (smoke34), and the victory-screen battle timeline
- * (timeline-test).
+ * the battle just fought (smoke34), hills, houses and the home view
+ * (smoke35), no light appearing mid-battle (smoke36), counter-offensives and
+ * escalating points (smoke37), the gold train and its clear track (smoke38),
+ * the enemy commanders' portraits and radio (smoke39),
+ * aircraft that fly nose first (smoke41), the buy panel's pictures and tips
+ * and the slim header (smoke40), whom each unit beats and fears against what
+ * the panel says (smoke42), Boot Camp from the menu to the medal (smoke43),
+ * clicks and boxes that find the man you see (smoke44),
+ * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
  *  - Pin localStorage 'ewv-fx' to 'high' unless testing the auto-drop — the

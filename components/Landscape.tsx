@@ -1,0 +1,486 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { mergeBufferGeometries } from 'three-stdlib';
+import * as THREE from 'three';
+import { MapType, TerrainObject } from '../types';
+import { CANVAS_WIDTH, CANVAS_HEIGHT } from '../constants';
+import { HILL_HEIGHT, Relief } from '../utils/relief';
+import { Channel, channelsOf } from './River';
+import { Rail, railX } from '../goldTrain';
+import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
+import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
+
+// ── The land ────────────────────────────────────────────────────────────────
+// The battlefield used to be a flat rectangle with cones on it, standing on an
+// endless flat plane. Now the hills are one smooth surface in the ground's own
+// texture, and the field lies in country of its own: rolling hills and
+// mountains, dunes and mesas, a city, or the sea.
+//
+// Everything here is built once per map and never touched again, so it costs a
+// handful of draw calls and no per-frame work.
+
+const smoothstep = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hash = (ix: number, iz: number) => {
+    let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+const vnoise = (x: number, z: number) => {
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+    const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+};
+const fbm = (x: number, z: number) => 0.58 * vnoise(x, z) + 0.28 * vnoise(x * 2.1 + 17, z * 2.1 + 9) + 0.14 * vnoise(x * 4.3 + 5, z * 4.3 + 31);
+const ridge = (x: number, z: number) => 1 - Math.abs(2 * (0.7 * vnoise(x, z) + 0.3 * vnoise(x * 2.3 + 11, z * 2.3 + 4)) - 1);
+
+// ── Material ────────────────────────────────────────────────────────────────
+// Every piece of land samples the ground texture by world position, so a hill
+// and the turf around it are one continuous surface. aTint paints over it where
+// the ground is something else (rock, snow, sand): rgb, and how much of it.
+
+export const worldUV = (geo: THREE.BufferGeometry, ox = 0, oz = 0) => {
+    const pos = geo.getAttribute('position');
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+        uv[i * 2] = (pos.getX(i) + ox) / GROUND_TILE;
+        uv[i * 2 + 1] = -(pos.getZ(i) + oz) / GROUND_TILE;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return geo;
+};
+
+const LAND_MATS = new Map<string, THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>();
+// Low graphics: the land fills the screen, so it is lit per pixel with neither
+// bumps nor a highlight. Set in the GameScene body, like CB_MODE; the Canvas
+// remounts when the setting changes.
+let PLAIN = false;
+export const setPlainLand = (on: boolean) => { PLAIN = on; };
+export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMaterial | THREE.MeshStandardMaterial => {
+    const key = `${map}:${tinted}:${PLAIN}`;
+    let m: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial | undefined = LAND_MATS.get(key);
+    if (m) return m;
+    const bump = PLAIN ? null : bumpTexture()?.clone() ?? null; // its own repeat: the tile is 40 units
+    if (bump) { bump.repeat.set(GROUND_TILE / 40, GROUND_TILE / 40); bump.needsUpdate = true; }
+    m = PLAIN ? new THREE.MeshLambertMaterial({ map: groundTexture(map) }) : new THREE.MeshStandardMaterial({
+        map: groundTexture(map),
+        bumpMap: bump,
+        bumpScale: map === MapType.WINTER ? 0.35 : map === MapType.URBAN ? 0.3 : 0.7,
+        // Snow is the one ground that should catch a little light
+        roughness: map === MapType.WINTER ? 0.82 : 1,
+    });
+    if (tinted) {
+        m.onBeforeCompile = s => {
+            s.vertexShader = s.vertexShader
+                .replace('#include <common>', '#include <common>\nattribute vec4 aTint; varying vec4 vTint;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint;');
+            s.fragmentShader = s.fragmentShader
+                .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
+                .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint.rgb * (0.55 + 0.45 * smoothstep(0.0, 0.5, dot(diffuseColor.rgb, vec3(0.6)))), vTint.a);');
+        };
+        m.customProgramCacheKey = () => 'land-tint';
+    }
+    LAND_MATS.set(key, m);
+    return m;
+};
+
+// ── Hills on the field ──────────────────────────────────────────────────────
+
+const HILL_LOOK: Record<MapType, { crown: string; mix: number; flank: string; flankMix: number }> = {
+    [MapType.COUNTRYSIDE]: { crown: '#8fae48', mix: 0.42, flank: '#3a4f1c', flankMix: 0.3 },
+    [MapType.URBAN]:       { crown: '#7b746c', mix: 0.75, flank: '#4b4641', flankMix: 0.8 },
+    [MapType.DESERT]:      { crown: '#ecc386', mix: 0.55, flank: '#a56f36', flankMix: 0.35 },
+    [MapType.ARCHIPELAGO]: { crown: '#7fbf62', mix: 0.42, flank: '#1f5c30', flankMix: 0.3 },
+    [MapType.WINTER]:      { crown: '#ffffff', mix: 0.6, flank: '#a9bfd2', flankMix: 0.55 },
+};
+
+const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry => {
+    const rail = relief.rail;
+    // A hill with a railway cutting through it needs the finer mesh
+    const cut = !!rail && Math.abs(railX(rail, hill.y) - hill.x) < hill.size + 45;
+    const HILL_RINGS = cut ? (PLAIN ? 22 : 34) : 15, HILL_SEGS = cut ? (PLAIN ? 72 : 110) : 44;
+    const look = HILL_LOOK[map];
+    const crown = new THREE.Color(look.crown), flank = new THREE.Color(look.flank), c = new THREE.Color();
+    const pos: number[] = [], tint: number[] = [], idx: number[] = [];
+    const reach = hill.size * 1.12;
+    const put = (lx: number, lz: number) => {
+        const h = relief.height(hill.x + lx, hill.y + lz);
+        // The foot dips under the ground plane (y -1), so the hill has no edge
+        pos.push(lx, h - 1.2 * (1 - Math.min(1, h / 4)), lz);
+        const k = h / HILL_HEIGHT;
+        const top = smoothstep(0.35, 0.95, k), side = smoothstep(0.02, 0.3, k) * (1 - smoothstep(0.45, 0.85, k));
+        const grain = 0.75 + 0.5 * vnoise((hill.x + lx) / 13, (hill.y + lz) / 13);
+        const wTop = top * look.mix * grain, wSide = side * look.flankMix * grain;
+        const w = Math.min(0.95, wTop + wSide);
+        c.copy(flank).lerp(crown, w > 0 ? wTop / (wTop + wSide) : 0);
+        tint.push(c.r, c.g, c.b, w);
+    };
+    put(0, 0);
+    for (let r = 1; r <= HILL_RINGS; r++) for (let s = 0; s < HILL_SEGS; s++) {
+        const a = (s / HILL_SEGS) * Math.PI * 2, d = reach * Math.pow(r / HILL_RINGS, 0.9);
+        put(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    for (let s = 0; s < HILL_SEGS; s++) idx.push(0, 1 + (s + 1) % HILL_SEGS, 1 + s);
+    for (let r = 1; r < HILL_RINGS; r++) for (let s = 0; s < HILL_SEGS; s++) {
+        const a = 1 + (r - 1) * HILL_SEGS + s, b = 1 + (r - 1) * HILL_SEGS + (s + 1) % HILL_SEGS;
+        idx.push(a, b, a + HILL_SEGS, b, b + HILL_SEGS, a + HILL_SEGS);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return worldUV(geo, hill.x, hill.y);
+};
+
+// What lies on a hill: boulders on the open maps, broken masonry in the city.
+// Merged, so a hill is two draw calls however much is strewn over it.
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry | null => {
+    const rail = relief.rail;
+    const urban = map === MapType.URBAN;
+    const rnd = lcg(Math.abs(Math.round(hill.x * 7919 + hill.y * 104729)));
+    const base = urban ? BOX.toNonIndexed() : GEO_BOULDER;
+    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
+    const parts: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (let i = 0; i < (urban ? 34 : 7); i++) {
+        const a = rnd() * Math.PI * 2, d = hill.size * (urban ? 0.1 + rnd() * 0.75 : 0.42 + rnd() * 0.42);
+        const lx = Math.cos(a) * d, lz = Math.sin(a) * d, s = urban ? 3 + rnd() * 8 : 2.2 + rnd() * rnd() * 9;
+        if (rail && Math.abs(railX(rail, hill.y + lz) - hill.x - lx) < 16 + s) continue;
+        if (urban) sc.set(s * (1 + rnd()), s * (0.3 + rnd() * 0.5), s * (0.6 + rnd() * 0.6)); else sc.set(s, s * 0.7, s);
+        e.set(urban ? (rnd() - 0.5) * 1.1 : 0, rnd() * 6.28, urban ? (rnd() - 0.5) * 1.1 : 0);
+        v.set(lx, relief.height(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
+        const g = base.clone().applyMatrix4(m.compose(v, q.setFromEuler(e), sc));
+        const col = g.getAttribute('color'), n = g.getAttribute('position').count, t = tones[Math.floor(rnd() * tones.length)];
+        const out = new Float32Array(n * 3);
+        for (let k = 0; k < n; k++) {
+            out[k * 3] = t.r * (col ? col.getX(k) : 1); out[k * 3 + 1] = t.g * (col ? col.getY(k) : 1); out[k * 3 + 2] = t.b * (col ? col.getZ(k) : 1);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(out, 3));
+        parts.push(g);
+    }
+    const merged = parts.length ? mergeBufferGeometries(parts) : null;
+    parts.forEach(p => p.dispose());
+    return merged;
+};
+
+const MAT_DRESS = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+
+export const HillMesh = ({ hill, relief, mapType }: { hill: TerrainObject, relief: Relief, mapType: MapType }) => {
+    const [geo, dress] = useMemo(() => [buildHill(hill, relief, mapType), dressHill(hill, relief, mapType)], [hill, relief, mapType]);
+    useEffect(() => () => { geo.dispose(); dress?.dispose(); }, [geo, dress]);
+    return (
+        <group>
+            <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow castShadow />
+            {dress && <mesh geometry={dress} material={MAT_DRESS} receiveShadow castShadow />}
+        </group>
+    );
+};
+
+// ── The country around the field ────────────────────────────────────────────
+
+const X0 = -1900, X1 = 2700, Z0 = -2000, Z1 = 1300;
+// Distance outside the playfield, 0 on it. The margin keeps the outer slopes
+// clear of the hills that stand near its edge.
+const outside = (x: number, z: number) =>
+    Math.hypot(Math.max(0, -30 - x, x - CANVAS_WIDTH - 30), Math.max(0, 34 - z, z - CANVAS_HEIGHT - 45));
+
+const SEA_LEVEL = -2;
+// How far past the field the home island reaches before the beach
+const shoreAt = (x: number, z: number) => 104 + (fbm(x / 130 + 3, z / 130 + 8) - 0.5) * 130;
+
+export const countryHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
+    const d = outside(x, z);
+    if (d <= 0) return 0;
+    // The camera stands to the south: nothing there may rise into the view
+    const south = z > CANVAS_HEIGHT + 45 ? 0.16 : 1;
+    // Rivers keep their valley
+    let valley = 1;
+    for (const c of channels) valley = Math.min(valley, smoothstep(c.width / 2 + (map === MapType.ARCHIPELAGO ? -14 : 12), c.width / 2 + (map === MapType.ARCHIPELAGO ? 26 : 150), Math.abs(x - c.xAt(z))));
+
+    // and so does the railway: a vale through the hills, wider in the mountains
+    if (rail && (map !== MapType.ARCHIPELAGO || d > 190)) valley = Math.min(valley, smoothstep(60, 170 + Math.max(0, -z) * 0.2, Math.abs(x - railX(rail, z))));
+
+    if (map === MapType.ARCHIPELAGO) {
+        // Home island: turf out to a ragged coast, then sand running under water
+        const shore = shoreAt(x, z);
+        const cutting = rail ? smoothstep(42, 84, Math.abs(x - railX(rail, z))) : 1;
+        const home = 7 * smoothstep(4, 50, d) * (0.4 + fbm(x / 90, z / 90)) * cutting - 26 * smoothstep(shore - 30, shore + 44, d);
+        // and its neighbours out to sea
+        const n = fbm(x / 420 + 21, z / 420 + 5);
+        const isle = d > 210 ? smoothstep(210, 330, d) * (n - 0.56) * 520 * south : -99;
+        const land = Math.max(home, Math.min(170, isle) - 6);
+        return land > SEA_LEVEL - 14 ? land * valley + (SEA_LEVEL - 12) * (1 - valley) : land;
+    }
+    if (map === MapType.DESERT) {
+        const dunes = smoothstep(8, 330, d) * (6 + 52 * Math.pow(ridge(x / 330 + 2, z / 170 + z / 900), 1.6));
+        const mesa = smoothstep(0.53, 0.575, fbm(x / 390 + 40, z / 390 + 7)) * smoothstep(150, 330, d) * (95 + 150 * smoothstep(300, 1500, d));
+        return (dunes + mesa) * south * valley;
+    }
+    const cold = map === MapType.WINTER;
+    const roll = smoothstep(6, 380, d) * (14 + (cold ? 92 : 80) * fbm(x / 270 + 7, z / 270 + 3));
+    // Mountains to the north, coming forward on the flanks
+    const back = Math.max(0, 34 - z) + Math.max(0, Math.abs(x - CANVAS_WIDTH / 2) - 700) * 0.7;
+    const range = smoothstep(420, 1250, back) * (110 + 640 * Math.pow(ridge(x / 560 + 3, z / 560 + 1), 1.5) * (0.55 + 0.45 * vnoise(x / 130, z / 130)));
+    return (roll + range * (z > CANVAS_HEIGHT ? 0 : 1)) * south * valley;
+};
+
+const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Rail): THREE.BufferGeometry => {
+    const nx = Math.ceil((X1 - X0) / step), nz = Math.ceil((Z1 - Z0) / step);
+    const H = new Float32Array((nx + 1) * (nz + 1));
+    const at = (i: number, j: number) => j * (nx + 1) + i;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H[at(i, j)] = countryHeight(map, X0 + i * step, Z0 + j * step, channels, rail);
+
+    const rock = new THREE.Color(), pale = new THREE.Color(), c = new THREE.Color();
+    if (map === MapType.DESERT) { rock.set('#a3613a'); pale.set('#cf9566'); }
+    else if (map === MapType.ARCHIPELAGO) { rock.set('#dcc490'); pale.set('#6f7466'); }
+    else { rock.set(map === MapType.WINTER ? '#6d7c8f' : '#6e7480'); pale.set('#f2f6fa'); }
+
+    const pos: number[] = [], tint: number[] = [], idx: number[] = [];
+    const island = map === MapType.ARCHIPELAGO;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+        const x = X0 + i * step, z = Z0 + j * step, h = H[at(i, j)];
+        const gx = (H[at(Math.min(nx, i + 1), j)] - H[at(Math.max(0, i - 1), j)]) / (2 * step);
+        const gz = (H[at(i, Math.min(nz, j + 1))] - H[at(i, Math.max(0, j - 1))]) / (2 * step);
+        const slope = Math.hypot(gx, gz), n = vnoise(x / 45, z / 45);
+        pos.push(x, island ? h - 1.15 : h - 1.2 * (1 - Math.min(1, Math.max(0, h) / 4)), z);
+        let w = 0;
+        if (map === MapType.DESERT) {
+            // Mesa walls show their strata, the dunes stay sand
+            w = smoothstep(0.42, 0.85, slope) * 0.95;
+            c.copy(rock).lerp(pale, 0.5 + 0.5 * Math.sin(h * 0.16));
+        } else if (island) {
+            const d = outside(x, z);
+            w = d < 260 ? smoothstep(shoreAt(x, z) - 46, shoreAt(x, z) - 22, d + n * 14) : 1 - smoothstep(1.5, 7, h + n * 3);
+            for (const ch of channels) w = Math.max(w, 1 - smoothstep(ch.width / 2 + 14, ch.width / 2 + 40, Math.abs(x - ch.xAt(z)) - n * 10));
+            c.copy(rock);
+            if (h > 40) { const k = smoothstep(0.5, 0.9, slope); c.lerp(pale, k); w = Math.max(w, k * 0.8); }
+        } else {
+            const bare = smoothstep(0.45, 0.8, slope) * smoothstep(60, 150, h) + smoothstep(170, 300, h + n * 50) * 0.7;
+            const snow = smoothstep(map === MapType.WINTER ? 120 : 300, map === MapType.WINTER ? 260 : 400, h + n * 90 - slope * 60);
+            w = Math.min(1, bare * 0.95 + snow);
+            c.copy(rock).lerp(pale, Math.min(1, snow));
+        }
+        tint.push(c.r, c.g, c.b, w);
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const a = at(i, j), b = a + 1, d = at(i, j + 1), e = d + 1;
+        // Nothing under the field itself: the flat ground plane owns that
+        if (H[a] === 0 && H[b] === 0 && H[d] === 0 && H[e] === 0) continue;
+        idx.push(a, d, b, b, d, e);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return worldUV(geo);
+};
+
+// ── Woods ───────────────────────────────────────────────────────────────────
+
+const paint = (g: THREE.BufferGeometry, color: string, cap?: string): THREE.BufferGeometry => {
+    const out = g.index ? g.toNonIndexed() : g.clone();
+    out.deleteAttribute('uv');
+    const n = out.getAttribute('position').count, src = out.getAttribute('color'), pos = out.getAttribute('position');
+    out.computeBoundingBox();
+    const y0 = out.boundingBox!.min.y, y1 = out.boundingBox!.max.y;
+    const t = new THREE.Color(color), s = new THREE.Color(cap ?? color), c = new THREE.Color();
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+        c.copy(t).lerp(s, cap ? smoothstep(0.25, 0.75, (pos.getY(i) - y0) / (y1 - y0)) : 0);
+        const k = src ? src.getX(i) : 1;
+        col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
+    }
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return out;
+};
+const treeGeo = new Map<string, THREE.BufferGeometry>();
+const woodTree = (kind: 'pine' | 'broadleaf', snowy: boolean): THREE.BufferGeometry => {
+    const key = kind + snowy;
+    let g = treeGeo.get(key);
+    if (g) return g;
+    const trunk = paint(new THREE.CylinderGeometry(3, 5, 26, 5).translate(0, 11, 0), '#4a3522');
+    const cap = snowy ? '#f1f5f9' : undefined;
+    // Snow has to be in the geometry, so a snowy tree carries its own green and
+    // the instance colour only shades it; a bare one is all instance colour.
+    const leaf = snowy ? '#52796a' : '#ffffff';
+    g = mergeBufferGeometries(kind === 'pine'
+        ? [trunk, paint(LEAF_PINE_1.clone().translate(0, 32, 0), leaf, cap), paint(LEAF_PINE_2.clone().translate(0, 48, 0), leaf, cap), paint(LEAF_PINE_3.clone().translate(0, 62, 0), leaf, cap)]
+        : [trunk, paint(LEAF_CANOPY.clone().scale(21, 19, 21).translate(0, 42, 0), '#ffffff'), paint(LEAF_CANOPY.clone().scale(13, 12, 13).translate(12, 34, 5), '#ffffff')])!;
+    treeGeo.set(key, g);
+    return g;
+};
+const MAT_WOOD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+
+const WOODS: Partial<Record<MapType, { pines: number; broad: number; pine: string[]; leaf: string[] }>> = {
+    [MapType.COUNTRYSIDE]: { pines: 330, broad: 190, pine: ['#2f6b36', '#286030', '#3a7a3c'], leaf: ['#4d8a35', '#5f9a3a', '#7a9a35'] },
+    [MapType.ARCHIPELAGO]: { pines: 110, broad: 230, pine: ['#2b7a48', '#256e40'], leaf: ['#3f9a50', '#57a84e', '#2f8a4a'] },
+    [MapType.WINTER]: { pines: 460, broad: 0, pine: ['#ffffff', '#dfe9e4', '#c3d3cb'], leaf: [] },
+};
+
+const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channel[], rail?: Rail }) => {
+    const plan = WOODS[mapType]!;
+    const pineRef = useRef<THREE.InstancedMesh>(null!), broadRef = useRef<THREE.InstancedMesh>(null!);
+    useEffect(() => {
+        const rnd = lcg(777 + mapType.length);
+        const dummy = new THREE.Object3D(), col = new THREE.Color();
+        const plant = (mesh: THREE.InstancedMesh | null, count: number, tones: string[], scale: number) => {
+            if (!mesh) return;
+            let n = 0;
+            for (let tries = 0; tries < count * 14 && n < count; tries++) {
+                // Thickest just behind the field, thinning out into the hills
+                const far = rnd();
+                const x = -760 + rnd() * 2320, z = 60 - far * far * 900 + (rnd() < 0.35 ? rnd() * 440 : 0);
+                const d = outside(x, z);
+                if (d < 14 || z > 500) continue;
+                // Woods have edges: trees gather where the noise says forest
+                if (fbm(x / 150 + 60, z / 150 + 2) < 0.47 && rnd() > 0.1) continue;
+                if (channels.some(c => Math.abs(x - c.xAt(z)) < c.width / 2 + 24)) continue;
+                if (rail && Math.abs(x - railX(rail, z)) < 34) continue;
+                const y = countryHeight(mapType, x, z, channels, rail);
+                if (y > 210 || (mapType === MapType.ARCHIPELAGO && y < 3)) continue;
+                const s = scale * (0.6 + rnd() * 0.65);
+                dummy.position.set(x, y - 2, z);
+                dummy.rotation.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08);
+                dummy.scale.set(s, s * (0.85 + rnd() * 0.4), s);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(n, dummy.matrix);
+                mesh.setColorAt(n, col.set(tones[Math.floor(rnd() * tones.length)]).offsetHSL(0, 0, (rnd() - 0.5) * 0.07));
+                n++;
+            }
+            mesh.count = n;
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        };
+        plant(pineRef.current, plan.pines, plan.pine, 0.95);
+        plant(broadRef.current, plan.broad, plan.leaf, 1);
+    }, [mapType, plan, channels, rail]);
+    return (
+        <group>
+            <instancedMesh ref={pineRef} args={[woodTree('pine', mapType === MapType.WINTER), MAT_WOOD, plan.pines]} frustumCulled={false} castShadow />
+            {plan.broad > 0 && <instancedMesh ref={broadRef} args={[woodTree('broadleaf', false), MAT_WOOD, plan.broad]} frustumCulled={false} castShadow />}
+        </group>
+    );
+};
+
+// ── The city ────────────────────────────────────────────────────────────────
+// Streets of blocks on three sides of the urban field. Three facade heights so
+// a window stays the size of a window; one draw call each.
+
+const FLOORS = [5, 9, 15];
+let FACADE: THREE.CanvasTexture | null | undefined;
+export const facadeTexture = () => {
+    if (FACADE !== undefined) return FACADE;
+    FACADE = null;
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (cv) { cv.width = 256; cv.height = 512; }
+    const ctx = cv?.getContext('2d');
+    if (!cv || !ctx) return FACADE;
+    const rnd = lcg(90210), rows = 15, cols = 6, rh = 512 / rows, cw = 256 / cols;
+    ctx.fillStyle = '#d9d6d0'; ctx.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 240; i++) { // soot and rain streaks
+        ctx.globalAlpha = 0.05 + rnd() * 0.07; ctx.fillStyle = rnd() < 0.6 ? '#4a4a4a' : '#ffffff';
+        ctx.fillRect(rnd() * 256, rnd() * 512, 3 + rnd() * 12, 20 + rnd() * 90);
+    }
+    ctx.globalAlpha = 1;
+    for (let r = 0; r < rows; r++) {
+        ctx.fillStyle = 'rgba(40,40,45,0.28)'; ctx.fillRect(0, r * rh, 256, 2);
+        for (let c = 0; c < cols; c++) {
+            const k = rnd();
+            ctx.fillStyle = k < 0.03 ? '#e8b96a' : k < 0.16 ? '#11151c' : k < 0.55 ? '#4a5a6e' : '#364354';
+            ctx.fillRect(c * cw + cw * 0.22, r * rh + rh * 0.24, cw * 0.56, rh * 0.56);
+            ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(c * cw + cw * 0.22, r * rh + rh * 0.24, cw * 0.56, 3);
+        }
+    }
+    FACADE = new THREE.CanvasTexture(cv);
+    FACADE.colorSpace = THREE.SRGBColorSpace;
+    FACADE.anisotropy = 4;
+    return FACADE;
+};
+const blockGeo = (floors: number) => {
+    const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const uv = g.getAttribute('uv'), n = g.getAttribute('normal');
+    for (let i = 0; i < uv.count; i++) {
+        if (n.getY(i) > 0.5) uv.setXY(i, 0.02, 0.985); // roof: plain wall, no windows
+        else uv.setXY(i, uv.getX(i), uv.getY(i) * floors / 15);
+    }
+    return g;
+};
+const BLOCK_GEOS = FLOORS.map(blockGeo);
+
+// A house of the size the engine asked for, wearing the city's facade
+export const cityBlock = (h: number) => BLOCK_GEOS[h < 48 ? 0 : 1];
+
+const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
+    const refs = [useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!)];
+    const mat = useMemo(() => new THREE.MeshStandardMaterial({ map: facadeTexture(), roughness: 0.9 }), []);
+    useEffect(() => () => mat.dispose(), [mat]);
+    useEffect(() => {
+        const rnd = lcg(4711), n = [0, 0, 0], d = new THREE.Object3D(), col = new THREE.Color();
+        const tones = ['#8d929b', '#a08e80', '#7a8190', '#96705c', '#b0a898', '#6f7680'];
+        const build = (x: number, z: number, tall: number) => {
+            const pick = tall + rnd() * 0.55 < 0.5 ? 0 : tall + rnd() * 0.5 < 1 ? 1 : 2;
+            const mesh = refs[pick].current;
+            if (!mesh || n[pick] >= 130 || Math.abs(x - wallX) < 62 || (rail && Math.abs(x - railX(rail, z)) < 54)) return;
+            d.position.set(x + (rnd() - 0.5) * 14, -1, z + (rnd() - 0.5) * 12);
+            d.scale.set(44 + rnd() * 24, FLOORS[pick] * (8.5 + rnd() * 3), 40 + rnd() * 20);
+            d.updateMatrix();
+            mesh.setMatrixAt(n[pick], d.matrix);
+            mesh.setColorAt(n[pick]++, col.set(tones[Math.floor(rnd() * tones.length)]).offsetHSL(0, 0, (rnd() - 0.5) * 0.08));
+        };
+        for (let row = 0; row < 9; row++) for (let x = -900 + (row % 2) * 40; x < 1750; x += 86)
+            build(x, 26 - row * 92 - row * row * 6, row * 0.16);
+        for (let c = 0; c < 6; c++) for (let z = 110; z < 560; z += 80) { build(-104 - c * 90, z, 0.05 + c * 0.13); build(CANVAS_WIDTH + 104 + c * 90, z, 0.05 + c * 0.13); }
+        refs.forEach((r, i) => { if (!r.current) return; r.current.count = n[i]; r.current.instanceMatrix.needsUpdate = true; if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true; });
+    }, [wallX, rail]);
+    return <group>{BLOCK_GEOS.map((g, i) => <instancedMesh key={i} ref={refs[i]} args={[g, mat, 130]} frustumCulled={false} castShadow receiveShadow />)}</group>;
+};
+
+// ── The sea ─────────────────────────────────────────────────────────────────
+
+const Sea = () => {
+    const time = useRef({ value: 0 });
+    const mat = useMemo(() => {
+        const m = new THREE.MeshStandardMaterial({ color: '#0f6287', roughness: 0.32 });
+        m.onBeforeCompile = s => {
+            s.uniforms.uTime = time.current;
+            s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xz;');
+            s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+                uniform float uTime; varying vec2 vSea;
+                float sh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+                float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                    return mix(mix(sh(i), sh(i + vec2(1.0, 0.0)), f.x), mix(sh(i + vec2(0.0, 1.0)), sh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+                .replace('#include <map_fragment>', `#include <map_fragment>
+                float swell = sn(vSea * vec2(0.012, 0.03) + vec2(uTime * 0.05, uTime * 0.22));
+                float chop = sn(vSea * vec2(0.045, 0.11) - vec2(uTime * 0.2, uTime * 0.35));
+                diffuseColor.rgb *= 0.75 + 0.6 * swell;
+                diffuseColor.rgb += vec3(0.5, 0.62, 0.68) * smoothstep(0.8, 0.97, chop * 0.62 + swell * 0.42) * 0.5;`);
+        };
+        return m;
+    }, []);
+    useEffect(() => () => mat.dispose(), [mat]);
+    useFrame(({ clock }) => { time.current.value = clock.elapsedTime; });
+    return (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CANVAS_WIDTH / 2, SEA_LEVEL - 1.15, 0]} material={mat} receiveShadow>
+            <planeGeometry args={[9000, 9000]} />
+        </mesh>
+    );
+};
+
+export const Country = React.memo(({ mapType, terrain, fx }: { mapType: MapType, terrain: TerrainObject[], fx: 'high' | 'low' }) => {
+    const channels = channelsOf(terrain);
+    const rail = terrain.find(t => t.type === 'rail')?.rail;
+    const geo = useMemo(() => mapType === MapType.URBAN ? null : buildCountry(mapType, channels, fx === 'low' ? 44 : mapType === MapType.ARCHIPELAGO ? 24 : 36, rail), [mapType, channels, fx, rail]);
+    useEffect(() => () => geo?.dispose(), [geo]);
+    return (
+        <group>
+            {mapType === MapType.ARCHIPELAGO && <Sea />}
+            {mapType === MapType.URBAN && <City wallX={channels[0]?.pts[0].x ?? CANVAS_WIDTH / 2} rail={rail} />}
+            {geo && <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow />}
+            {WOODS[mapType] && fx !== 'low' && <Woods mapType={mapType} channels={channels} rail={rail} />}
+        </group>
+    );
+});

@@ -136,7 +136,9 @@ const idHash = (id: string) => {
     return (h % 1000) / 1000;
 };
 
-export const FireLayer = ({ particles }: { particles: Particle[] }) => {
+// `lift` answers how much higher than its nominal altitude something at a field
+// position has to be drawn, so a blast on a hill does not go off inside it.
+export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x: number, z: number, alt: number) => number }) => {
     const ref = useRef<THREE.InstancedMesh>(null!);
     const geo = useMemo(() => {
         const g = new THREE.PlaneGeometry(1, 1);
@@ -171,7 +173,7 @@ export const FireLayer = ({ particles }: { particles: Particle[] }) => {
             if (!p.isFireball) continue;
             const t = 1 - Math.max(0, p.life) / FIREBALL_LIFE;
             const flash = Math.max(0, 1 - t * 2.2);
-            if (flash > 0) put(p.position.x, (p.alt ?? 8) + p.size * 0.3, p.position.y, p.size * 6.5, KIND_GLOW, 1.2 * flash * flash, 0);
+            if (flash > 0) put(p.position.x, (p.alt ?? 8) + p.size * 0.3 + lift(p.position.x, p.position.y, p.alt ?? 8), p.position.y, p.size * 6.5, KIND_GLOW, 1.2 * flash * flash, 0);
         }
 
         for (const a of ANCHORS) {
@@ -197,7 +199,7 @@ export const FireLayer = ({ particles }: { particles: Particle[] }) => {
             const seed = idHash(p.id);
             // Four lobes on a rising cluster: a single quad reads as a decal
             const grow = 1 - Math.pow(1 - Math.min(1, t * 1.5), 3);
-            const base = p.alt ?? 8;
+            const base = (p.alt ?? 8) + lift(p.position.x, p.position.y, p.alt ?? 8);
             for (let i = 0; i < 4; i++) {
                 const ang = seed * 6.28 + i * 1.9;
                 const r = i === 0 ? 0 : p.size * 0.42 * grow;

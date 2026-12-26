@@ -1,5 +1,87 @@
 # Changelog
 
+## A man you can see is a man you can click (December 2026)
+
+- **Clicking your men works.** Only the pixels a soldier covers counted, about ten across, so a click right beside him hit the grass and cleared the selection instead. The nearest unit within a finger's or a pointer's reach is the one you meant. An armed strike still lands exactly where it is aimed.
+- **Fixed: the selection box missed men on a hill.** It looked for them at the foot of it. Aircraft are now caught where you see them as well.
+
+## Boot Camp (December 2026)
+
+- **A drill sergeant teaches the game.** Seven orders on a real battlefield where nobody commands the other side: buy a squad, stop it, look around, take the flag, stop a tank, call the air force, break through. A light sits on the card, the man or the button that comes next. Do it your own way and it counts as well; let the tank through and another one comes.
+- It takes a few minutes, can be skipped order by order, and pays a medal and 75 XP once. Newcomers find it above Deploy, everybody else beside the challenges. Your own menu settings stay as they were.
+- **Fixed: "Reset view" swung away again** when you had just turned the view. What was left of the turn survived the reset.
+
+## A menu that lines up (December 2026)
+
+- **The menu is one piece.** Where, how, against whom and Deploy sit in one panel; the Daily, the campaign, the challenges and online play stand beside it, all the same width, all in the same lettering. Whatever is selected is lit up. Your rank and your last three battles have moved in as well.
+- **You can see the title again.** Nothing covers it on a normal window.
+- **Fixed: a stray click started the battle.** Clicking anywhere beside the panels deployed with whatever was selected. Only Deploy deploys now.
+- **Fixed: the first click after Deploy was often lost.** The battle starts while the menu is still fading out, and the menu went on catching clicks for about a second. They reach the battlefield now.
+
+## Every weapon does its job (December 2026)
+
+- **Fighters win dogfights.** The jet that is supposed to hunt helicopters lost to them every single time for the same money. Its guns now bite against aircraft, and a helicopter's door gun has trouble keeping up with it.
+- **Fixed: Tesla coils ignored half the infantry.** Flamethrowers, mortars, medics and engineers could walk up to one untouched. The bolt now takes anybody on foot, jumps through six men instead of four, and the coil is sturdier. Vehicles still leave it cold.
+- **The flamethrower beats riflemen** if it gets there: a little faster and a little tougher. It no longer burns jets out of the sky.
+- **An APC is worth four points, and now it says so.** One for the vehicle and one for each of its three riflemen, if they make it to the far edge on foot. That is how it always counted; the README claimed they only got out of the wreck.
+- **What the buy panel says about who beats whom is measured.** `scripts/duel-matrix.cjs` lets every pair of units fight for the same money and names each tip that does not hold.
+
+## Know what you are buying (December 2026)
+
+- **The buy panel shows the units.** Every card has a photograph of the actual model in your colours instead of a 13-pixel symbol, a larger name and a price you can read. A strip along the bottom fills up while you save for something you cannot afford yet.
+- **Rest the mouse on a card** and it tells you what the unit is for, how tough, strong and far-reaching it is, whom it beats and whom it should avoid, plus its hotkey. That tip existed before, but the panel cut it off after a few letters.
+- **Orders and lanes have words on them**: Attack, Hold, Back; Any, Top, Mid, Low.
+- **A slimmer header.** The score stood there twice, once above the field and once on it. The header is a single row now and the battlefield gets the height. What both sides have in the bank is on the scoreboard.
+
+## Pilots who look where they are going (December 2026)
+
+- **Fixed: West's fighters flew backwards**, afterburner first, **and every helicopter flew sideways.** Both now point where they are going.
+- **Fixed: the helicopter's rotor hovered above it.** It sits on its hub now.
+
+## Time fought is time fought (December 2026)
+
+- **Fixed: Blitzkrieg's five minutes ran on while the game was paused.** Its countdown and its verdict now count time fought, as the end screen already did.
+- **Fixed: the graph on the end screen** no longer stretches over a pause or loses detail at 2x speed.
+
+## The commander on the radio (December 2026)
+
+- **The five enemy commanders have faces.** You pick yours from portraits in the menu, meet them over the radio during the battle, and they get the last word on the end screen.
+- **They comment on what happens**: their reserves and yours, the train, kill streaks, the flag, match point. 150 lines, each in character. Weighty moments cut in, small talk waits, and nobody repeats a line before the others had their turn.
+- Click the radio to hush them. The menu's **Radio** switch brings them back.
+
+## The Gold Train (December 2026)
+
+- **A railway runs down the front, and there is gold on it.** An old steam engine with a big stack, three open wagons of gold and a red caboose comes through every minute and a half, whistle first. It follows the river bank, bends round the flag on open maps, runs through the hills in a cutting and out to sea on a trestle.
+- **Rob it.** Anyone on foot beside a wagon lifts $20 at a time. Tanks can only watch.
+- **Or wreck it.** A mine on the rails throws it off at once, and enough shells do too. The gold that is left lies on the ground for whoever gets there first.
+- **It stops for nobody.** Flat fire ends at its side, so for ten seconds the armies cannot see each other across the line. Your units wait at the crossing by themselves.
+- The computer sends riflemen when a train is due, and may send a missile when you are robbing it and it is not.
+- **Fixed: gunboats anchored on the city wall.** Urban's wall is a river as far as the engine knows, and both sides could park a ship on it.
+
+## It isn't over (December 2026)
+
+- **Battles are fights to the end.** Whoever won the first big clash used to win the war: in 25 test matches between two equal commanders the loser never got past 2 points, and 25 of 25 were decided after a sixth of the time. Now the loser gets halfway on average, the lead changes hands in most battles, and the winner takes it for good at around 70% of the match. They also last longer, about nine minutes instead of six and a half.
+- **Counter-offensive.** At 25, 50 and 75 points against you your reserves go in: shells on everyone standing in your half, then a battle group that arrives together, with the rally surge on top. It is free, both sides get it, and the notches on the score bars show when.
+- **Double points after three minutes, triple after six.** Say goodbye to the safe lead.
+- **Fixed: retreating armies drove off the map.** Vehicles told to fall back or hold could be nudged hundreds of metres past the edge, where they sat out the war untouchable.
+- **Fixed: getting past the enemy counted as dying.** A unit that broke through blew up on the line, showed as a loss in the results, left a wreck, and paid the defender a bounty for letting it by.
+- **The computer keeps a battery, not a wall of guns.** It could end up with 16 artillery pieces staring across a river and nobody left to cross it. It now stops at four, or six if guns are the commander's taste.
+- **The daily's stars moved with the rules:** win, win inside eight minutes, keep the enemy under halfway. Challenges keep the old rules, because their limits were set for them.
+
+## A country to fight over (December 2026)
+
+- **The battlefield lies in real land.** Rolling hills and mountains around the Countryside and Winter maps, mesas over the Desert, a whole city around Urban, open sea and islands around the Archipelago. It used to be a flat plane with 16 grey cones on it.
+- **Hills are hills.** They were cones with a flat lid. Now they are one smooth surface in the ground's own texture, vehicles climb them nose up, and shells, blasts, scorch marks and capture rings follow the slope instead of vanishing inside it.
+- **Rivers go somewhere.** They run out into the hills with banks on both sides. Winter's ice has cracks and blown snow, the desert's riverbed is cracked silt, and the city's wall is a wall instead of a row of loose blocks.
+- **The camera comes closer.** The opening view fits the field to the shape of your window, so units are about a fifth larger on a wide screen. Reset returns to it.
+- **Fixed: houses inside hills.** On cramped maps a strongpoint could be placed half inside a dune with boulders through the walls. The ground is now cleared for it.
+
+## Under the hood (December 2026)
+
+- **Fixed: taking the centre flag could freeze the game for seconds.** The flag switched on a light nobody could see, and one more light makes the graphics card rebuild every shader. Missiles, lightning and the orbital laser did the same. They now paint their glow instead.
+- **The simulation costs half as much.** Looking up who stands near a bullet built a text key for every grid cell it touched. With whole-number keys a tick went from 1.6-2.3 ms to 0.7-1.0 ms on three maps, and the same battles still play out identically.
+- **Whole matches can be measured.** `scripts/match-harness.cjs` plays CPU-vs-CPU battles from start to finish in seconds and reports how close they were.
+
 ## The Daily Operation (December 2026)
 
 - **One battle a day, the same for everyone.** The date picks the map, the terrain, the enemy commander and two twists: a piece of war gear both sides open with (a Colossus each, shells raining on both armies, four-man squads...) and a rule both sides fight under (no aircraft, no bunkers or guns, a third of the usual funds, fog...). It turns over at midnight UTC and needs no server.

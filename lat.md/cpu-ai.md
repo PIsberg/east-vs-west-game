@@ -11,6 +11,10 @@ occasionally fires a special tactic (missile strike, airborne drop,
 minefield, or an airstrike on a garrisoned strongpoint). A new unit type
 should be added to this weight map, or the computer never uses it.
 
+It keeps at most `CPU_BATTERY_MAX` artillery pieces and as many mortars (half
+again for a persona that favours them): guns outlive everything else, and an
+uncapped commander ended up owning nothing but guns.
+
 ## Difficulty vs personality
 
 Two orthogonal tables: difficulty is *competence*, personality is *taste*.
@@ -29,3 +33,6 @@ eagerness, breaks stance ties by doctrine (never overriding a retreat), and
 `bunker` gates a persona-only bunker-pour. Picked on the splash, persisted in
 `ewv-prefs`; `'random'` resolves once per mount. `__ewDebug.cpuPersona`
 exposes the resolved value.
+
+How a commander talks and looks is separate: `commanders.ts` (lines and when to
+say them) and `components/Commander.tsx`. The engine only reports cues.

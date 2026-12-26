@@ -339,13 +339,13 @@ export const UNIT_CONFIG = {
   },
   [UnitType.TESLA]: {
     cost: 165,
-    health: 165,
+    health: 200,
     damage: 110,     // primary bolt; arc jumps fall off from here (TESLA_CHAIN_FALLOFF)
     speed: 0.44,
     range: 150,
     // One forking chain per shot now, not a 5-round burst — so it recharges a
     // little faster to keep the coil's cadence lively (was 200).
-    attackSpeed: 160,
+    attackSpeed: 130,
     width: 32,
     height: 24,
     colorWest: '#0ea5e9', // Sky Blue
@@ -370,9 +370,9 @@ export const UNIT_CONFIG = {
     // close the distance — and it now burns garrisons out of buildings, giving it
     // a clear role beside its anti-infantry/anti-cover work.
     cost: 70,
-    health: 44,
+    health: 66,
     damage: 8,
-    speed: 0.44,
+    speed: 0.55,
     range: 100,
     attackSpeed: 10,
     width: 18,
@@ -761,6 +761,7 @@ export const IMPACT_SHAKE_MIN_DAMAGE = 40;   // below this a hit does not move t
 export const AIRBORNE_STICK = 4;
 
 // Field repairs: units near their own edge patch up slowly when not under fire
+export const OWN_EDGE_MARGIN = 12;           // a unit never leaves the field on its own side
 export const REPAIR_ZONE = 90;               // distance from own edge
 export const REPAIR_PER_TICK = 0.06;         // ~3.6 HP/s
 export const REPAIR_COMBAT_LOCKOUT_MS = 2500;
@@ -906,8 +907,12 @@ export const APC_DEPLOY_HP = 0.55;      // or when it's taken a beating
 // clears a squad instead of dumping its whole charge into a lone rifleman (the
 // old 5-shot burst overkilled a 20-HP man five times over and did nothing to
 // the mob beside him). Infantry-only, as before.
-export const TESLA_CHAIN_MAX = 4;        // primary target + up to 3 arc jumps
-export const TESLA_CHAIN_FALLOFF = 0.6;  // each jump lands 60% of the previous hit
+// A fighter's rounds against other aircraft. Without it three fighters lost to
+// three helicopters every time (scripts/duel-matrix.cjs), the one fight they exist for.
+export const FIGHTER_VS_AIR = 2.5;
+export const HELI_VS_FIGHTER = 0.5; // a door gun does not keep up with a jet
+export const TESLA_CHAIN_MAX = 6;        // primary target + up to 3 arc jumps
+export const TESLA_CHAIN_FALLOFF = 0.65;  // each jump lands 60% of the previous hit
 export const TESLA_CHAIN_RADIUS = 68;    // an arc reaches the next man within this
 
 // Occupiable buildings: contested strongpoints riflemen can garrison. The house

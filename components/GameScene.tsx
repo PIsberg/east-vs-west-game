@@ -1,14 +1,21 @@
 
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations } from '@react-three/drei';
+import { Canvas, extend, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations, shaderMaterial } from '@react-three/drei';
 import { SkeletonUtils, mergeBufferGeometries } from 'three-stdlib';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, getFireFx, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL } from '../constants';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL } from '../constants';
 import { FireLayer, Flame } from './FireFx';
+import { bumpTexture, lcg } from './groundTexture';
+import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
+import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
+import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
+import { railX, type GoldTrain } from '../goldTrain';
+import { RiverRenderer } from './River';
+import { Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
 
 
@@ -21,10 +28,11 @@ interface GameSceneProps {
     missiles: any[];
     lasers?: LaserStrike[];
     crates?: SupplyCrate[];
+    trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     smokes?: SmokeZone[];
     selectedIds?: string[];
     // Imperative camera controls for the on-screen zoom/scroll buttons
-    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number } | null; panTo: (x: number) => void }) => void;
+    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number, az: number, pol: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
     onCanvasClick: (x: number, y: number) => void;
     // Drag-to-select: the human team's units can be boxed with a left-drag
     selectTeam?: Team | null;
@@ -64,22 +72,20 @@ const getDayFactor = () => {
 // Mid-map capture point: flag + capture-progress ring
 // A goldmine dig site: rock mound with glinting ore, a timber portal, and the
 // same capture ring/progress conventions as the flags. Emissive nuggets ride
-// bloom instead of a light (per the no-per-entity-pointLight rule).
+// bloom instead of a light (see GroundGlow: no light may come and go).
 const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
     const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
     const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
     const pct = Math.min(1, Math.abs(cap.progress) / 300);
     return (
-        <group position={[cap.x, 0, cap.y]}>
-            <mesh position={[0, 0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <ringGeometry args={[cap.radius - 3, cap.radius, 32]} />
+        <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+            <Drape cx={cap.x} cz={cap.y} r0={cap.radius - 3} r1={cap.radius} y={0.3} segs={32}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={cap.owner ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
-            </mesh>
+            </Drape>
             {pct > 0.02 && (
-                <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <ringGeometry args={[cap.radius * 0.35, cap.radius * 0.35 + 4, 32, 1, 0, Math.PI * 2 * pct]} />
+                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
                     <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
-                </mesh>
+                </Drape>
             )}
             {/* Rock mound */}
             {([[0, 0], [7, -5], [-6, 4], [3, 6], [-5, -6]] as const).map(([lx, lz], i) => (
@@ -122,27 +128,23 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
     // Sandbag ring around the foot: the objective reads as a dug-in position
     const bags = small ? 6 : 8;
     return (
-        <group position={[cap.x, 0, cap.y]}>
+        <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
             {/* Held ground: a faint owner-tinted wash inside the zone */}
-            <mesh position={[0, 0.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <circleGeometry args={[cap.radius - 2, 40]} />
+            <Drape cx={cap.x} cz={cap.y} r0={0} r1={cap.radius - 2} y={0.2} segs={40}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={cap.owner ? 0.13 : 0.05} depthWrite={false} />
-            </mesh>
+            </Drape>
             {/* Zone marker */}
-            <mesh position={[0, 0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <ringGeometry args={[cap.radius - 3.5, cap.radius, 48]} />
+            <Drape cx={cap.x} cz={cap.y} r0={cap.radius - 3.5} r1={cap.radius} y={0.3} segs={48}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
-            </mesh>
+            </Drape>
             {/* Capture dial: an unlit track with the leader's arc filling it */}
-            <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <ringGeometry args={[cap.radius * 0.34, cap.radius * 0.34 + 5, 40]} />
+            <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.4} segs={40}>
                 <meshBasicMaterial color="#0c0a09" transparent opacity={0.35} depthWrite={false} />
-            </mesh>
+            </Drape>
             {pct > 0.02 && (
-                <mesh position={[0, 0.5, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <ringGeometry args={[cap.radius * 0.34, cap.radius * 0.34 + 5, 40, 1, Math.PI / 2, Math.PI * 2 * pct]} />
+                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
                     <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
-                </mesh>
+                </Drape>
             )}
             {/* Earth berm + sandbags at the foot of the pole */}
             <mesh position={[0, 1, 0]} castShadow receiveShadow>
@@ -180,7 +182,6 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
                     <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
                 </mesh>
             </group>
-            {cap.owner && !small && <pointLight position={[0, 30, 0]} color={ownerColor} distance={70} intensity={1.5} />}
         </group>
     );
 };
@@ -412,49 +413,6 @@ const MAT_HILL = new THREE.MeshStandardMaterial({ color: '#4d7c0f' });
 
 // Shared prop geometries — every tree/rock reuses these, scaled at the mesh,
 // instead of allocating its own vertex buffers (trees alone were ~4 each)
-const GEO_TRUNK = new THREE.CylinderGeometry(5, 8, 30, 10);
-const GEO_PINE_1 = new THREE.ConeGeometry(22, 28, 10);
-const GEO_PINE_2 = new THREE.ConeGeometry(16, 24, 10);
-const GEO_PINE_3 = new THREE.ConeGeometry(10, 20, 10);
-const GEO_CLUMP = new THREE.DodecahedronGeometry(1, 0); // oak canopies + boulders
-// Foliage carries a baked vertical gradient (dark skirts, sunlit crowns) in
-// vertex colours, so one flat green still reads as a volume with depth.
-const shadeFoliage = (src: THREE.BufferGeometry, faceted = true): THREE.BufferGeometry => {
-    const g = faceted && src.index ? src.toNonIndexed() : src;
-    if (faceted) g.computeVertexNormals();
-    g.computeBoundingBox();
-    const pos = g.getAttribute('position'), bb = g.boundingBox!;
-    const col = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-        const t = (pos.getY(i) - bb.min.y) / Math.max(0.001, bb.max.y - bb.min.y);
-        const v = 0.55 + 0.75 * t;
-        col[i * 3] = v * (1 + 0.18 * t); col[i * 3 + 1] = v; col[i * 3 + 2] = v * (1 - 0.12 * t);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return g;
-};
-// Displace along the radius by a hash of the vertex position, so shared corners
-// move together and the shell stays closed.
-const lumpy = (src: THREE.BufferGeometry, amount: number): THREE.BufferGeometry => {
-    const pos = src.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-        const h = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719) * 43758.5453;
-        const k = 1 + (h - Math.floor(h) - 0.5) * 2 * amount;
-        pos.setXYZ(i, x * k, y * k, z * k);
-    }
-    return src;
-};
-const LEAF_PINE_1 = shadeFoliage(GEO_PINE_1.clone());
-const LEAF_PINE_2 = shadeFoliage(GEO_PINE_2.clone());
-const LEAF_PINE_3 = shadeFoliage(GEO_PINE_3.clone());
-const LEAF_CANOPY = shadeFoliage(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.13));
-// A poplar is a tall flame of leaves. It was an untapered cylinder, which from
-// the battle camera read as a green drainpipe standing in the field.
-const LEAF_POPLAR = shadeFoliage(new THREE.LatheGeometry([
-    [0.5, -30], [6.5, -27], [10.5, -16], [11.5, -4], [9.5, 9], [6, 21], [2.5, 29], [0, 33],
-].map(([x, y]) => new THREE.Vector2(x, y)), 9));
-const GEO_BOULDER = shadeFoliage(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.2));
 // Cached standard materials keyed by color/emissive — safe to share since
 // props never animate their materials (burning flicker swaps cache entries)
 const MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
@@ -476,264 +434,6 @@ const stdMat = (color: string, emissive = '#000000') => {
         MAT_CACHE.set(key, m);
     }
     return m;
-};
-
-// -- River Shader & Component --
-
-import { extend } from '@react-three/fiber';
-import { shaderMaterial } from '@react-three/drei';
-
-const RiverMaterial = shaderMaterial(
-    { uTime: 0, uColor: new THREE.Color('#3b82f6'), uFoamColor: new THREE.Color('#e0f2fe') },
-    // Vertex Shader
-    `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-    // Fragment Shader
-    `
-    uniform float uTime;
-    uniform vec3 uColor;
-    uniform vec3 uFoamColor;
-    varying vec2 vUv;
-
-    // Simple pseudo-random noise
-    float random(vec2 st) {
-        return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-    }
-
-    float noise(vec2 st) {
-        vec2 i = floor(st);
-        vec2 f = fract(st);
-        float a = random(i);
-        float b = random(i + vec2(1.0, 0.0));
-        float c = random(i + vec2(0.0, 1.0));
-        float d = random(i + vec2(1.0, 1.0));
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-    }
-
-    // Two-octave fractal noise — a richer, less regular surface than one layer
-    float fbm(vec2 p) { return 0.62 * noise(p) + 0.38 * noise(p * 2.3 + 5.0); }
-
-    void main() {
-      // Two surface layers drifting downstream at different scales and speeds,
-      // so the water reads as a moving body rather than a field of static specks.
-      float s1 = fbm(vec2(vUv.x * 6.0,  vUv.y * 10.0 - uTime * 0.45));
-      float s2 = fbm(vec2(vUv.x * 3.0 + uTime * 0.12, vUv.y * 5.0 - uTime * 0.22));
-      float surf = mix(s1, s2, 0.5);
-
-      // Rounded cross-section: darker/deeper down the middle, lighter at the banks
-      float centre = 1.0 - abs(vUv.x - 0.5) * 2.0;      // 1 mid-channel → 0 at a bank
-      vec3 deep    = uColor * 0.72;
-      vec3 shallow = mix(uColor, uFoamColor, 0.12);
-      vec3 water   = mix(shallow, deep, smoothstep(0.15, 0.8, centre));
-
-      // Soft ripple highlights — smooth bands, not a hard threshold
-      float ripple = smoothstep(0.55, 0.95, surf);
-      water = mix(water, uFoamColor, ripple * 0.32);
-
-      // Foam: a line where the water meets the bank, plus the brightest crests.
-      // Kept restrained — heavy bank foam turned the whole channel milky.
-      float edgeDist = min(vUv.x, 1.0 - vUv.x);
-      // The band's inner edge wanders with the surface noise; as a straight
-      // gradient it read as a white stripe painted down each bank.
-      float bankFoam = smoothstep(0.15, 0.035, edgeDist + (surf - 0.5) * 0.13) * (0.35 + 0.65 * s1);
-      float crest    = smoothstep(0.86, 0.99, surf);
-      water = mix(water, uFoamColor, clamp(bankFoam * 0.4 + crest * 0.4, 0.0, 1.0));
-
-      // Sparse moving sun-glints
-      float glint = smoothstep(0.9, 1.0, noise(vec2(vUv.x * 13.0, vUv.y * 22.0 - uTime * 0.8)));
-      water += glint * 0.22;
-
-      // Soft edges so the channel melts into its banks
-      float edgeAlpha = smoothstep(0.0, 0.055, edgeDist + (s2 - 0.5) * 0.03);
-      gl_FragColor = vec4(water, 0.92 * edgeAlpha);
-    }
-  `
-);
-
-extend({ RiverMaterial });
-
-// Register the custom shader material with R3F's JSX types (React 19 style)
-declare module '@react-three/fiber' {
-    interface ThreeElements {
-        riverMaterial: any;
-    }
-}
-
-// Build a triangle-strip geometry for one ordered list of river segments
-const buildChannelGeo = (points: TerrainObject[]): THREE.BufferGeometry | null => {
-    if (points.length < 2) return null;
-    const halfWidth = (points[0].width || 65) / 2;
-    const vertices: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-        let nX = 1, nZ = 0;
-        if (i < points.length - 1) {
-            const nx = points[i + 1].x - p.x, ny = points[i + 1].y - p.y;
-            const len = Math.sqrt(nx * nx + ny * ny) || 1;
-            nX = -ny / len; nZ = nx / len;
-        } else if (i > 0) {
-            const px = p.x - points[i - 1].x, py = p.y - points[i - 1].y;
-            const len = Math.sqrt(px * px + py * py) || 1;
-            nX = -py / len; nZ = px / len;
-        }
-        const v = i / (points.length * 0.1);
-        vertices.push(p.x - nX * halfWidth, 0.2, p.y - nZ * halfWidth); uvs.push(0, v);
-        vertices.push(p.x + nX * halfWidth, 0.2, p.y + nZ * halfWidth); uvs.push(1, v);
-        if (i < points.length - 1) {
-            const b = i * 2;
-            indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-        }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-};
-
-// One animated water mesh (flow shader) with its own uTime driver
-const AnimatedWater = ({ geo, color, foam }: { geo: THREE.BufferGeometry, color: string, foam: string }) => {
-    const ref = useRef<any>(null);
-    const uColor = useMemo(() => new THREE.Color(color), [color]);
-    const uFoam = useMemo(() => new THREE.Color(foam), [foam]);
-    useFrame(({ clock }) => { if (ref.current) ref.current.uTime = clock.getElapsedTime(); });
-    return (
-        <mesh geometry={geo} receiveShadow>
-            <riverMaterial ref={ref} transparent side={THREE.DoubleSide} uColor={uColor} uFoamColor={uFoam} />
-        </mesh>
-    );
-};
-
-const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: TerrainObject[], mapType: MapType }) => {
-    const riverPoints = useMemo(() => terrain.filter(t => t.type === 'river'), [terrain]);
-
-    // Group segments by channel — segments whose X is within 150px of a group's first segment
-    const channelGroups = useMemo((): TerrainObject[][] => {
-        const groups: TerrainObject[][] = [];
-        for (const seg of riverPoints) {
-            const grp = groups.find(g => Math.abs(g[0].x - seg.x) < 150);
-            if (grp) grp.push(seg);
-            else groups.push([seg]);
-        }
-        return groups;
-    }, [riverPoints]);
-
-    const geometries = useMemo(
-        () => channelGroups.map(g => buildChannelGeo(g)),
-        [channelGroups]
-    );
-
-    // Urban: render as concrete wall segments
-    if (mapType === MapType.URBAN) {
-        return (
-            <group>
-                {riverPoints.map((p, i) => (
-                    <mesh key={i} position={[p.x, 6, p.y]} receiveShadow castShadow>
-                        <boxGeometry args={[(p.width || 18), 12, 12]} />
-                        <meshStandardMaterial color="#767f8c" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
-                    </mesh>
-                ))}
-            </group>
-        );
-    }
-
-    // Desert: sandy wadi per channel
-    if (mapType === MapType.DESERT) {
-        return (
-            <group>
-                {geometries.map((geo, i) => geo && (
-                    <mesh key={i} geometry={geo} receiveShadow>
-                        {/* Dry riverbed: paler, greyer silt than the surrounding sand */}
-                        <meshStandardMaterial color="#c7a574" roughness={1} />
-                    </mesh>
-                ))}
-            </group>
-        );
-    }
-
-    // Winter: the river is frozen solid — a pale ice sheet, no flow. A faint
-    // second pass tightens the sheen so it reads as ice, not paint.
-    if (mapType === MapType.WINTER) {
-        return (
-            <group>
-                {geometries.map((geo, i) => geo && (
-                    <group key={i}>
-                        <mesh geometry={geo} receiveShadow>
-                            <meshStandardMaterial color="#9ec4dd" roughness={0.25} metalness={0.15} />
-                        </mesh>
-                        <mesh geometry={geo} position={[0, 0.4, 0]}>
-                            <meshStandardMaterial color="#eef6fa" transparent opacity={0.22} roughness={0.1} depthWrite={false} />
-                        </mesh>
-                    </group>
-                ))}
-            </group>
-        );
-    }
-
-    // Archipelago: wide sea straits with animated deep-ocean shader
-    if (mapType === MapType.ARCHIPELAGO) {
-        // Sea straits: deeper than the countryside river, with a softer foam —
-        // at the old near-white the channels read as bright cyan ribbons
-        // rather than water.
-        return (
-            <group>
-                {geometries.map((geo, i) => geo && (
-                    <AnimatedWater key={i} geo={geo} color="#0e5a7c" foam="#a9dbef" />
-                ))}
-            </group>
-        );
-    }
-
-    // Countryside: animated water shader, one mesh per channel. River blue is
-    // a muted teal-blue rather than UI blue — it used to match the West team
-    // colour almost exactly, which made the channel read as a giant West ring.
-    return (
-        <group>
-            {geometries.map((geo, i) => geo && (
-                <AnimatedWater key={i} geo={geo} color="#2a6f9e" foam="#d9ecf6" />
-            ))}
-        </group>
-    );
-});
-
-
-// Placeholder to force view terrain height at a given X, Z (Game Y)
-const getTerrainHeight = (x: number, z: number, terrain: TerrainObject[]) => {
-    let height = 0;
-    for (const t of terrain) {
-        if (t.type === 'hill') {
-            const dx = x - t.x;
-            const dz = z - t.y;
-            const dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < t.size) {
-                // Plateau Logic:
-                // Flat top until 50% radius, then slope down.
-                const plateauRadius = t.size * 0.5;
-                const maxH = 40; // Fixed height for plateaus
-
-                if (dist < plateauRadius) {
-                    height = Math.max(height, maxH);
-                } else {
-                    // Linear slope from plateauRadius to t.size
-                    // dist goes from 0.5*size to 1.0*size
-                    // pct goes from 0 to 1
-                    const slopeRange = t.size - plateauRadius;
-                    const pct = (dist - plateauRadius) / slopeRange;
-                    height = Math.max(height, maxH * (1 - pct));
-                }
-            }
-        }
-    }
-    return height;
 };
 
 const ClickableGroup = ({ onCanvasClick, children, ...props }: any) => {
@@ -908,6 +608,37 @@ let CB_MODE = false;
 // synchronous module-level pattern as CB_MODE) so deeply nested unit visuals
 // can read it without threading a prop through every layer.
 let SIM_NOW = 0;
+
+// The high ground of the current map, set with the two above. Everything drawn
+// at a field position asks it how high the ground is there: lift() for things
+// that stand up, seat() for things that lie flat and have to lean with it.
+let RELIEF: Relief = reliefOf([]);
+const lift = (x: number, z: number) => RELIEF.height(x, z);
+// Ordnance and smoke ride over a hill instead of through it. The effect fades
+// with altitude, so a plane's contrail does not bump along with the terrain.
+const liftAt = (x: number, z: number, alt: number) => alt >= 120 ? 0 : RELIEF.height(x, z) * (1 - Math.max(0, alt) / 120);
+const UP = new THREE.Vector3(0, 1, 0);
+const FORWARD = new THREE.Vector3(0, 0, 1);
+const MOVE_CLASS_LEANS = new Set(['wheeled', 'tracked']);
+const TMP_NORMAL = new THREE.Vector3();
+const TMP_TILT = new THREE.Quaternion();
+const TMP_YAW = new THREE.Quaternion();
+const seat = (x: number, z: number, out = TMP_TILT): THREE.Quaternion => {
+    RELIEF.normal(x, z, TMP_NORMAL);
+    return out.setFromUnitVectors(UP, TMP_NORMAL);
+};
+// A flat ring or disc on the ground, following it over a hill
+const Drape = ({ cx, cz, r0, r1, y, segs = 48, start = 0, sweep = Math.PI * 2, children }: { cx: number, cz: number, r0: number, r1: number, y: number, segs?: number, start?: number, sweep?: number, children: React.ReactNode }) => {
+    const relief = RELIEF;
+    const geo = useMemo(() => {
+        const g = new THREE.RingGeometry(r0, r1, segs, r1 - r0 > 12 ? 6 : 1, start, sweep).rotateX(-Math.PI / 2);
+        const pos = g.getAttribute('position'), base = relief.height(cx, cz);
+        for (let i = 0; i < pos.count; i++) pos.setY(i, relief.height(cx + pos.getX(i), cz + pos.getZ(i)) - base + y);
+        return g;
+    }, [relief, cx, cz, r0, r1, y, segs, start, sweep]);
+    useEffect(() => () => geo.dispose(), [geo]);
+    return <mesh geometry={geo}>{children}</mesh>;
+};
 const eastColor = (normal: string, cbAlt = '#f59e0b') => CB_MODE ? cbAlt : normal;
 const teamTint = (team: Team) => team === Team.WEST ? TEAM_TINT_WEST : eastColor(TEAM_TINT_EAST, '#fbbf24');
 
@@ -1443,9 +1174,39 @@ const NAPALM_TONGUES: [number, number, number][] = [
     [0, 0, 27], [12, 8, 21], [-13, 6, 22], [6, -12, 20], [-9, -12, 21], [25, -3, 16], [-26, -2, 17], [15, 20, 16], [-13, 21, 17], [20, -18, 14], [-21, -17, 14],
 ];
 
+// The selected unit's reach, laid over the ground it covers. It hangs in the
+// unit's own (turned, leaning) frame, so it undoes both before it drapes.
+const REACH_SEGS = 72;
+const ReachRing = ({ unit, lean, y, r }: { unit: Unit, lean: THREE.Quaternion, y: number, r: number }) => {
+    const geo = useMemo(() => new THREE.RingGeometry(0.985, 1, REACH_SEGS), []);
+    useEffect(() => () => geo.dispose(), [geo]);
+    const face = unit.team === Team.WEST ? 1 : -1;
+    useEffect(() => {
+        const pos = geo.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+            const a = ((i % (REACH_SEGS + 1)) / REACH_SEGS) * Math.PI * 2, k = r - (i <= REACH_SEGS ? 2 : 0);
+            const lx = Math.cos(a) * k, lz = Math.sin(a) * k;
+            pos.setXYZ(i, lx, y + lift(unit.position.x + lx * face, unit.position.y + lz * face), lz);
+        }
+        pos.needsUpdate = true;
+    });
+    return (
+        <mesh geometry={geo} quaternion={lean.clone().invert()} frustumCulled={false}>
+            <meshBasicMaterial
+                color={unit.isOnHill ? '#fbbf24' : '#a3e635'}
+                transparent
+                opacity={unit.isOnHill ? 0.6 : 0.36}
+                toneMapped={false}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+            />
+        </mesh>
+    );
+};
+
 const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }: { unit: Unit, terrain: TerrainObject[], onCanvasClick: (x: number, y: number) => void, onUnitClick?: (unit: Unit) => void, focused?: boolean, selected?: boolean }) => {
     const config = UNIT_CONFIG[unit.type] as any;
-    const terrainH = getTerrainHeight(unit.position.x, unit.position.y, terrain);
+    const terrainH = lift(unit.position.x, unit.position.y);
 
     const position = [unit.position.x, terrainH, unit.position.y];
 
@@ -1468,8 +1229,10 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
 
     const color = unit.team === Team.WEST ? config.colorWest : config.colorEast;
     const isWest = unit.team === Team.WEST;
-    // Calculate slope rotation? For now just keep them upright or maybe pitch based on normal.
     const rotation = [0, isWest ? 0 : Math.PI, 0];
+    // An aircraft's heading is a direction on the map, but East's units already
+    // stand in a frame turned about. Their models have the nose at -Z.
+    const heading = (unit.rotation ?? (isWest ? 0 : Math.PI)) - Math.PI / 2 - (isWest ? 0 : Math.PI);
 
     // Walk bob for infantry on the move
     const isInfantry = unit.type === UnitType.SOLDIER || unit.type === UnitType.SPECIAL_FORCES || unit.type === UnitType.SNIPER ||
@@ -1480,6 +1243,14 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
     const walking = isInfantry && unit.type !== UnitType.SOLDIER && unit.state === UnitState.MOVING && !unit.isInCover && yOffset === 0;
     const bobY = walking ? Math.abs(Math.sin(Date.now() * 0.012 + walkPhase)) * 1.6 : 0;
     const bobTilt = walking ? Math.sin(Date.now() * 0.012 + walkPhase) * 0.05 : 0;
+
+    // A hull climbs with its nose up. Foot soldiers stay upright and just bob.
+    const lean = new THREE.Quaternion();
+    if (terrainH > 0.5 && MOVE_CLASS_LEANS.has(getMoveClass(unit.type)) && !config.isFlying) {
+        RELIEF.normal(unit.position.x, unit.position.y, TMP_NORMAL);
+        if (!isWest) { TMP_NORMAL.x *= -1; TMP_NORMAL.z *= -1; } // into the unit's own frame
+        lean.setFromUnitVectors(UP, TMP_NORMAL);
+    } else if (bobTilt) lean.setFromAxisAngle(FORWARD, bobTilt);
 
     // The muzzle-flash window scales with the weapon's cadence (flashTicks): fast
     // guns strobe, slow guns linger. Recoil rides the same window and the unit's
@@ -1500,7 +1271,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
             rotation={rotation as any}
             onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
         >
-            <group receiveShadow castShadow rotation={[0, 0, bobTilt]}>
+            <group receiveShadow castShadow quaternion={lean}>
                 {/* Health bar, team ring and aircraft shadow blob are drawn by
                     <InstancedUnitOverlays> — one draw call each for the whole
                     field instead of ~4 per unit. */}
@@ -1742,33 +1513,33 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
 
                 {
                     unit.type === UnitType.HELICOPTER && (
-                        <group position={[0, 15, 0]} rotation={[0, (unit.rotation || 0) - Math.PI / 2, 0]}>
-                            <group position={[0, -12, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                        <group position={[0, 15, 0]} rotation={[0, heading, 0]}>
+                            <group position={[0, -12, 0]} rotation={[0, Math.PI, 0]}>
                                 <Suspense fallback={null}>
                                     <StaticModel url={MODEL_URL.helicopter} targetLen={38} axis="x" yaw={0} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.72 }]} />
                                 </Suspense>
                             </group>
-                            {/* Rotor blur disc (the model's rotor is static) */}
-                            <group position={[0, 10, 0]} rotation={[0, (Date.now() / 40), 0]}>
+                            {/* Rotor blur disc (the model's rotor is static), on the model's hub */}
+                            <group position={[0, -1.4, 0]} rotation={[0, (Date.now() / 40), 0]}>
                                 <mesh>
-                                    <boxGeometry args={[42, 0.4, 2.2]} />
+                                    <boxGeometry args={[38, 0.4, 2.2]} />
                                     <meshStandardMaterial color="#111" />
                                 </mesh>
                                 <mesh rotation={[0, Math.PI / 2, 0]}>
-                                    <boxGeometry args={[42, 0.4, 2.2]} />
+                                    <boxGeometry args={[38, 0.4, 2.2]} />
                                     <meshStandardMaterial color="#111" />
                                 </mesh>
                             </group>
-                            <mesh position={[0, 10, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                                <circleGeometry args={[21, 24]} />
+                            <mesh position={[0, -1.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                                <circleGeometry args={[19, 24]} />
                                 <meshBasicMaterial color="#94a3b8" transparent opacity={0.13} side={THREE.DoubleSide} depthWrite={false} />
                             </mesh>
 
                             {/* Muzzle Flashes (Missiles/Guns) */}
                             {firing && (
                                 <group>
-                                    <group position={[6, -2, 4]} rotation={[0, -Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
-                                    <group position={[-6, -2, 4]} rotation={[0, -Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
+                                    <group position={[6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
+                                    <group position={[-6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
                                 </group>
                             )}
                         </group>
@@ -1953,19 +1724,19 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
 
                 {/* FIGHTER — swept-wing jet at altitude */}
                 {unit.type === UnitType.FIGHTER && (
-                    <group rotation={[0, (unit.rotation || 0) - Math.PI / 2, 0]}>
+                    <group rotation={[0, heading, 0]}>
                         <group position={[0, -4, 0]}>
                             <Suspense fallback={null}>
                                 <StaticModel url={MODEL_URL.fighter} targetLen={30} axis="z" yaw={Math.PI} tints={[{ materials: ['mat21'], color: teamTint(unit.team), strength: 0.4 }]} />
                             </Suspense>
                         </group>
                         {/* Afterburner glow */}
-                        <mesh position={[0, 0, -14.5]}>
+                        <mesh position={[0, 0, 13]}>
                             <sphereGeometry args={[1.8, 8, 8]} />
                             <meshBasicMaterial color="#fb923c" toneMapped={false} />
                         </mesh>
                         {firing && (
-                            <group position={[0, -1.5, 14]} rotation={[0, Math.PI / 2, 0]}>
+                            <group position={[0, -1.5, -14]} rotation={[0, Math.PI / 2, 0]}>
                                 <MuzzleFlash size={1.5} />
                             </group>
                         )}
@@ -2114,20 +1885,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                     hill a unit is standing on is lengthening its reach right now
                     (HILL_RANGE_BONUS), which is the whole reason to take the hill. */}
                 {selected && (config.range || 0) > 0 && (
-                    <mesh
-                        position={[0, -yOffset - bobY + 0.4, 0]}
-                        rotation={[-Math.PI / 2, 0, 0]}
-                        scale={config.range * (unit.isOnHill ? HILL_RANGE_BONUS : 1)}
-                    >
-                        <ringGeometry args={[0.985, 1, 64]} />
-                        <meshBasicMaterial
-                            color={unit.isOnHill ? '#fbbf24' : '#a3e635'}
-                            transparent
-                            opacity={unit.isOnHill ? 0.55 : 0.32}
-                            toneMapped={false}
-                            depthWrite={false}
-                        />
-                    </mesh>
+                    <ReachRing unit={unit} lean={lean} y={-yOffset - bobY - terrainH + 0.6} r={config.range * (unit.isOnHill ? HILL_RANGE_BONUS : 1)} />
                 )}
                 {/* Per-unit order badge: a shape you can read at a glance, not just
                     a coloured dot. A chevron points the way the unit is ordered to
@@ -2240,7 +1998,7 @@ const SmokeCloud3D = ({ smoke }: { smoke: SmokeZone }) => {
     if (fade <= 0) return null;
     const t = Date.now() * 0.001;
     return (
-        <group position={[smoke.x, 0, smoke.y]}>
+        <group position={[smoke.x, lift(smoke.x, smoke.y), smoke.y]}>
             {puffs.map((p, i) => {
                 const drift = p.a + t * 0.05 * p.spin;
                 return (
@@ -2262,7 +2020,7 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
     if (proj.isMissile) {
         const angle = -Math.atan2(proj.velocity.y, proj.velocity.x);
         return (
-            <group position={[proj.position.x, 15, proj.position.y]} rotation={[0, angle, 0]}>
+            <group position={[proj.position.x, 15 + liftAt(proj.position.x, proj.position.y, 15), proj.position.y]} rotation={[0, angle, 0]}>
                 <mesh rotation={[0, 0, Math.PI / 2]}>
                     <cylinderGeometry args={[2, 2, 12]} />
                     <meshStandardMaterial color="#cbd5e1" />
@@ -2294,6 +2052,17 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 
 const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isCorpse || p.isShockwave || p.isSkid);
 
+// Light thrown on the ground by something far too bright, painted instead of
+// lit. No real light may come and go during a battle: three.js builds the number
+// of lights into every shader, so one appearing recompiles them all. Taking the
+// centre flag used to do that, and froze the picture for seconds on a laptop.
+const GEO_GLOW = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+const GroundGlow = ({ radius, color, opacity }: { radius: number, color: string, opacity: number }) => (
+    <mesh geometry={GEO_GLOW} position={[0, 1.2, 0]} scale={radius}>
+        <meshBasicMaterial map={puffTexture()} color={color} transparent opacity={opacity} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </mesh>
+);
+
 // Jagged vertical lightning bolt from the sky to a strike point
 const LightningBolt = ({ p }: { p: Particle }) => {
     // Random jag offsets, stable for this bolt's lifetime
@@ -2313,22 +2082,18 @@ const LightningBolt = ({ p }: { p: Particle }) => {
 
     const flicker = p.life % 4 < 2 ? 1 : 0.4;
     return (
-        <group position={[p.position.x, 0, p.position.y]}>
+        <group position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]}>
             {segments.map((s, i) => (
                 <mesh key={i} position={[s.x, s.y, s.z]}>
                     <cylinderGeometry args={[1.4, 1.4, s.h, 5]} />
                     <meshBasicMaterial color={p.color} toneMapped={false} transparent opacity={flicker * Math.min(1, p.life / 6)} />
                 </mesh>
             ))}
-            <pointLight position={[0, 40, 0]} color="#bae6fd" intensity={8 * flicker} distance={220} />
+            <GroundGlow radius={150} color="#bae6fd" opacity={0.75 * flicker} />
         </group>
     );
 };
 
-// Tiny seeded generator: the same procedural texture on every machine, every
-// mount. Declared up here because module-level texture builders below call it
-// (a later `const` would be in its temporal dead zone at that point).
-const lcg = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
 // ── Instanced alpha ───────────────────────────────────────────────────────────
 // Three has no per-instance opacity, so alpha comes in as an instanced
@@ -2457,23 +2222,28 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
         };
 
         for (const p of particles) {
+            if (!p.isGroundDecal && !p.isSkid) continue;
+            // A flat disc on a curved slope cuts into it, so steep ground holds
+            // the mark a little clear
+            const tilt = seat(p.position.x, p.position.y);
+            const gy = lift(p.position.x, p.position.y) + (1 - TMP_NORMAL.y) * p.size * 1.2;
             if (p.isGroundDecal) {
                 const alpha = Math.min(0.85, p.life / 600);
                 if (d < MAX_FLATS) {
-                    dummy.position.set(p.position.x, 0.2, p.position.y);
-                    dummy.rotation.set(0, 0, 0);
+                    dummy.position.set(p.position.x, gy + 0.2, p.position.y);
+                    dummy.quaternion.copy(tilt);
                     dummy.scale.set(p.size, 1, p.size);
                     put(disc, d++, p.color, alpha, discA);
                 }
                 if (p.size >= 30) {
                     if (d < MAX_FLATS) { // burnt core
-                        dummy.position.set(p.position.x, 0.35, p.position.y);
+                        dummy.position.set(p.position.x, gy + 0.35, p.position.y);
                         dummy.scale.set(p.size * 0.38, 1, p.size * 0.38);
                         put(disc, d++, '#0c0a09', alpha, discA);
                     }
                     if (r < MAX_FLATS) { // raised earth rim
-                        dummy.position.set(p.position.x, 0.6, p.position.y);
-                        dummy.rotation.set(0, 0, 0);
+                        dummy.position.set(p.position.x, gy + 0.6, p.position.y);
+                        dummy.quaternion.copy(tilt);
                         // The lip of the hole itself, not of the whole scorch: at
                         // 0.92 an artillery mark drew a 100-unit torus that read
                         // as a dark ring road laid across the battlefield.
@@ -2481,7 +2251,7 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
                         put(rim, r++, '#44403c', alpha * 0.8, rimA);
                     }
                 }
-            } else if (p.isSkid) {
+            } else {
                 const alpha = Math.min(0.14, p.life / 2800);
                 for (const side of [-1, 1]) {
                     if (s >= MAX_FLATS) break;
@@ -2489,10 +2259,11 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
                     const off = side * p.size * 0.34;
                     dummy.position.set(
                         p.position.x - Math.sin(-rot) * off,
-                        0.15,
+                        gy + 0.15,
                         p.position.y + Math.cos(-rot) * off,
                     );
                     dummy.rotation.set(0, -rot, 0);
+                    dummy.quaternion.premultiply(tilt);
                     dummy.scale.set(p.size * 1.8, 1, p.size * 0.22);
                     put(strip, s++, p.color, alpha, stripA);
                 }
@@ -2557,7 +2328,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
 
         for (const u of units) {
             const cfg = UNIT_CONFIG[u.type] as any;
-            const groundY = getTerrainHeight(u.position.x, u.position.y, terrain);
+            const groundY = lift(u.position.x, u.position.y);
             const yOff = unitYOffset(u);
 
             // Team ring (hidden traps have none)
@@ -2565,7 +2336,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM) {
                 const s = u.width * 0.75 + 6;
                 dummy.position.set(u.position.x, groundY + 0.5, u.position.y);
-                dummy.rotation.set(0, 0, 0);
+                dummy.quaternion.copy(seat(u.position.x, u.position.y));
                 dummy.scale.set(s, 1, s);
                 dummy.updateMatrix();
                 ring.setMatrixAt(r, dummy.matrix);
@@ -2577,7 +2348,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             // Shadow blob under aircraft
             if (b < MAX_UNIT_INSTANCES && cfg.isFlying) {
                 const s = u.width * 0.5;
-                dummy.position.set(u.position.x, 0.3, u.position.y);
+                dummy.position.set(u.position.x, groundY + 0.3, u.position.y);
                 dummy.rotation.set(0, 0, 0);
                 dummy.scale.set(s, 1, s);
                 dummy.updateMatrix();
@@ -2629,6 +2400,19 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
     );
 };
 
+/** Where a spot `alt` above the ground is in the window, and how many pixels a unit of length takes there */
+const inWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, x: number, z: number, alt = 8) => {
+    const at = new THREE.Vector3(x, lift(x, z) + alt, z);
+    const dist = at.distanceTo(cam.position);
+    at.project(cam);
+    if (at.z > 1) return null; // behind the camera
+    const r = el.getBoundingClientRect();
+    return { x: r.left + (at.x * 0.5 + 0.5) * r.width, y: r.top + (0.5 - at.y * 0.5) * r.height, px: r.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist) };
+};
+/** The same for a unit: on its hill, at its altitude */
+const unitInWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, u: Unit) => inWindow(cam, el, u.position.x, u.position.y, 8 + unitYOffset(u));
+const isTrap = (u: Unit) => u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM;
+
 // Drag a box over your own army to select it — the RTS gesture that was simply
 // missing (left-drag orbited the camera instead, so no marquee ever appeared).
 // Lives inside the Canvas because picking needs the live camera to project each
@@ -2679,18 +2463,12 @@ const BoxSelect = ({ units, selectTeam, disabled, onBoxSelect, onMarquee, onDrag
         const up = (e: PointerEvent) => {
             const team = stateRef.current.selectTeam;
             if (start.current && dragging.current && team) {
-                const rect = el.getBoundingClientRect();
                 const minX = Math.min(start.current.x, e.clientX), maxX = Math.max(start.current.x, e.clientX);
                 const minY = Math.min(start.current.y, e.clientY), maxY = Math.max(start.current.y, e.clientY);
-                const v = new THREE.Vector3();
                 const ids = unitsRef.current.filter(u => {
-                    if (u.team !== team || u.health <= 0 || u.boarded) return false;
-                    if (u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM) return false;
-                    v.set(u.position.x, 8, u.position.y).project(camera);
-                    if (v.z > 1) return false; // behind the camera
-                    const sx = rect.left + (v.x * 0.5 + 0.5) * rect.width;
-                    const sy = rect.top + (-v.y * 0.5 + 0.5) * rect.height;
-                    return sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+                    if (u.team !== team || u.health <= 0 || u.boarded || isTrap(u)) return false;
+                    const at = unitInWindow(camera as THREE.PerspectiveCamera, el, u);
+                    return !!at && at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY;
                 }).map(u => u.id);
                 onBoxSelect?.(team, ids);
             }
@@ -2734,7 +2512,7 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
             // to shrink to nothing instead, which read as debris being sucked in.
             const s = Math.max(0.01, p.size * (1.35 - 0.35 * fade) * 2.1);
             const y = p.alt !== undefined ? p.alt : 10 + (30 - p.life);
-            dummy.position.set(p.position.x, y, p.position.y);
+            dummy.position.set(p.position.x, y + liftAt(p.position.x, p.position.y, y), p.position.y);
             dummy.scale.set(s, s, s);
             dummy.rotation.set(0, 0, 0);
             dummy.updateMatrix();
@@ -2821,7 +2599,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
         if (!mesh) return;
         let count = 0;
         for (const proj of projectiles) {
-            if (proj.isMissile) continue; // rendered as Projectile3D (has pointLight)
+            if (proj.isMissile) continue; // rendered as Projectile3D
             if (count >= MAX_PROJECTILE_INSTANCES) break;
             // Indirect fire LOBS: the shell climbs and falls across its flight,
             // which is the whole reason it out-ranges everything and clears cover.
@@ -2831,7 +2609,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
                 const t = Math.min(1, proj.distanceTraveled / proj.flightDist);
                 alt = 15 + Math.sin(Math.PI * t) * proj.arcH;
             }
-            dummy.position.set(proj.position.x, alt, proj.position.y);
+            dummy.position.set(proj.position.x, alt + liftAt(proj.position.x, proj.position.y, alt), proj.position.y);
             // Stretch into a tracer along the flight direction. Size and color come
             // from the shot: a tank shell is a fat glowing slug, a sniper round a
             // thin pale streak — they used to be the same 3.4x0.65 dash.
@@ -2870,7 +2648,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
         const radius = Math.max(1, p.size * (0.15 + 0.85 * t));
         const opacity = (1 - t) * 0.75;
         return (
-            <mesh position={[p.position.x, 0.8, p.position.y]} rotation={[-Math.PI / 2, 0, 0]}>
+            <mesh position={[p.position.x, 0.8 + lift(p.position.x, p.position.y), p.position.y]} rotation={[-Math.PI / 2, 0, 0]}>
                 <ringGeometry args={[radius * 0.82, radius, 32]} />
                 <meshBasicMaterial color={p.color} transparent opacity={opacity} toneMapped={false} depthWrite={false} />
             </mesh>
@@ -2884,7 +2662,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
         const opacity = Math.min(0.9, p.life / 80);
         const isWreck = p.size > 20;
         return (
-            <group position={[p.position.x, isWreck ? 4 : 1.2, p.position.y]} rotation={[0, rotY, 0]}>
+            <group position={[p.position.x, (isWreck ? 4 : 1.2) + lift(p.position.x, p.position.y), p.position.y]} quaternion={seat(p.position.x, p.position.y, new THREE.Quaternion()).multiply(TMP_YAW.setFromAxisAngle(UP, rotY))}>
                 <mesh castShadow>
                     <boxGeometry args={isWreck ? [p.size, 8, p.size * 0.6] : [p.size, 2.5, p.size * 0.35]} />
                     <meshStandardMaterial color={p.color} transparent opacity={opacity} roughness={1} />
@@ -2910,7 +2688,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
         const midY = (p.position.y + p.targetPos.y) / 2;
 
         return (
-            <mesh position={[midX, 20, midY]} rotation={[0, angle, 0]}>
+            <mesh position={[midX, 20 + (lift(p.position.x, p.position.y) + lift(p.targetPos.x, p.targetPos.y)) / 2, midY]} rotation={[0, angle, Math.atan2(lift(p.targetPos.x, p.targetPos.y) - lift(p.position.x, p.position.y), Math.max(1, dist))]}>
                 <boxGeometry args={[dist, p.size, p.size]} />
                 <meshBasicMaterial color={p.color} toneMapped={false} />
             </mesh>
@@ -2927,7 +2705,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
         const mat = bountyMaterial(p.text);
         return (
             <sprite
-                position={[p.position.x, 20 + (90 - p.life) * 0.5, p.position.y]}
+                position={[p.position.x, 20 + (90 - p.life) * 0.5 + lift(p.position.x, p.position.y), p.position.y]}
                 scale={[mat.userData.w, mat.userData.h, 1]}
                 material={mat}
             />
@@ -3095,10 +2873,16 @@ const BridgePosts = ({ width, height }: { width: number, height: number }) => {
     return <instancedMesh ref={ref} args={[GEO_POST, MAT_POST, n * 2]} castShadow frustumCulled={false} />;
 };
 
-const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObject, itemState?: TerrainObject['state'], itemHealth?: number, itemOccupant?: Team | null, itemGarrison?: number, onCanvasClick: (x: number, y: number) => void, mapType?: MapType }) => {
-    // River handled by RiverRenderer now
-    // if (item.type === 'river') { ... } 
-
+// Boulders belong to their country: field stone, concrete, sandstone, slate
+const ROCK_TONES: Record<MapType, [string, string, string]> = {
+    [MapType.COUNTRYSIDE]: ['#7d766c', '#6f685e', '#8a8378'],
+    [MapType.URBAN]: ['#6f747c', '#5f646c', '#83888f'],
+    [MapType.DESERT]: ['#b0794a', '#97623a', '#c08c5c'],
+    [MapType.ARCHIPELAGO]: ['#857f72', '#746e61', '#968f80'],
+    [MapType.WINTER]: ['#7f8b99', '#6e7a88', '#93a0ad'],
+};
+interface TerrainItemProps { item: TerrainObject, itemState?: TerrainObject['state'], itemHealth?: number, itemOccupant?: Team | null, itemGarrison?: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }
+const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => {
     if (item.type === 'bridge') {
         const width = item.width || 85;
         const height = item.height || 40;
@@ -3152,6 +2936,17 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
         const burning = item.state === 'burning';
         const life = item.health ?? 0;
         const fade = Math.min(1, life / 300); // sink + flatten over the last ~5s
+        if (item.wreckOf === 'locomotive' || item.wreckOf === 'wagon') return (
+            <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, (seed % 100) / 100 - 0.5, 0]} scale={[1, fade, 1]}>
+                <TrainWreck of={item.wreckOf} />
+                {burning && <Flame position={[0, s * 0.5, s * 0.7]} size={s * 0.9} />}
+                {burning && <Flame position={[s * 0.4, s * 0.4, -s * 0.6]} size={s * 0.6} />}
+                <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <circleGeometry args={[s * 1.7, 14]} />
+                    <meshBasicMaterial color="#0c0a09" transparent opacity={0.4 * fade} depthWrite={false} />
+                </mesh>
+            </group>
+        );
         const tracked = item.wreckOf === UnitType.TANK || item.wreckOf === UnitType.ARTILLERY || item.wreckOf === UnitType.APC;
         return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, yaw, 0]} scale={[1, fade, 1]}>
@@ -3277,112 +3072,24 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
     }
 
     if (item.type === 'hill') {
-        const radius = item.size;
-        const height = 40; // Matches logic
-        const plateauRadius = radius * 0.5;
-        const hillSeed = Math.abs((item.x * 92837111) ^ (item.y * 689287499));
-
-        // Desert: smooth wind-blown dune (hemisphere squashed to gameplay height)
-        if (mapType === MapType.DESERT) {
-            return (
-                <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
-                    {/* Sand tones a shade lighter than the textured ground (the old
-                        burnt-orange dune read as a blob on the new sand) */}
-                    <mesh position={[0, 1, 0]} scale={[radius, height + 4, radius * 0.85]} receiveShadow castShadow>
-                        <sphereGeometry args={[1, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                        <meshStandardMaterial color="#c28d4a" roughness={1} bumpMap={bumpTexture()} bumpScale={0.4} />
-                    </mesh>
-                    {/* Wind ripple crest */}
-                    <mesh position={[radius * 0.25, 1, radius * 0.3]} scale={[radius * 0.55, height * 0.5, radius * 0.4]} castShadow>
-                        <sphereGeometry args={[1, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                        <meshStandardMaterial color="#d1a05c" roughness={1} />
-                    </mesh>
-                </ClickableGroup>
-            );
-        }
-
-        // Winter: snowdrift — same wind-blown dune shape, buried in white
-        if (mapType === MapType.WINTER) {
-            return (
-                <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
-                    <mesh position={[0, 1, 0]} scale={[radius, height + 4, radius * 0.85]} receiveShadow castShadow>
-                        <sphereGeometry args={[1, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                        <meshStandardMaterial color="#e6edf3" roughness={0.9} />
-                    </mesh>
-                    {/* Wind-packed crest catching the light */}
-                    <mesh position={[radius * 0.25, 1, radius * 0.3]} scale={[radius * 0.55, height * 0.5, radius * 0.4]} castShadow>
-                        <sphereGeometry args={[1, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                        <meshStandardMaterial color="#f4f8fb" roughness={0.85} />
-                    </mesh>
-                </ClickableGroup>
-            );
-        }
-
-        // Urban: rubble mound — piled concrete chunks with jutting rebar
-        if (mapType === MapType.URBAN) {
-            return (
-                <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
-                    <mesh position={[0, height * 0.35, 0]} scale={[radius * 0.95, height * 0.75, radius * 0.85]} receiveShadow castShadow>
-                        <dodecahedronGeometry args={[1, 0]} />
-                        <meshStandardMaterial color="#57534e" roughness={1} />
-                    </mesh>
-                    {[0.6, 1.9, 3.3, 4.8].map((a, i) => (
-                        <mesh key={i}
-                            position={[Math.cos(a) * radius * 0.5, height * (0.18 + (hillSeed >> i) % 3 * 0.08), Math.sin(a) * radius * 0.5]}
-                            rotation={[a, a * 2, 0]} castShadow>
-                            <boxGeometry args={[radius * 0.3, radius * 0.14, radius * 0.22]} />
-                            <meshStandardMaterial color={i % 2 === 0 ? '#44403c' : '#6b7280'} roughness={1} />
-                        </mesh>
-                    ))}
-                    {/* Rebar */}
-                    {[1.2, 3.9].map((a, i) => (
-                        <mesh key={i} position={[Math.cos(a) * radius * 0.3, height * 0.7, Math.sin(a) * radius * 0.3]} rotation={[0.4, 0, a]}>
-                            <cylinderGeometry args={[0.35, 0.35, 16]} />
-                            <meshStandardMaterial color="#7c2d12" roughness={1} />
-                        </mesh>
-                    ))}
-                </ClickableGroup>
-            );
-        }
-
-        // Countryside / archipelago: grassy plateau. Tones sit close to the
-        // ground texture (it used to be a lime cone that read as a blob) — the
-        // raised slope catches the sun and casts a shadow, which is what makes
-        // it read as high ground.
-        // The slope and cap wear the map's own ground texture (a brighter
-        // patch of it, so the rise still reads as high ground) instead of a
-        // flat colour — the old lime cone read as a pancake on the turf.
-        const mapKey = mapType === MapType.ARCHIPELAGO ? MapType.ARCHIPELAGO : MapType.COUNTRYSIDE;
         return (
-            <ClickableGroup position={[item.x, height / 2 - 1, item.y]} onCanvasClick={onCanvasClick}>
-                {/* Truncated Cone for Plateau */}
-                <mesh receiveShadow castShadow>
-                    <cylinderGeometry args={[plateauRadius, radius, height, 32]} />
-                    <meshStandardMaterial map={hillTexture(mapKey, 'slope')} color={HILL_TINT_SLOPE} roughness={1} bumpMap={bumpTexture()} bumpScale={0.5} />
-                </mesh>
-                {/* Worn plateau cap */}
-                <mesh position={[0, height / 2 + 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-                    <circleGeometry args={[plateauRadius * 0.85, 24]} />
-                    <meshStandardMaterial map={hillTexture(mapKey, 'cap')} color={HILL_TINT_CAP} roughness={1} />
-                </mesh>
-                {/* Rocky outcrops on the slope */}
-                {[0.9, 2.4, 4.1].map((a, i) => (
-                    <mesh key={i} position={[Math.cos(a) * radius * 0.75, -height * 0.2, Math.sin(a) * radius * 0.75]} castShadow>
-                        <dodecahedronGeometry args={[radius * 0.12, 0]} />
-                        <meshStandardMaterial color="#57534e" roughness={1} />
-                    </mesh>
-                ))}
+            <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
+                <HillMesh hill={item} relief={RELIEF} mapType={mapType} />
             </ClickableGroup>
         );
     } else if (item.type === 'rock') {
         const rockSeed = Math.abs((item.x * 73856093) ^ (item.y * 19349663));
+        const [tone, tone2, tone3] = ROCK_TONES[mapType];
         return (
             <ClickableGroup position={[item.x, item.size / 2, item.y]} onCanvasClick={onCanvasClick}>
-                <mesh castShadow receiveShadow rotation={[0, item.x, 0]} scale={[item.size * 1.05, item.size * 0.6, item.size * 0.95]} geometry={GEO_BOULDER} material={shadedMat('#7d766c')} />
+                <mesh castShadow receiveShadow rotation={[0, item.x, 0]} scale={[item.size * 1.05, item.size * 0.6, item.size * 0.95]} geometry={GEO_BOULDER} material={shadedMat(tone)} />
                 {/* Smaller companion boulders */}
-                <mesh position={[item.size * 0.9, -item.size * 0.25, item.size * 0.4]} rotation={[0, rockSeed % 5, 0]} scale={item.size * 0.45} castShadow geometry={GEO_BOULDER} material={shadedMat('#6f685e')} />
+                <mesh position={[item.size * 0.9, -item.size * 0.25, item.size * 0.4]} rotation={[0, rockSeed % 5, 0]} scale={item.size * 0.45} castShadow geometry={GEO_BOULDER} material={shadedMat(tone2)} />
                 {rockSeed % 2 === 0 && (
-                    <mesh position={[-item.size * 0.8, -item.size * 0.3, -item.size * 0.35]} rotation={[0, rockSeed % 4, 0]} scale={item.size * 0.35} castShadow geometry={GEO_BOULDER} material={shadedMat('#8a8378')} />
+                    <mesh position={[-item.size * 0.8, -item.size * 0.3, -item.size * 0.35]} rotation={[0, rockSeed % 4, 0]} scale={item.size * 0.35} castShadow geometry={GEO_BOULDER} material={shadedMat(tone3)} />
+                )}
+                {mapType === MapType.WINTER && (
+                    <mesh receiveShadow rotation={[0, item.x, 0]} position={[0, item.size * 0.2, 0]} scale={[item.size * 0.86, item.size * 0.46, item.size * 0.78]} geometry={GEO_BOULDER} material={shadedMat('#e9eff5')} />
                 )}
             </ClickableGroup>
         );
@@ -3457,9 +3164,9 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
         }
 
         // Battle damage darkens and scorches the walls as HP falls
-        const wallColor = item.state === 'burning' ? '#3f3a36'
-            : item.state === 'broken' ? '#3f4451'
-            : (seed % 3 === 0 ? '#374151' : seed % 3 === 1 ? '#4b5563' : '#6b7280');
+        const wallColor = item.state === 'burning' ? '#4a433e'
+            : item.state === 'broken' ? '#626775'
+            : ['#a3aab5', '#b59a86', '#8f97a5', '#c2b9a8'][seed % 4];
         const roofProp = seed % 4; // 0 water tank, 1 AC units, 2 antenna, 3 bare
         const hasSetback = h > 52;
         // Always show the counter on a strongpoint (pale when it's still neutral),
@@ -3524,9 +3231,10 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
 
         return (
             <ClickableGroup position={[item.x, h / 2, item.y]} onCanvasClick={onCanvasClick}>
-                <mesh castShadow receiveShadow>
-                    <boxGeometry args={[w, h, d]} />
-                    <meshStandardMaterial color={wallColor} roughness={0.85} />
+                {/* Walls and windows are one mesh in the city's own facade. Every
+                    window used to be a mesh of its own, on one wall only. */}
+                <mesh castShadow receiveShadow position={[0, -h / 2, 0]} scale={[w, h, d]} geometry={cityBlock(h)}>
+                    <meshStandardMaterial color={wallColor} map={facadeTexture()} roughness={0.85} />
                 </mesh>
 
                 {/* ── Occupiable strongpoint fittings ─────────────────────── */}
@@ -3580,26 +3288,6 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
                         <Blinker position={[0, 14, 0]} />
                     </group>
                 )}
-                {/* Window grid — rooms light up amber at night */}
-                {(() => {
-                    const night = getDayFactor() < 0.35 && item.state !== 'burnt';
-                    const rows = Math.max(2, Math.floor(h / 16));
-                    const cols = 3;
-                    const winds = [];
-                    for (let r = 0; r < rows; r++) {
-                        for (let c = 0; c < cols; c++) {
-                            const lit = night && ((seed + r * 7 + c * 13) % 5) < 2;
-                            winds.push(
-                                // Camera-facing (+Z) wall
-                                <mesh key={`${r}-${c}`} position={[(c - 1) * (w / 3.4), (r + 0.7) * (h / (rows + 1)) - h / 2, d / 2 + 0.15]}>
-                                    <boxGeometry args={[w * 0.18, 5, 0.4]} />
-                                    <meshBasicMaterial color={lit ? '#fbbf24' : '#111827'} toneMapped={!lit} />
-                                </mesh>
-                            );
-                        }
-                    }
-                    return winds;
-                })()}
             </ClickableGroup>
         );
     } else {
@@ -3685,6 +3373,26 @@ const TerrainItemInner = ({ item, onCanvasClick, mapType }: { item: TerrainObjec
             </ClickableGroup>
         );
     }
+};
+
+// Puts a prop on the ground where it stands. What lies flat (a wreck, a shell
+// hole) leans with the slope; a house is dug into it, so its downhill wall
+// does not hang in the air.
+const TerrainItemInner = (props: TerrainItemProps) => {
+    const { item } = props;
+    if (item.type === 'hill' || item.type === 'bridge') return <TerrainItemBody {...props} />;
+    let y = lift(item.x, item.y);
+    if (item.type === 'building') {
+        const w = (item.width || 30) / 2, d = (item.height || 30) / 2;
+        y = Math.min(y, lift(item.x - w, item.y - d), lift(item.x + w, item.y - d), lift(item.x - w, item.y + d), lift(item.x + w, item.y + d));
+    }
+    if (y <= 0) return <TerrainItemBody {...props} />;
+    const leans = item.type === 'wreck' || item.type === 'crater' || item.type === 'crate' || item.type === 'barrel';
+    return (
+        <group position={[item.x, y, item.y]} quaternion={leans ? seat(item.x, item.y, new THREE.Quaternion()) : new THREE.Quaternion()}>
+            <group position={[-item.x, 0, -item.y]}><TerrainItemBody {...props} /></group>
+        </group>
+    );
 };
 
 // Terrain only changes on state/health transitions — memoize aggressively.
@@ -3795,15 +3503,15 @@ const Flyover3D = ({ fly }: { fly: any }) => {
 };
 
 // Supply crate: parachutes down, then sits beaconed until claimed or despawned
-const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80' };
+const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80', gold: '#fbbf24' };
 const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
     const color = CRATE_COLORS[crate.type];
     const landed = crate.alt <= 0;
     const fading = crate.life < 240 ? (Math.floor(Date.now() / 200) % 2 === 0 ? 0.4 : 1) : 1; // blink before despawn
     return (
-        <group position={[crate.x, crate.alt, crate.y]}>
-            {/* Crate */}
-            <group rotation={[0, 0.5, 0]}>
+        <group position={[crate.x, crate.alt + lift(crate.x, crate.y), crate.y]}>
+            {/* Gold off the train is a heap, not a parcel */}
+            {crate.type === 'gold' ? <GoldHeap /> : <group rotation={[0, 0.5, 0]}>
                 <mesh position={[0, 4, 0]} castShadow>
                     <boxGeometry args={[10, 8, 10]} />
                     <meshStandardMaterial color="#78350f" roughness={1} transparent opacity={fading} />
@@ -3812,7 +3520,7 @@ const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
                     <boxGeometry args={[10.3, 2.2, 10.3]} />
                     <meshBasicMaterial color={color} toneMapped={false} transparent opacity={fading} />
                 </mesh>
-            </group>
+            </group>}
             {/* Parachute while descending */}
             {!landed && (
                 <group position={[0, 22, 0]}>
@@ -3854,7 +3562,7 @@ const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
         // Thin pulsing designator
         const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.03);
         return (
-            <group position={[laser.x, 0, laser.y]}>
+            <group position={[laser.x, lift(laser.x, laser.y), laser.y]}>
                 <mesh position={[0, 250, 0]}>
                     <cylinderGeometry args={[0.7, 0.7, 500, 6]} />
                     <meshBasicMaterial color="#ef4444" transparent opacity={0.5 + 0.4 * pulse} toneMapped={false} />
@@ -3868,7 +3576,7 @@ const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
     }
     const wobble = 1 + 0.12 * Math.sin(Date.now() * 0.02);
     return (
-        <group position={[laser.x, 0, laser.y]}>
+        <group position={[laser.x, lift(laser.x, laser.y), laser.y]}>
             {/* Core beam */}
             <mesh position={[0, 250, 0]}>
                 <cylinderGeometry args={[3.2 * wobble, 4.2 * wobble, 500, 10]} />
@@ -3888,7 +3596,7 @@ const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
                 <ringGeometry args={[laser.radius * 0.7, laser.radius, 32]} />
                 <meshBasicMaterial color="#bae6fd" transparent opacity={0.5 * endFade} toneMapped={false} depthWrite={false} />
             </mesh>
-            <pointLight position={[0, 25, 0]} color="#bae6fd" intensity={6 * endFade} distance={160} />
+            <GroundGlow radius={laser.radius * 3} color="#7dd3fc" opacity={0.8 * endFade} />
         </group>
     );
 };
@@ -3899,7 +3607,7 @@ const Missile3D = ({ m }: { m: any }) => {
         const angle = Math.atan2(m.velocity.y, m.velocity.x);
         const bob = Math.sin(Date.now() * 0.02) * 1.2;
         return (
-            <group position={[m.current.x, 24 + bob, m.current.y]} rotation={[0, -angle, 0]}>
+            <group position={[m.current.x, 24 + bob + liftAt(m.current.x, m.current.y, 24), m.current.y]} rotation={[0, -angle, 0]}>
                 {/* Fat fuselage with red warhead band */}
                 <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
                     <cylinderGeometry args={[4, 4, 36, 12]} />
@@ -3965,151 +3673,10 @@ const Missile3D = ({ m }: { m: any }) => {
                     <cylinderGeometry args={[4, 4, 15, 8]} />
                     <meshStandardMaterial color="#f97316" emissive="#f97316" />
                 </mesh>
-                <pointLight intensity={2} distance={50} color="#f97316" />
             </group>
         </group>
     );
 }
-
-// Border Line Component
-const BorderLine = React.memo(({ onCanvasClick }: { onCanvasClick: (x: number, y: number) => void }) => {
-    const dashes = [];
-    const centerX = 400;
-    // Z range extended for infinite look
-    for (let z = -1000; z < 2000; z += 40) {
-        dashes.push(
-            <mesh key={z} position={[centerX, 0.5, z]} rotation={[-Math.PI / 2, 0, 0]} onClick={(e) => { e.stopPropagation(); if (onCanvasClick) onCanvasClick(e.point.x, e.point.z); }}>
-                <planeGeometry args={[6, 25]} />
-                <meshStandardMaterial color="white" opacity={0.42} transparent depthWrite={false} />
-            </mesh>
-        );
-    }
-    return <group>{dashes}</group>;
-});
-
-// Woodland framing the playfield on three sides (far edge + both flanks):
-// instanced pines on the strip between the field and the backdrop, so the
-// battlefield sits in a landscape instead of on a bare plane. Two draw calls.
-const TREELINE_COUNT = 150;
-const GEO_FRAME_CONE = new THREE.ConeGeometry(1, 1, 7);
-const GEO_FRAME_TRUNK = new THREE.CylinderGeometry(0.14, 0.2, 1, 6);
-const Treeline = React.memo(({ mapType }: { mapType: MapType }) => {
-    const coneRef = useRef<THREE.InstancedMesh>(null!);
-    const trunkRef = useRef<THREE.InstancedMesh>(null!);
-    const winter = mapType === MapType.WINTER;
-    useEffect(() => {
-        const cone = coneRef.current, trunk = trunkRef.current;
-        if (!cone || !trunk) return;
-        const rnd = lcg(777 + (winter ? 1 : 0));
-        const dummy = new THREE.Object3D();
-        const col = new THREE.Color();
-        const tones = winter
-            ? ['#3b5544', '#2f4a3c', '#46604e']
-            : mapType === MapType.ARCHIPELAGO ? ['#1c6b3a', '#237a3f', '#176030'] : ['#14532d', '#1a5f31', '#0f4726'];
-        for (let i = 0; i < TREELINE_COUNT; i++) {
-            // 60% along the far edge, 20% on each flank; never on the field itself
-            const side = rnd();
-            let x: number, z: number;
-            if (side < 0.6) { x = -320 + rnd() * 1440; z = -40 - rnd() * 150; }
-            else if (side < 0.8) { x = -60 - rnd() * 220; z = -40 + rnd() * 520; }
-            else { x = CANVAS_WIDTH + 60 + rnd() * 220; z = -40 + rnd() * 520; }
-            const h = 34 + rnd() * 40;
-            const r = h * (0.26 + rnd() * 0.1);
-            dummy.position.set(x, h * 0.5 + 6, z);
-            dummy.scale.set(r, h, r);
-            dummy.rotation.set(0, rnd() * Math.PI, 0);
-            dummy.updateMatrix();
-            cone.setMatrixAt(i, dummy.matrix);
-            cone.setColorAt(i, col.set(tones[i % 3]).offsetHSL(0, 0, (rnd() - 0.5) * 0.06));
-            dummy.position.set(x, 4, z);
-            dummy.scale.set(h * 0.28, 10, h * 0.28);
-            dummy.rotation.set(0, 0, 0);
-            dummy.updateMatrix();
-            trunk.setMatrixAt(i, dummy.matrix);
-        }
-        cone.instanceMatrix.needsUpdate = true;
-        if (cone.instanceColor) cone.instanceColor.needsUpdate = true;
-        trunk.instanceMatrix.needsUpdate = true;
-    }, [mapType, winter]);
-    return (
-        <group>
-            <instancedMesh ref={coneRef} args={[GEO_FRAME_CONE, undefined as any, TREELINE_COUNT]} frustumCulled={false} castShadow>
-                <meshStandardMaterial roughness={1} flatShading />
-            </instancedMesh>
-            <instancedMesh ref={trunkRef} args={[GEO_FRAME_TRUNK, undefined as any, TREELINE_COUNT]} frustumCulled={false}>
-                <meshStandardMaterial color={winter ? '#3b2a1a' : '#3f2a14'} roughness={1} />
-            </instancedMesh>
-        </group>
-    );
-});
-
-// Horizon backdrop beyond the playfield: mountains, mesas or a city skyline
-const Backdrop = React.memo(({ mapType }: { mapType: MapType }) => {
-    const items = useMemo(() => {
-        const rand = (i: number, s: number) => { const v = Math.sin(i * 91.7 + s * 47.3) * 43758.5453; return v - Math.floor(v); };
-        // Set back from the field's far edge so the range sits lower in the
-        // default framing and picks up a little haze (it used to fill the top
-        // third of the view as a dark wall right behind the battlefield)
-        // The city skyline stands closer than the mountain range (it should
-        // loom over the streets, not sit on a far horizon)
-        const near = mapType === MapType.URBAN;
-        return Array.from({ length: 16 }, (_, i) => ({
-            x: -350 + rand(i, 1) * 1500,
-            z: near ? -110 - rand(i, 2) * 220 : -190 - rand(i, 2) * 260,
-            h: 80 + rand(i, 3) * 170,
-            w: 50 + rand(i, 4) * 80,
-        }));
-    }, [mapType]);
-
-    if (mapType === MapType.URBAN) {
-        return (
-            <group>
-                {items.map((m, i) => (
-                    <mesh key={i} position={[m.x, m.h / 2, m.z]}>
-                        <boxGeometry args={[m.w, m.h, 30]} />
-                        {/* Pale enough to separate from the smoggy sky: at the
-                            old navy the skyline merged into the backdrop */}
-                        <meshStandardMaterial color="#5d6a86" roughness={1} />
-                    </mesh>
-                ))}
-            </group>
-        );
-    }
-    if (mapType === MapType.DESERT) {
-        return (
-            <group>
-                {items.map((m, i) => (
-                    <mesh key={i} position={[m.x, m.h * 0.35, m.z]}>
-                        <cylinderGeometry args={[m.w * 0.8, m.w * 1.3, m.h * 0.7, 8]} />
-                        <meshStandardMaterial color="#a2603a" roughness={1} />
-                    </mesh>
-                ))}
-            </group>
-        );
-    }
-    // Countryside / archipelago / winter: mountain range with snow caps on the
-    // tall ones — in winter every peak is snowed in and the rock reads colder
-    const winter = mapType === MapType.WINTER;
-    return (
-        <group>
-            {items.map((m, i) => (
-                <group key={i} position={[m.x, 0, m.z]}>
-                    <mesh position={[0, m.h * 0.8, 0]}>
-                        <coneGeometry args={[m.w * 1.5, m.h * 1.6, 7]} />
-                        {/* Blue-grey rock: reads as distance now that the haze no longer does it */}
-                        <meshStandardMaterial color={winter ? '#66768a' : '#56667c'} roughness={1} />
-                    </mesh>
-                    {m.h > (winter ? 85 : 150) && (
-                        <mesh position={[0, m.h * 1.38, 0]}>
-                            <coneGeometry args={[m.w * 0.42, m.h * 0.44, 7]} />
-                            <meshStandardMaterial color="#e2e8f0" roughness={0.9} />
-                        </mesh>
-                    )}
-                </group>
-            ))}
-        </group>
-    );
-});
 
 // -- Sky --
 // A gradient dome replaces the flat clear colour: haze at the horizon, deeper
@@ -4378,7 +3945,9 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
         const blockers = terrain
             .filter(t => t.type === 'river' || t.type === 'bridge')
             .map(t => ({ x: t.x, y: t.y, hw: (t.width || 40) / 2, hh: (t.height || 22) / 2 }));
+        const rail = terrain.find(t => t.type === 'rail')?.rail;
         const inWater = (x: number, z: number, margin: number) =>
+            (!!rail && Math.abs(x - railX(rail, z)) < 12 + margin) ||
             blockers.some(b => Math.abs(x - b.x) < b.hw + margin && Math.abs(z - b.y) < b.hh + margin);
 
         // Grass tufts — dense, colour-varied, some blades standing taller than others
@@ -4394,7 +3963,7 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
                 // The tuft geometry stands ON its origin (base at y=0), so the
                 // instance sits on the ground and scale y IS its height
                 const s = inWater(x, z, 8) ? 0 : 3.2 + rand(i, 3) * 3.4; // still wet after retries → hide
-                dummy.position.set(x, 0, z);
+                dummy.position.set(x, lift(x, z), z);
                 dummy.scale.set(s, s * (1.05 + rand(i, 5) * 0.5), s);
                 dummy.rotation.set(0, rand(i, 4) * Math.PI * 2, 0);
                 dummy.updateMatrix();
@@ -4417,7 +3986,7 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
                     if (!inWater(x, z, 16)) break;
                 }
                 const s = inWater(x, z, 16) ? 0 : 3.5 + rand(i, 13) * 3.5; // still wet after retries → hide
-                dummy.position.set(x, s * 0.55, z);
+                dummy.position.set(x, s * 0.55 + lift(x, z), z);
                 dummy.scale.set(s * 1.3, s, s * 1.3);
                 dummy.rotation.set(0, rand(i, 14) * Math.PI * 2, 0);
                 dummy.updateMatrix();
@@ -4441,202 +4010,21 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
     );
 });
 
-// -- Ground texture --
-// Procedural, painted once per map on a canvas: a base tone, soft large and
-// medium blotches (what used to be 46 separate flat "spot" meshes — now baked,
-// 46 fewer draw calls and no hard circle edges) and fine grain. A shared small
-// grey noise tile rides as bumpMap so the sun catches relief. One colour tile
-// spans GROUND_TILE world units — more than the playfield — so no repeat is
-// visible where the player looks; tiles wrap seamlessly beyond it.
-const GROUND_TILE = 1000;
-// `contrast` scales every blotch's alpha: snow wants whisper-soft shading
-// (strong patches read as dirty slush), turf can take more.
-const GROUND_PALETTE: Record<MapType, { base: string; light: string; dark: string; accent: string; grain: number; contrast: number; streaks?: boolean }> = {
-    [MapType.COUNTRYSIDE]: { base: '#3f6e1e', light: '#56902a', dark: '#2a4c13', accent: '#6b7a2e', grain: 14, contrast: 1.1 },
-    [MapType.URBAN]:       { base: '#4e555e', light: '#5d656f', dark: '#3d434b', accent: '#666a6a', grain: 10, contrast: 0.8 },
-    [MapType.DESERT]:      { base: '#bf8a4e', light: '#dcab6c', dark: '#9a6a36', accent: '#d29a58', grain: 12, contrast: 0.9, streaks: true },
-    [MapType.ARCHIPELAGO]: { base: '#237543', light: '#32924f', dark: '#195a30', accent: '#bfa060', grain: 12, contrast: 1.0 },
-    [MapType.WINTER]:      { base: '#dfe6ec', light: '#f4f8fb', dark: '#c6d2dc', accent: '#d3dde5', grain: 5, contrast: 0.45, streaks: true },
-};
-
-
-// One small greyscale noise tile, painted over each ground texture through a
-// repeating pattern. Built once for every map.
-let GRAIN_TILE: HTMLCanvasElement | null = null;
-const grainTile = (): HTMLCanvasElement => {
-    if (GRAIN_TILE) return GRAIN_TILE;
-    const N = 128;
-    const cv = document.createElement('canvas');
-    cv.width = N; cv.height = N;
-    const ctx = cv.getContext('2d')!;
-    const img = ctx.createImageData(N, N);
-    const rnd = lcg(24680);
-    for (let i = 0; i < img.data.length; i += 4) {
-        const v = 108 + Math.round(rnd() * 40);
-        img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    GRAIN_TILE = cv;
-    return cv;
-};
-
-const GROUND_TEX_CACHE = new Map<MapType, THREE.CanvasTexture | null>();
-const groundTexture = (map: MapType): THREE.CanvasTexture | null => {
-    if (GROUND_TEX_CACHE.has(map)) return GROUND_TEX_CACHE.get(map)!;
-    let tex: THREE.CanvasTexture | null = null;
-    if (typeof document !== 'undefined') {
-        const S = 1024;
-        const cv = document.createElement('canvas');
-        cv.width = S; cv.height = S;
-        const ctx = cv.getContext('2d');
-        if (ctx) {
-            const p = GROUND_PALETTE[map];
-            const rnd = lcg(0x9e3779b9 ^ (map.length * 977));
-            ctx.fillStyle = p.base;
-            ctx.fillRect(0, 0, S, S);
-            // Soft blotch, drawn wrapped so the tile seams vanish
-            const blot = (x: number, y: number, r: number, color: string, a: number, sx = 1, sy = 1) => {
-                for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
-                    const cx = x + ox * S, cy = y + oy * S;
-                    if (cx + r * sx < 0 || cx - r * sx > S || cy + r * sy < 0 || cy - r * sy > S) continue;
-                    ctx.save();
-                    ctx.translate(cx, cy);
-                    ctx.scale(sx, sy);
-                    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-                    g.addColorStop(0, color);
-                    g.addColorStop(1, 'rgba(0,0,0,0)');
-                    ctx.globalAlpha = Math.min(1, a * p.contrast);
-                    ctx.fillStyle = g;
-                    ctx.fillRect(-r, -r, r * 2, r * 2);
-                    ctx.restore();
-                }
-            };
-            // Large patches: broad light/dark ground variation
-            for (let i = 0; i < 26; i++)
-                blot(rnd() * S, rnd() * S, 90 + rnd() * 150, i % 2 ? p.light : p.dark, 0.35 + rnd() * 0.2, 1 + rnd() * 0.6, 1);
-            // Medium patches: turf clumps / worn earth
-            for (let i = 0; i < 160; i++)
-                blot(rnd() * S, rnd() * S, 18 + rnd() * 40, rnd() < 0.5 ? p.light : p.dark, 0.25 + rnd() * 0.25);
-            // Accent flecks (straw / sand / frost)
-            for (let i = 0; i < 90; i++)
-                blot(rnd() * S, rnd() * S, 6 + rnd() * 14, p.accent, 0.2 + rnd() * 0.25);
-            // Wind streaks for sand and snow: long low ellipses
-            if (p.streaks)
-                for (let i = 0; i < 70; i++)
-                    blot(rnd() * S, rnd() * S, 40 + rnd() * 90, rnd() < 0.5 ? p.light : p.dark, 0.18 + rnd() * 0.18, 2.2 + rnd() * 1.6, 0.18);
-            // Fine grain, painted through a small cached noise tile rather than
-            // a per-pixel pass: the old loop walked 1M pixels (plus a
-            // getImageData/putImageData round trip) on the first mount of a
-            // map, which is dead time before the first frame.
-            ctx.globalCompositeOperation = 'overlay';
-            ctx.globalAlpha = Math.min(1, p.grain / 14);
-            const pat = ctx.createPattern(grainTile(), 'repeat');
-            if (pat) { ctx.fillStyle = pat; ctx.fillRect(0, 0, S, S); }
-            ctx.globalAlpha = 1;
-            ctx.globalCompositeOperation = 'source-over';
-            tex = new THREE.CanvasTexture(cv);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-            tex.anisotropy = 8; // the camera looks across the ground at ~45°
-        }
-    }
-    GROUND_TEX_CACHE.set(map, tex);
-    return tex;
-};
-
-// Hill materials reuse the ground texture at a different repeat (a texture's
-// repeat is per-texture state, so each use gets its own clone). Colour > 1
-// brightens the sampled turf — hills must still read as higher ground.
-const HILL_TINT_SLOPE = new THREE.Color(1.32, 1.36, 1.12);
-const HILL_TINT_CAP = new THREE.Color(1.12, 1.16, 0.98);
-const HILL_TEX_CACHE = new Map<string, THREE.Texture | null>();
-const hillTexture = (map: MapType, part: 'slope' | 'cap'): THREE.Texture | null => {
-    const key = `${map}:${part}`;
-    if (HILL_TEX_CACHE.has(key)) return HILL_TEX_CACHE.get(key)!;
-    const base = groundTexture(map);
-    let t: THREE.Texture | null = null;
-    if (base) {
-        t = base.clone();
-        // slope: wrap the pattern around the cone a few times, squash it vertically;
-        // cap: a single patch of the pattern across the disc
-        if (part === 'slope') t.repeat.set(0.7, 0.15); else t.repeat.set(0.12, 0.12);
-        t.offset.set(0.31, 0.47);
-        t.needsUpdate = true;
-    }
-    HILL_TEX_CACHE.set(key, t);
-    return t;
-};
-
-let BUMP_TEX: THREE.CanvasTexture | null | undefined;
-const bumpTexture = (): THREE.CanvasTexture | null => {
-    if (BUMP_TEX !== undefined) return BUMP_TEX;
-    BUMP_TEX = null;
-    if (typeof document !== 'undefined') {
-        const S = 256;
-        const cv = document.createElement('canvas');
-        cv.width = S; cv.height = S;
-        const ctx = cv.getContext('2d');
-        if (ctx) {
-            const rnd = lcg(12345);
-            ctx.fillStyle = '#808080';
-            ctx.fillRect(0, 0, S, S);
-            // Wrapped soft bumps at two scales, then grain
-            const bump = (x: number, y: number, r: number, v: number, a: number) => {
-                for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
-                    const cx = x + ox * S, cy = y + oy * S;
-                    if (cx + r < 0 || cx - r > S || cy + r < 0 || cy - r > S) continue;
-                    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-                    g.addColorStop(0, 'rgba(' + v + ',' + v + ',' + v + ',' + a + ')');
-                    g.addColorStop(1, 'rgba(' + v + ',' + v + ',' + v + ',0)');
-                    ctx.fillStyle = g;
-                    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-                }
-            };
-            for (let i = 0; i < 120; i++) bump(rnd() * S, rnd() * S, 10 + rnd() * 26, rnd() < 0.5 ? 40 : 215, 0.5);
-            for (let i = 0; i < 400; i++) bump(rnd() * S, rnd() * S, 3 + rnd() * 7, rnd() < 0.5 ? 30 : 225, 0.5);
-            const img = ctx.getImageData(0, 0, S, S);
-            const d = img.data;
-            for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 40; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
-            ctx.putImageData(img, 0, 0);
-            BUMP_TEX = new THREE.CanvasTexture(cv);
-            BUMP_TEX.wrapS = BUMP_TEX.wrapT = THREE.RepeatWrapping;
-            BUMP_TEX.anisotropy = 4;
-        }
-    }
-    return BUMP_TEX;
-};
-
 const GROUND_SIZE = 9000; // far larger than the field: the edge used to show as a hard horizon line once the haze thinned
 const GroundPlane = React.memo(({ onCanvasClick, targetingInfo, mapType }: { onCanvasClick: (x: number, y: number) => void, targetingInfo: { team: Team, type: UnitType } | null, mapType: MapType }) => {
-    const material = useMemo(() => {
-        const map = groundTexture(mapType);
-        const bump = bumpTexture();
-        if (map) map.repeat.set(GROUND_SIZE / GROUND_TILE, GROUND_SIZE / GROUND_TILE);
-        // The bump tile is ~40 world units, the colour tile 1000: three applies
-        // each map's own repeat, so the bump texture gets its own clone
-        let bumpMap: THREE.Texture | null = null;
-        if (bump) {
-            bumpMap = bump.clone();
-            bumpMap.repeat.set(GROUND_SIZE / 40, GROUND_SIZE / 40);
-            bumpMap.needsUpdate = true;
-        }
-        return new THREE.MeshStandardMaterial({
-            color: map ? '#ffffff' : GROUND_PALETTE[mapType].base,
-            map,
-            bumpMap,
-            bumpScale: mapType === MapType.WINTER ? 0.35 : mapType === MapType.URBAN ? 0.3 : 0.7,
-            // Snow is the one ground that should catch a little light
-            roughness: mapType === MapType.WINTER ? 0.82 : 1,
-        });
+    // The archipelago's ground ends at the coast; everywhere else it runs on
+    // under the hills far past anything the camera can see.
+    const geo = useMemo(() => {
+        const [w, d] = mapType === MapType.ARCHIPELAGO ? [CANVAS_WIDTH + 62, 464] : [GROUND_SIZE, GROUND_SIZE];
+        return worldUV(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(CANVAS_WIDTH / 2, -1, mapType === MapType.ARCHIPELAGO ? 264 : CANVAS_HEIGHT / 2));
     }, [mapType]);
-    useEffect(() => () => { material.bumpMap?.dispose(); material.dispose(); }, [material]);
+    useEffect(() => () => geo.dispose(), [geo]);
 
     return (
         <mesh
-            rotation={[-Math.PI / 2, 0, 0]}
-            position={[CANVAS_WIDTH / 2, -1, CANVAS_HEIGHT / 2]}
+            geometry={geo}
             receiveShadow
-            material={material}
+            material={landMaterial(mapType, false)}
             onClick={(e) => {
                 e.stopPropagation();
                 onCanvasClick(e.point.x, e.point.z);
@@ -4655,9 +4043,7 @@ const GroundPlane = React.memo(({ onCanvasClick, targetingInfo, mapType }: { onC
                 }
             }}
             onPointerOut={() => document.body.style.cursor = 'default'}
-        >
-            <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
-        </mesh>
+        />
     );
 });
 
@@ -4670,17 +4056,69 @@ const TMP_SUN_COLOR = new THREE.Color();
 const NIGHT_SKY_COLOR = new THREE.Color('#0b1026');
 const SUNSET_COLOR = new THREE.Color('#ffc98a');
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
+// ── Home framing ────────────────────────────────────────────────────────────
+// The view a battle opens on, and the one "reset" returns to. It used to be one
+// fixed point 735 units up and out, which on a wide screen left a third of the
+// picture to empty ground and drew the armies small. Now the camera comes as
+// close as the shape of the window allows with the whole field still in it.
+const FOV = 45;
+const HOME_TARGET = [CANVAS_WIDTH / 2, 0, 262] as [number, number, number];
+const HOME_PITCH = THREE.MathUtils.degToRad(49);
+const homeDistance = (aspect: number): number => {
+    const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const s = Math.sin(HOME_PITCH), c = Math.cos(HOME_PITCH);
+    let need = 0;
+    // Field corners that have to be in frame, and how far up the picture the
+    // far ones may sit (the scoreboard is up there)
+    for (const [z, limit] of [[HORIZON_Y - 8, 0.74], [CANVAS_HEIGHT + 4, 0.97]] as const) {
+        const back = HOME_TARGET[2] - z; // distance beyond the target, along the ground
+        // view-space depth = dist + back * c, height = back * s, half width = 400 + margin
+        need = Math.max(need, Math.abs(back) * s / (tan * limit) - back * c, (CANVAS_WIDTH / 2 + 14) / (tan * aspect * 0.985) - back * c);
+    }
+    return Math.min(1250, need);
+};
+
+// Applies the framing on mount and again when the window changes shape, unless
+// the player has moved the camera since.
+const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
+    const { camera, size } = useThree();
+    const home = useRef<THREE.Vector3 | null>(null);
+    useEffect(() => {
+        const frame = () => {
+            const c = controls.current;
+            if (!c) return false;
+            const moved = home.current && camera.position.distanceTo(home.current) > 1;
+            const d = homeDistance(size.width / Math.max(1, size.height));
+            home.current = new THREE.Vector3(HOME_TARGET[0], HOME_TARGET[1] + d * Math.sin(HOME_PITCH), HOME_TARGET[2] + d * Math.cos(HOME_PITCH));
+            // What reset() returns to, even when the view itself is left alone
+            c.target0.set(...HOME_TARGET);
+            c.position0.copy(home.current);
+            if (!moved) c.reset();
+            return true;
+        };
+        if (frame()) return;
+        // OrbitControls mounts async inside the R3F canvas, so retry briefly
+        const t = setInterval(() => { if (frame()) clearInterval(t); }, 50);
+        return () => clearInterval(t);
+    }, [camera, size.width, size.height, controls]);
+    return null;
+};
+
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
+    setPlainLand(fx === 'low');
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
     if (simNow !== undefined) SIM_NOW = simNow;
+    RELIEF = reliefOf(terrain);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
     // clamp it on update); pan slides target + camera along the screen-right
     // axis projected on the ground plane, with the target kept on the map.
     const controlsRef = useRef<any>(null);
+    const unitsRef = useRef(units);
+    unitsRef.current = units;
 
     // Shell-shock post effects — one set per mount, uniforms driven by ShockDriver
     const shockFx = useMemo(makeShockFx, []);
@@ -4710,8 +4148,37 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 cam.position.add(c.target.clone().sub(before)); // apply the clamped delta
                 c.update();
             },
-            reset: () => { controlsRef.current?.reset(); },
-            state: () => { const c = controlsRef.current; return c ? { dist: c.object.position.distanceTo(c.target), tx: c.target.x, tz: c.target.z } : null; },
+            reset: () => {
+                const c = controlsRef.current;
+                if (!c) return;
+                // OrbitControls keeps its momentum through a reset and swings away again:
+                // an update without damping spends it first
+                c.enableDamping = false;
+                c.update();
+                c.reset();
+                c.enableDamping = true;
+            },
+            state: () => { const c = controlsRef.current; return c ? { dist: c.object.position.distanceTo(c.target), tx: c.target.x, tz: c.target.z, az: c.getAzimuthalAngle(), pol: c.getPolarAngle() } : null; },
+            // Where a spot on the field is in the window, for HUD that points at it
+            onScreen: (x: number, y: number) => {
+                const c = controlsRef.current;
+                return c?.domElement ? inWindow(c.object, c.domElement, x, y) : null;
+            },
+            // The unit a click at this window position is meant for: the nearest one,
+            // if it is within `slack` pixels or its own size
+            unitNear: (px: number, py: number, slack: number) => {
+                const c = controlsRef.current;
+                if (!c?.domElement) return null;
+                let best: Unit | null = null, bestD = Infinity;
+                for (const u of unitsRef.current) {
+                    if (u.health <= 0 || u.boarded || isTrap(u)) continue;
+                    const at = unitInWindow(c.object, c.domElement, u);
+                    if (!at) continue;
+                    const d = Math.hypot(at.x - px, at.y - py);
+                    if (d < bestD && d <= Math.max(slack, u.width * 0.5 * at.px)) { best = u; bestD = d; }
+                }
+                return best;
+            },
             // Jump the view to a world x (minimap click) — world-axis move, so it
             // stays correct however the camera is orbited
             panTo: (x: number) => {
@@ -4724,14 +4191,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 c.update();
             },
         };
-        // Snapshot the initial framing so reset() returns exactly here.
-        // OrbitControls mounts async inside the R3F canvas, so retry briefly.
-        const save = setInterval(() => {
-            if (controlsRef.current) { controlsRef.current.saveState(); clearInterval(save); }
-        }, 100);
         onCameraApi?.(api);
         (window as any).__ewCam = api;
-        return () => clearInterval(save);
     }, [onCameraApi]);
 
     // Day/night factor blended on top of the weather palette.
@@ -4791,7 +4252,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     // networkidle-based e2e waits from ever settling. Three maps soft->PCF
     // internally anyway, so the render output is identical.
     return (
-        <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: 45, near: 1, far: 6000 }} gl={{ toneMappingExposure: 1.12 }} onCreated={(s) => { (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
+        <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: FOV, near: 1, far: 6000 }} gl={{ toneMappingExposure: 1.12 }} onCreated={(s) => { (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
             {/* Fallback clear colour behind the dome (near/far widened for it:
                 near 1 also buys depth precision for the ground decals) */}
             <color attach="background" args={[skyColor]} />
@@ -4839,8 +4300,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             <primitive object={sunTarget} position={[CANVAS_WIDTH / 2, 0, CANVAS_HEIGHT / 2]} />
 
             {/* Backdrop and clouds sit outside the shake rig — the horizon shouldn't rattle */}
-            <Backdrop mapType={mapType} />
-            {fx !== 'low' && mapType !== MapType.URBAN && mapType !== MapType.DESERT && <Treeline mapType={mapType} />}
+            <Country mapType={mapType} terrain={terrain} fx={fx} />
             {fx !== 'low' && weather !== 'fog' && <Clouds tint={cloudTint} opacity={weather === 'clear' ? 1 : 0.8} />}
 
             <ShakeRig shake={shake}>
@@ -4858,14 +4318,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                         />
                     </mesh>
                 ))}
-                <BorderLine onCanvasClick={onCanvasClick} />
                 {capture && <CapturePoint3D cap={capture} />}
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
                 {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
 
+                <Railway terrain={terrain} mapType={mapType} fx={fx} />
+                {trainRef && <Train trainRef={trainRef} />}
                 {terrain.map(t => {
-                    if (t.type === 'river') return null; // Skip old river segments
+                    if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway
                     return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
                 })}
 
@@ -4878,7 +4339,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <InstancedParticles particles={particles} />
                 <InstancedDecals particles={particles} />
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
-                <FireLayer particles={particles} />
+                <FireLayer particles={particles} lift={liftAt} />
 
                 {flyovers.map(f => <Flyover3D key={f.id} fly={f} />)}
 
@@ -4895,7 +4356,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 appear mirrored and disorient the player. */}
             <OrbitControls
                 ref={controlsRef}
-                target={[CANVAS_WIDTH / 2, 0, CANVAS_HEIGHT / 2]}
+                target={HOME_TARGET}
                 maxPolarAngle={Math.PI / 2.1}
                 minAzimuthAngle={-Math.PI / 2}
                 maxAzimuthAngle={Math.PI / 2}
@@ -4907,6 +4368,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 mouseButtons={{ LEFT: undefined as any, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
                 onChange={(e) => { if (e) (window as any).__ewCamAz = (e.target as any).getAzimuthalAngle(); }}
             />
+
+            <HomeFrame controls={controlsRef} />
 
             <BoxSelect units={units} selectTeam={selectTeam} disabled={!!targetingInfo} onBoxSelect={onBoxSelect} onMarquee={onMarquee} onDragStart={onDragStart} />
 

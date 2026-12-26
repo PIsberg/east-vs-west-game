@@ -37,8 +37,8 @@ export const ServiceCard: React.FC<{ career: Career; compact: boolean }> = ({ ca
   if (career.battles === 0) return null;
   const rank = rankOf(career.xp);
   return (
-    <div data-testid="service-card" data-xp={career.xp} className={`bg-black/70 backdrop-blur-sm rounded-lg border border-stone-600 max-w-full ${compact ? 'px-2 py-1' : 'p-3'}`}>
-      <div className="flex items-center gap-3">
+    <div data-testid="service-card" data-xp={career.xp} className={`w-full rounded-lg ${compact ? 'px-2 py-1 bg-stone-950/80 border border-stone-600' : 'px-3 py-2 bg-black/40 flex items-center gap-4'}`}>
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         <Insignia index={rank.index} size={compact ? 24 : 44} />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-4 whitespace-nowrap">
@@ -46,13 +46,13 @@ export const ServiceCard: React.FC<{ career: Career; compact: boolean }> = ({ ca
             <span className="font-mono text-[10px] text-stone-400">{career.xp}{rank.next !== null && ` / ${rank.next}`} XP</span>
           </div>
           <div className="my-1"><XpBar frac={rank.frac} /></div>
-          {!compact && <div className="text-[10px] text-stone-400 whitespace-nowrap">
+          {!compact && <div className="font-sans text-[11px] text-stone-300 whitespace-nowrap">
             {career.battles} battles · {career.wins} won · best run {career.bestStreak} · {career.kills} kills
           </div>}
         </div>
       </div>
       {!compact && (
-        <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+        <div className="flex flex-wrap justify-center gap-1.5 w-[242px] shrink-0">
           {MEDALS.map(m => <MedalDisc key={m.id} icon={m.icon} won={career.medals.includes(m.id)} title={`${m.name}: ${m.how}`} size="w-7 h-7 text-sm" />)}
         </div>
       )}
@@ -84,7 +84,7 @@ export const DebriefCard: React.FC<{ debrief: Debriefing; compact: boolean }> = 
         </div>
       </div>
       {promoted && step === 2 && <div data-testid="promoted" className="callout-hold mt-2 text-center font-display font-bold uppercase tracking-[0.2em] text-amber-300">Promoted to {to.name}</div>}
-      <ul className={`text-stone-300 ${compact ? 'mt-1 text-[11px] leading-snug' : 'mt-2 text-xs space-y-0.5'}`}>
+      <ul className={`font-sans text-stone-300 ${compact ? 'mt-1 text-[11px] leading-snug' : 'mt-2 text-xs space-y-0.5'}`}>
         {debrief.gains.map(g => (
           <li key={g.label} className="flex justify-between gap-4 whitespace-nowrap"><span className="truncate">{g.label}</span><span className="font-mono text-amber-300">+{g.xp}</span></li>
         ))}
@@ -94,7 +94,7 @@ export const DebriefCard: React.FC<{ debrief: Debriefing; compact: boolean }> = 
           {debrief.medals.map((m, i) => (
             <span key={m.id} data-medal={m.id} title={m.how} className="medal-in flex items-center gap-1.5" style={{ animationDelay: `${1.6 + i * 0.25}s` }}>
               <MedalDisc icon={m.icon} won title={m.how} size="w-8 h-8 text-base" />
-              {!compact && <span className="text-[10px] uppercase tracking-wide text-amber-200">{m.name}</span>}
+              {!compact && <span className="font-display text-[11px] uppercase tracking-wide text-amber-200">{m.name}</span>}
             </span>
           ))}
         </div>

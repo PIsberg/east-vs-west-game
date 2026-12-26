@@ -17,8 +17,8 @@ const puppeteer = require('puppeteer-core');
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
   await new Promise(r => setTimeout(r, 1000));
   // Spawn a couple of West units incl. a heli (air-cross rendering)
-  for (const t of ['SQUAD', 'TANK', 'HELI']) {
-    await p.evaluate(x => { const btn = Array.from(document.querySelectorAll('button')).filter(b2 => b2.getAttribute('title') === x)[0]; if (btn) btn.click(); }, t);
+  for (const t of ['SOLDIER', 'TANK', 'HELICOPTER']) {
+    await p.click(`[data-unit="${t}"][data-team="WEST"]`);
     await new Promise(r => setTimeout(r, 150));
   }
   // East dots via the debug spawn hook: this test probes MINIMAP RENDERING,

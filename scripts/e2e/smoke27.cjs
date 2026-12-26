@@ -52,7 +52,9 @@ const puppeteer = require('puppeteer-core');
   const sample = async (team, type) => {
     await p.evaluate((t, z) => { __ewCam.reset(); __ewCam.panTo(t === 'WEST' ? 80 : 720); __ewCam.zoom(z); }, team, type === 'TANK' ? 0.45 : 0.25);
     await new Promise(r => setTimeout(r, 1500));
-    const spots = await p.evaluate((team, type) => {
+    // Everybody stands on 'hold', but a man still finds himself cover first, and he
+    // walks out of the box while the others are being photographed: aim at each one anew
+    const spots = () => p.evaluate((team, type) => {
       const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0].getBoundingClientRect();
       return __ewDebug.unitList.filter(u => u.team === team && u.type === type).map(u => {
         const v = __ewCamObj.position.clone().set(u.position.x, type === 'TANK' ? 8 : 11, u.position.y).project(__ewCamObj);
@@ -61,7 +63,9 @@ const puppeteer = require('puppeteer-core');
       }).filter(s => s.on);
     }, team, type);
     let best = null;
-    for (const at of spots) {
+    for (let i = 0, n = (await spots()).length; i < 3 * n && !(best >= MIN_LEAN); i++) {
+      const at = (await spots())[i % n];
+      if (!at) continue;
       const lean = await leanAt(at, at.r, team === 'WEST' ? 1 : -1);
       if (best === null || lean > best) best = lean;
     }

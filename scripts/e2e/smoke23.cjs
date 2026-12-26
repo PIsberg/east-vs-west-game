@@ -84,12 +84,12 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   // The guest commands EAST and must have ITS spawn panel visible — a stale
   // single-player cpuLevel pref used to hide BOTH panels on the guest.
   const guestButtons = await guest.evaluate(() =>
-    Array.from(document.querySelectorAll('button')).filter(x => ['SQUAD', 'TANK', 'SNIPER'].includes(x.getAttribute('title'))).length);
+    Array.from(document.querySelectorAll('button')).filter(x => ['SOLDIER', 'TANK', 'SNIPER'].includes(x.dataset.unit)).length);
   if (guestButtons === 0) { console.error('FAIL\n - guest has no spawn buttons (stale cpuLevel pref hid its panel)'); process.exit(1); }
 
   // The host plays Classic, so the guest's own Asymmetric setting must not take
   // the satellite and the cruise missile off its panel.
-  const classicOnly = await guest.evaluate(() => ['SAT LASER', 'CRUISE'].filter(t => document.querySelector(`button[title="${t}"]`)));
+  const classicOnly = await guest.evaluate(() => ['SATELLITE', 'CRUISE'].filter(t => document.querySelector(`button[data-unit="${t}"]`)));
 
   // Headless lockstep rates swing wildly with machine load (2-40 ticks/s),
   // so poll for tick milestones instead of sleeping fixed amounts. Both tabs
@@ -113,7 +113,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const hostSpawn = await host.evaluate(() => window.__ewDebug.spawnNet('TANK'));
   const guestSpawn = await guest.evaluate(() => window.__ewDebug.spawnNet('SOLDIER'));
   // ...and once through the button a player presses
-  await guest.evaluate(() => document.querySelector('button[title="SNIPER"]').click());
+  await guest.evaluate(() => document.querySelector('button[data-unit="SNIPER"]').click());
   // Run until both sims cross at least two 150-tick checksum checkpoints
   const deepEnough = await bothPast(320, 120000);
   const ticksA2 = await tickOf(host), ticksB2 = await tickOf(guest);

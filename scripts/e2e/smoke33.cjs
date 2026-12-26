@@ -12,7 +12,7 @@
  *   - The heading and both buttons of the end screen can be seen and pressed at
  *     desktop and phone size (on phones they used to lie outside the canvas).
  *   - Duration is time fought: a pause does not count, on the end screen or in
- *     the match history.
+ *     the match history, nor against a timed challenge.
  *   - Fireworks fly for a win, not for a loss, and not under reduced motion.
  */
 const puppeteer = require('puppeteer-core');
@@ -100,7 +100,7 @@ const PORT = process.env.EW_PORT || 3000;
       await new Promise(r => setTimeout(r, 6000));
       await press('Resume');
       await p.evaluate(() => __ewDebug.setScore('EAST', 40));
-      await p.waitForFunction(t => __ewDebug.tickCount > t + 420, { timeout: 90000 }, await p.evaluate(() => __ewDebug.tickCount)); // the score is sampled now and then
+      await p.evaluate(() => __ewDebug.fastForward(420)); // the score is sampled now and then
       await p.evaluate(() => __ewDebug.setScore('WEST', 90));
     },
   });
@@ -115,6 +115,24 @@ const PORT = process.env.EW_PORT || 3000;
   check(loss.career?.streak === 0 && loss.career?.bestStreak === 3 && loss.career?.wins === 5 && loss.career?.battles === 10, `a loss was filed as ${JSON.stringify(loss.career)}`);
   check(loss.career?.xp === 560 + sum(loss.gains) && sum(loss.gains) >= 60, `a loss paid ${JSON.stringify(loss.gains)}, record went 560 -> ${loss.career?.xp}`);
   check(loss.lit === 0, 'fireworks for a defeat');
+
+  // A timed challenge counts time fought, not time on the clock (#73)
+  {
+    const p = await b.newPage();
+    await p.setRequestInterception(true);
+    p.on('request', r => /crazygames/i.test(new URL(r.url()).hostname) ? r.abort() : r.continue());
+    await p.setViewport({ width: 1200, height: 760 });
+    await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low'); });
+    await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=4242`, { waitUntil: 'load', timeout: 60000 });
+    const press = (t, where) => p.waitForFunction((t, w) => { const el = [...document.querySelectorAll(w + ' button')].find(x => x.textContent.trim().startsWith(t)); el?.click(); return !!el; }, { timeout: 60000 }, t, where);
+    await press('Blitzkrieg', 'body');
+    await p.waitForFunction(() => window.__ewDebug?.tickCount > 5, { timeout: 60000 });
+    await press('Pause', '[data-testid="hud-header"]');
+    await new Promise(r => setTimeout(r, 6000));
+    const c = await p.evaluate(() => ({ left: Number(/(\d+)s/.exec(document.querySelector('[data-testid="challenge-chip"]').textContent)[1]), fought: __ewDebug.tickCount / 75 }));
+    check(Math.abs(300 - c.fought - c.left) <= 2, `${c.fought.toFixed(1)}s fought and 6s paused leave ${c.left}s of a 300s challenge`);
+    await p.close();
+  }
 
   const hotseat = await battle({ cpu: 'off' });
   check(hotseat.career === null && hotseat.gains.length === 0, `hotseat filed ${JSON.stringify(hotseat.career)}`);

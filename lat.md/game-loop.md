@@ -30,6 +30,30 @@ holds the sim ms it fired per side (once per side per match, CTF excluded),
 and both lockstep peers fire it on the same tick because it reads sim state
 only. The march's tension layer keys off it too. Covered by smoke24.
 
+## Counter-offensives
+
+Each quarter of a win the foe gains launches the trailing side's reserves,
+free: a barrage on enemies in its own half, then a battle group that arrives
+together under the rally surge. Late breakthroughs count double, then triple.
+
+The rules are pure functions in `counterOffensive.ts`; the tick applies them in
+the same place as [[game-loop#Match point]], and `counterRef` is part of the
+checksum. They exist because the first big fight used to decide every match.
+Off in challenges and CTF. Covered by smoke37; tune with
+`scripts/match-harness.cjs`, never by feel.
+
+## The gold train
+
+Every minute and a half a train with three wagons of gold runs down the front.
+Men on foot rob it, mines and heavy fire derail it, and it blocks flat fire
+and foot traffic while it passes.
+
+The line and the numbers are pure functions in `goldTrain.ts`; the state is
+`trainRef`, part of the checksum. The track is a `rail` terrain object laid by
+[[map-system#Terrain generation]], which keeps everything else off it, and
+drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
+smoke38.
+
 ## War Cards
 
 Three times a match both sides are dealt three cards and keep one. The rules

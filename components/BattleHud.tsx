@@ -1,6 +1,7 @@
 import React from 'react';
 import { Team, GameState, GameMode } from '../types';
 import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
+import { COUNTER_STEP } from '../counterOffensive';
 import { CardsInPlay } from './WarCards';
 
 // Heads-up display drawn over the battlefield: the scoreboard and the
@@ -18,7 +19,9 @@ export const teamText = (team: Team, cb?: boolean) =>
 /**
  * Both sides' standing. Each bar grows from its own edge toward the middle:
  * in points mode a full bar is a win, in base-HP mode it is the health your
- * base has left. The notch marks match point.
+ * base has left. The gold notch marks match point; the faint ones are where the
+ * side falling behind gets a counter-offensive (gs.pointsMult is set only when
+ * those rules are on).
  */
 export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: boolean; cb: boolean }> = ({ gs, mode, compact, cb }) => {
   if (mode === 'ctf') return null; // the flag clock is that mode's scoreboard
@@ -50,6 +53,10 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
             className="absolute inset-y-0"
             style={{ [west ? 'left' : 'right']: 0, width: `${frac * 100}%`, background: !west && cb ? EAST_BAR_CB : TEAM_BAR[t], transition: 'width 450ms cubic-bezier(.2,.9,.3,1)' }}
           />
+          {gs.pointsMult && Array.from({ length: Math.ceil(100 / COUNTER_STEP) - 1 }, (_, i) => (
+            <div key={i} data-testid="counter-notch" className="absolute inset-y-0 w-px bg-white/35" style={{ left: `${(i + 1) * COUNTER_STEP}%` }} />
+          ))}
+          {!compact && <span className="absolute inset-y-0 px-1.5 flex items-center font-mono score-num text-[9px] font-bold text-white/90" style={{ [west ? 'right' : 'left']: 0, textShadow: '0 1px 2px #000' }}>${Math.floor(gs.money[t])}</span>}
           <div className="absolute inset-y-0 w-px bg-amber-300/80" style={{ [west ? 'left' : 'right']: `${notch}%` }} />
         </div>
       </div>
@@ -60,7 +67,13 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     <>
     <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
-      <span />
+      {gs.train ? (
+        <div data-testid="train-chip" className={`font-display font-bold uppercase tracking-[0.14em] whitespace-nowrap self-start rounded border border-amber-400/50 bg-black/60 text-amber-300 ${compact ? 'text-[8px] px-1.5' : 'text-[10px] px-2.5 py-0.5'}`}>
+          <span className={gs.train.west ? teamText(Team.WEST, cb) : 'hidden'}>${gs.train.west} ◂ </span>
+          Gold train ${gs.train.gold}
+          <span className={gs.train.east ? teamText(Team.EAST, cb) : 'hidden'}> ▸ ${gs.train.east}</span>
+        </div>
+      ) : <span />}
       <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
     </div>
     <div
@@ -72,6 +85,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
       <div className="flex flex-col items-center leading-none">
         <span className={`font-mono score-num text-stone-200 font-bold ${compact ? 'text-[10px]' : 'text-sm'}`}>
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+          {(gs.pointsMult ?? 1) > 1 && <span data-testid="points-mult" className="ml-1 text-amber-300">×{gs.pointsMult}</span>}
         </span>
         {!compact && (
           <span className={`font-display uppercase tracking-[0.18em] text-[9px] mt-0.5 whitespace-nowrap ${lead === 0 ? 'text-stone-400' : teamText(lead > 0 ? Team.WEST : Team.EAST, cb)}`}>

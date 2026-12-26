@@ -1,5 +1,7 @@
 /** Canvas-fit precision: at multiple viewports, the battlefield should fill the space
- *  between header and command bar with only a few px of slack, and never overflow. */
+ *  between header and command bar with only a few px of slack, and never overflow.
+ *  Against the computer (one buy panel) and for two at one keyboard (two): the field
+ *  must not squeeze the panels until their cards are cut off. */
 const puppeteer = require('puppeteer-core');
 
 (async () => {
@@ -18,12 +20,12 @@ const puppeteer = require('puppeteer-core');
   ];
 
   let pass = true;
-  for (const s of sizes) {
+  for (const cpuLevel of ['easy', 'off']) for (const s of sizes) {
     const p = await browser.newPage();
     const errors = [];
     p.on('pageerror', e => errors.push(String(e).slice(0, 150)));
     await p.setViewport({ width: s.w, height: s.h, isMobile: s.mobile, hasTouch: s.mobile });
-    await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); });
+    await p.evaluateOnNewDocument(cpuLevel => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel, gameMode: 'points', mapType: 'COUNTRYSIDE' })); }, cpuLevel);
     await p.goto('http://localhost:3000/east-vs-west-game/', { waitUntil: 'load', timeout: 90000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
 
@@ -39,11 +41,14 @@ const puppeteer = require('puppeteer-core');
       const hr = header.getBoundingClientRect();
       const cr = canvas.getBoundingClientRect();
       const br = cmdBar ? cmdBar.getBoundingClientRect() : null;
+      const cards = [...document.querySelectorAll('[data-unit]')];
+      const cut = cards.filter(c => { const b = c.getBoundingClientRect(), r = c.closest('[data-panel]').getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1; }).length;
       return {
+        panels: panels.length, cards: cards.length, cut,
         gapTop: Math.round(cr.top - hr.bottom),
         gapBottom: br ? Math.round(br.top - cr.bottom) : null,
         cmdBottomToViewport: br ? Math.round(window.innerHeight - br.bottom) : null,
-        hSlack: Math.round((cr.left - west.right) + (east.left - cr.right)),
+        hSlack: Math.round((cr.left - west.right) + ((panels.length > 1 ? east.left : window.innerWidth) - cr.right)),
         canvas: { w: Math.round(cr.width), h: Math.round(cr.height) },
         hOverflow: document.documentElement.scrollWidth - window.innerWidth,
       };
@@ -52,10 +57,11 @@ const puppeteer = require('puppeteer-core');
     // the binding axis is tight (vertical slack small OR horizontal slack small).
     const vSlack = m.gapTop + (m.gapBottom ?? 0);
     const tight = vSlack <= 40 || m.hSlack <= 32;
-    const ok = m.hOverflow <= 0 && m.gapTop >= 0 && (m.gapBottom === null || m.gapBottom >= 0) && tight && errors.length === 0;
+    const ok = m.hOverflow <= 0 && m.gapTop >= 0 && (m.gapBottom === null || m.gapBottom >= 0) && tight && errors.length === 0
+      && m.panels === (cpuLevel === 'off' ? 2 : 1) && m.cards > 0 && m.cut === 0;
     pass = pass && ok;
-    console.log(`${s.name.padEnd(18)} canvas ${String(m.canvas.w).padStart(4)}x${String(m.canvas.h).padStart(3)} | gapTop ${m.gapTop} | gapBottom ${m.gapBottom} | hSlack ${m.hSlack} | belowCmd ${m.cmdBottomToViewport} | hOverflow ${m.hOverflow} ${ok ? 'OK' : '<<FAIL'}`);
-    if (s.name === 'iPhone-landscape' || s.name === 'desktop') await p.screenshot({ path: require('os').tmpdir() + '/ewv-fit-' + s.name + '.png' });
+    console.log(`${(cpuLevel === 'off' ? '2 players ' : 'vs CPU    ') + s.name.padEnd(18)} cards cut ${m.cut}/${m.cards} | canvas ${String(m.canvas.w).padStart(4)}x${String(m.canvas.h).padStart(3)} | gapTop ${m.gapTop} | gapBottom ${m.gapBottom} | hSlack ${m.hSlack} | belowCmd ${m.cmdBottomToViewport} | hOverflow ${m.hOverflow} ${ok ? 'OK' : '<<FAIL'}`);
+    if (s.name === 'iPhone-landscape' || s.name === 'desktop') await p.screenshot({ path: require('os').tmpdir() + '/ewv-fit-' + s.name + '-' + cpuLevel + '.png' });
     await p.close();
   }
   await browser.close();

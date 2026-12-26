@@ -6,6 +6,10 @@
  *     five window sizes, with the computer both off and on (the commander row
  *     only shows when it is on). At 1200px the West button used to sit off the
  *     left edge, where nothing can scroll to it.
+ *   - Deploy lies fully inside the window without scrolling, at every size.
+ *   - The four boxes on the right share both edges. They used to have four widths.
+ *   - A click beside the panels does nothing. It used to start the battle, with
+ *     whatever was selected.
  *   - A browser that has never played deploys against a computer opponent. The
  *     default used to be hotseat: press Deploy, meet an empty field.
  *   - A saved choice of "off" is kept, so hotseat players are not overruled.
@@ -39,6 +43,19 @@ const SIZES = [[1920, 1080], [1400, 860], [1200, 760], [1024, 768], [844, 390]];
         .filter(x => x.r.left < 0 || x.r.right > innerWidth || x.r.top < 0).map(x => `${x.t} (${Math.round(x.r.left)}..${Math.round(x.r.right)})`);
     });
     if (cut.length) fails.push(`${w}x${h}, CPU ${cpuLevel}: outside the window: ${cut.join(', ')}`);
+    const lay = await p.evaluate(() => {
+      const d = Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).getBoundingClientRect();
+      const boxes = ['daily-card', 'campaign-btn', 'challenges', 'online-panel'].map(t => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect());
+      const spread = k => Math.round(Math.max(...boxes.map(r => r[k])) - Math.min(...boxes.map(r => r[k])));
+      return { deploy: [Math.round(d.top), Math.round(d.bottom)], left: spread('left'), right: spread('right') };
+    });
+    if (lay.deploy[0] < 0 || lay.deploy[1] > h) fails.push(`${w}x${h}, CPU ${cpuLevel}: Deploy at ${lay.deploy.join('..')} is not in view`);
+    if (lay.left > 1 || lay.right > 1) fails.push(`${w}x${h}: the boxes on the right differ by ${lay.left} and ${lay.right} px at their edges`);
+    if (w === 1400 && cpuLevel === 'normal') {
+      await p.mouse.click(20, h - 20);
+      await new Promise(r => setTimeout(r, 1500));
+      if (!await p.evaluate(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')))) fails.push('a click beside the panels started the battle');
+    }
     await ctx.close();
   }
 
