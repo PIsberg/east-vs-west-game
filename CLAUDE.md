@@ -206,6 +206,8 @@ Left-drag on the battlefield is the **selection marquee** (`BoxSelect` in `GameS
 
 Clicking a unit still selects it plus its squad; a second click within 400ms selects all units of that type.
 
+**A click on open ground first asks who was meant**: `handleCanvasClickGuarded` takes the nearest unit within 16 px of the pointer (28 for a finger, or the unit's own size) through the camera API's `unitNear`, because a soldier covers about ten pixels in the opening view and R3F only hits what the ray hits. With a strike armed the click stays where it is. The marquee and `unitNear` share `unitInWindow`, which knows hills and altitude: never project a unit at a bare `y`. smoke44.
+
 ### Bunkers
 
 A bunker is poured, not dropped: `BUNKER_BUILD_MS` (~9s) as a building site with `unit.buildUntil` set — it cannot fire, and its HP cures from `BUNKER_BUILD_START_HP` to full. The cure applies the *delta* of progress each tick (`unit.buildHp`), not a nudge toward a target — a per-tick nudge never catches up at a low frame rate and the bunker finishes half-built.

@@ -1,5 +1,10 @@
 # Changelog
 
+## A man you can see is a man you can click (December 2026)
+
+- **Clicking your men works.** Only the pixels a soldier covers counted, about ten across, so a click right beside him hit the grass and cleared the selection instead. The nearest unit within a finger's or a pointer's reach is the one you meant. An armed strike still lands exactly where it is aimed.
+- **Fixed: the selection box missed men on a hill.** It looked for them at the foot of it. Aircraft are now caught where you see them as well.
+
 ## A menu that lines up (December 2026)
 
 - **The menu is one piece.** Where, how, against whom and Deploy sit in one panel; the Daily, the campaign, the challenges and online play stand beside it, all the same width, all in the same lettering. Whatever is selected is lit up. Your rank and your last three battles have moved in as well.

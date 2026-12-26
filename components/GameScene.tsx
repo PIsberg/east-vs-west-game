@@ -32,7 +32,7 @@ interface GameSceneProps {
     smokes?: SmokeZone[];
     selectedIds?: string[];
     // Imperative camera controls for the on-screen zoom/scroll buttons
-    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number } | null; panTo: (x: number) => void }) => void;
+    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
     onCanvasClick: (x: number, y: number) => void;
     // Drag-to-select: the human team's units can be boxed with a left-drag
     selectTeam?: Team | null;
@@ -2400,6 +2400,19 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
     );
 };
 
+/** Where a spot `alt` above the ground is in the window, and how many pixels a unit of length takes there */
+const inWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, x: number, z: number, alt = 8) => {
+    const at = new THREE.Vector3(x, lift(x, z) + alt, z);
+    const dist = at.distanceTo(cam.position);
+    at.project(cam);
+    if (at.z > 1) return null; // behind the camera
+    const r = el.getBoundingClientRect();
+    return { x: r.left + (at.x * 0.5 + 0.5) * r.width, y: r.top + (0.5 - at.y * 0.5) * r.height, px: r.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist) };
+};
+/** The same for a unit: on its hill, at its altitude */
+const unitInWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, u: Unit) => inWindow(cam, el, u.position.x, u.position.y, 8 + unitYOffset(u));
+const isTrap = (u: Unit) => u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM;
+
 // Drag a box over your own army to select it — the RTS gesture that was simply
 // missing (left-drag orbited the camera instead, so no marquee ever appeared).
 // Lives inside the Canvas because picking needs the live camera to project each
@@ -2450,18 +2463,12 @@ const BoxSelect = ({ units, selectTeam, disabled, onBoxSelect, onMarquee, onDrag
         const up = (e: PointerEvent) => {
             const team = stateRef.current.selectTeam;
             if (start.current && dragging.current && team) {
-                const rect = el.getBoundingClientRect();
                 const minX = Math.min(start.current.x, e.clientX), maxX = Math.max(start.current.x, e.clientX);
                 const minY = Math.min(start.current.y, e.clientY), maxY = Math.max(start.current.y, e.clientY);
-                const v = new THREE.Vector3();
                 const ids = unitsRef.current.filter(u => {
-                    if (u.team !== team || u.health <= 0 || u.boarded) return false;
-                    if (u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM) return false;
-                    v.set(u.position.x, 8, u.position.y).project(camera);
-                    if (v.z > 1) return false; // behind the camera
-                    const sx = rect.left + (v.x * 0.5 + 0.5) * rect.width;
-                    const sy = rect.top + (-v.y * 0.5 + 0.5) * rect.height;
-                    return sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+                    if (u.team !== team || u.health <= 0 || u.boarded || isTrap(u)) return false;
+                    const at = unitInWindow(camera as THREE.PerspectiveCamera, el, u);
+                    return !!at && at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY;
                 }).map(u => u.id);
                 onBoxSelect?.(team, ids);
             }
@@ -4110,6 +4117,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     // clamp it on update); pan slides target + camera along the screen-right
     // axis projected on the ground plane, with the target kept on the map.
     const controlsRef = useRef<any>(null);
+    const unitsRef = useRef(units);
+    unitsRef.current = units;
 
     // Shell-shock post effects — one set per mount, uniforms driven by ShockDriver
     const shockFx = useMemo(makeShockFx, []);
@@ -4141,6 +4150,26 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             },
             reset: () => { controlsRef.current?.reset(); },
             state: () => { const c = controlsRef.current; return c ? { dist: c.object.position.distanceTo(c.target), tx: c.target.x, tz: c.target.z } : null; },
+            // Where a spot on the field is in the window, for HUD that points at it
+            onScreen: (x: number, y: number) => {
+                const c = controlsRef.current;
+                return c?.domElement ? inWindow(c.object, c.domElement, x, y) : null;
+            },
+            // The unit a click at this window position is meant for: the nearest one,
+            // if it is within `slack` pixels or its own size
+            unitNear: (px: number, py: number, slack: number) => {
+                const c = controlsRef.current;
+                if (!c?.domElement) return null;
+                let best: Unit | null = null, bestD = Infinity;
+                for (const u of unitsRef.current) {
+                    if (u.health <= 0 || u.boarded || isTrap(u)) continue;
+                    const at = unitInWindow(c.object, c.domElement, u);
+                    if (!at) continue;
+                    const d = Math.hypot(at.x - px, at.y - py);
+                    if (d < bestD && d <= Math.max(slack, u.width * 0.5 * at.px)) { best = u; bestD = d; }
+                }
+                return best;
+            },
             // Jump the view to a world x (minimap click) — world-axis move, so it
             // stays correct however the camera is orbited
             panTo: (x: number) => {

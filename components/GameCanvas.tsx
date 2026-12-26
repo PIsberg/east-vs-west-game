@@ -244,6 +244,8 @@ export type CamApi = {
   pan: (dx: number) => void;
   reset: () => void;
   state: () => { dist: number, tx: number, tz: number } | null;
+  onScreen: (x: number, y: number) => { x: number, y: number } | null; // window position of a spot on the field
+  unitNear: (px: number, py: number, slack: number) => Unit | null;    // the unit a click there is meant for
   panTo: (x: number) => void;
 };
 
@@ -910,10 +912,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (ids.length) soundService.playSpawnSound(team === Team.EAST);
   }, [onSelectUnits]);
   const handleDragStart = useCallback(() => { swallowClickRef.current = false; }, []);
+  // Where the pointer last went down on the battlefield. A soldier covers about
+  // ten pixels in the opening view: whoever clicks right beside him means him,
+  // not the grass. A strike still goes where it is aimed.
+  const pressRef = useRef({ x: 0, y: 0, slack: 16 });
   const handleCanvasClickGuarded = useCallback((x: number, y: number) => {
     if (swallowClickRef.current) { swallowClickRef.current = false; return; }
-    onCanvasClick(x, y);
-  }, [onCanvasClick]);
+    const { x: px, y: py, slack } = pressRef.current;
+    const meant = targetingInfo ? null : camApiRef.current?.unitNear(px, py, slack);
+    if (meant) handleUnitClickRef.current(meant); else onCanvasClick(x, y);
+  }, [onCanvasClick, targetingInfo]);
 
   const handleUnitClick = (clicked: Unit) => {
     // Strike targeting takes priority — drop the strike on the clicked unit
@@ -6468,7 +6476,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [lockstep, runFrame]);
 
   return (
-    <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900 overflow-hidden relative">
+    <div onPointerDownCapture={e => { pressRef.current = { x: e.clientX, y: e.clientY, slack: e.pointerType === 'mouse' ? 16 : 28 }; }} style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900 overflow-hidden relative">
       <GameScene
         units={fogFilterUnits()}
         projectiles={projectilesRef.current}
