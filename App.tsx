@@ -829,7 +829,7 @@ const App: React.FC = () => {
     ];
 
     return (
-      <div ref={panelRef} data-panel={team} className={`flex flex-col gap-1.5 rounded-lg bg-black/25 p-1 ${isWest ? (compact ? 'mr-1' : 'mr-2') : (compact ? 'ml-1' : 'ml-2')} overflow-y-auto overscroll-contain ${compact ? 'max-h-[calc(100dvh-76px)]' : 'max-h-[calc(100dvh-84px)]'}`}>
+      <div ref={panelRef} data-panel={team} className={`shrink-0 flex flex-col gap-1.5 rounded-lg bg-black/25 p-1 ${isWest ? (compact ? 'mr-1' : 'mr-2') : (compact ? 'ml-1' : 'ml-2')} overflow-y-auto overscroll-contain ${compact ? 'max-h-[calc(100dvh-76px)]' : 'max-h-[calc(100dvh-84px)]'}`}>
         {/* Stance orders */}
         <div className="flex flex-col gap-1">
           <div className="text-[8px] font-display font-bold text-stone-400 uppercase tracking-[0.2em] text-center border-b border-stone-700/70 pb-0.5 mb-0.5">Orders</div>
