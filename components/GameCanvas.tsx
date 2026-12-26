@@ -62,6 +62,9 @@ import {
   CLASS_PROFILE,
   ICE_CROSS_MULT,
   WRECK_LIFE_TICKS,
+  FALLEN_LIFE,
+  FALLEN_MAX,
+  facingOf,
   FIREBALL_LIFE,
   STREAK_WINDOW_TICKS,
   STREAK_TIERS,
@@ -2227,8 +2230,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // signature (constants.ts). All of it rides the instanced particle path —
     // fast weapons fire many times a second, so nothing here may be a special
     // particle (those cost a React component and a draw call each).
+    const pointGun = (unit: Unit, angle: number) => { unit.aim = angle; unit.aimAt = simNow(); };
     const fireFx = (unit: Unit, angle: number) => {
       const fx = getFireFx(unit.type);
+      pointGun(unit, angle);
       fxStatsRef.current.shots++;
       fxStatsRef.current.fireParticles += fx.smoke + fx.dust + fx.brass + fx.sparks;
       const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -2880,7 +2885,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (u.type !== UnitType.NAPALM) {
             // Friendly Fire for Nukes
             if (isNuke || u.team !== m.team) {
-              if (Math.sqrt((u.position.x - m.target.x) ** 2 + (u.position.y - m.target.y) ** 2) < (radius || 60)) u.health -= (damage || 200);
+              if (Math.sqrt((u.position.x - m.target.x) ** 2 + (u.position.y - m.target.y) ** 2) < (radius || 60)) {
+                u.health -= (damage || 200);
+                u.blown = { ...m.target, at: simNow() };
+              }
             }
           }
         });
@@ -3507,6 +3515,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const d = Math.sqrt((v.position.x - unit.position.x) ** 2 + (v.position.y - unit.position.y) ** 2);
             if (d < radius * 2) {
               v.health -= damage * (1 - d / (radius * 2)); // Falloff
+              v.blown = { ...unit.position, at: simNow() };
               v.lastHitTime = simNow();
               if (v.team !== unit.team) v.lastAttackerId = unit.id;
             }
@@ -4476,6 +4485,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // AoE instant fire — damages all enemies in short range, ignores cover
             const victims = spatialHash.current.query(unit.position.x, unit.position.y, range);
             let fired = false;
+            let nearest = Infinity;
+            const jet = { x: 0, y: 0 }; // whom it is drawn at: the nearest thing it reaches
             victims.forEach(v => {
               if (v.team !== unit.team && v.type !== UnitType.NAPALM && v.type !== UnitType.MINE_PERSONAL && v.type !== UnitType.MINE_TANK) {
                 const dist = Math.sqrt((v.position.x - unit.position.x) ** 2 + (v.position.y - unit.position.y) ** 2);
@@ -4484,6 +4495,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   v.lastHitTime = simNow();
                   v.lastAttackerId = unit.id;
                   fired = true;
+                  if (dist < nearest) { nearest = dist; jet.x = v.position.x; jet.y = v.position.y; }
                   for (let fp = 0; fp < 3; fp++) {
                     particlesRef.current.push({
                       id: generateId(),
@@ -4511,6 +4523,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (Math.hypot(dx, dy) < range) {
                 b.health = (b.health ?? 0) - config.damage * vetMult * 1.5; // fire eats structure fast
                 fired = true;
+                if (nearest === Infinity) { jet.x = b.x; jet.y = b.y; }
                 for (let fp = 0; fp < 2; fp++) particlesRef.current.push({
                   id: generateId(),
                   position: { x: b.x + (Math.random() - 0.5) * bw, y: b.y + (Math.random() - 0.5) * bh },
@@ -4521,7 +4534,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 });
               }
             });
-            if (fired) { soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
+            if (fired) { pointGun(unit, Math.atan2(jet.y - unit.position.y, jet.x - unit.position.x)); soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
           } else if (unit.type === UnitType.ENGINEER) {
             // Defuse the nearest enemy mine in detection range (mines don't trigger on engineers)
             const mine = unitsRef.current.find(m =>
@@ -5218,6 +5231,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (d > C4_RADIUS) return;
         const mult = u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT ? 1 : 0.5;
         u.health -= C4_DAMAGE * mult * (1 - (d / C4_RADIUS) * 0.6);
+        u.blown = { x: c.x, y: c.y, at: simNow() };
         u.lastHitTime = simNow();
         u.lastAttackerId = c.ownerId; // kill credit, or the engineer earns nothing
       });
@@ -5364,12 +5378,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // taken to face the way their team advances.
             const roundDir = Math.atan2(p.velocity.y, p.velocity.x);
             if (isMechanical(target.type) && !(UNIT_CONFIG[target.type] as any).isFlying) {
-              const v = target.vel;
-              const moving = v && (Math.abs(v.x) > 0.05 || Math.abs(v.y) > 0.05);
-              const facing = moving
-                ? Math.atan2(v!.y, v!.x)
-                : (target.team === Team.WEST ? 0 : Math.PI);
-              damage *= armorFacingMult(roundDir, facing);
+              damage *= armorFacingMult(roundDir, facingOf(target));
             }
 
             target.health -= damage;
@@ -5431,6 +5440,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const d = Math.sqrt((u.position.x - p.position.x) ** 2 + (u.position.y - p.position.y) ** 2);
               if (d < p.explosionRadius!) {
                 u.health -= p.damage * (1 - d / p.explosionRadius!);
+                u.blown = { ...p.position, at: simNow() };
                 // Attribution matters: without it the blast kills nobody as far as
                 // the game is concerned — no veterancy for the gunner, and the
                 // stats credit the kill to no one (artillery and mortar showed 0
@@ -5648,13 +5658,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const isVehicleDeath = u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.APC ||
         u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR;
       if (isInfantryDeath) {
+        // Every fallen man is an animated model, so a massacre must not pile them up
+        const fallen = particlesRef.current.filter(p => p.isCorpse);
+        if (fallen.length >= FALLEN_MAX) particlesRef.current.splice(particlesRef.current.indexOf(fallen[0]), 1);
+        const blown = u.blown && simNow() - u.blown.at < 200 ? u.blown : undefined;
+        const throwX = blown ? u.position.x - blown.x : 0, throwY = blown ? u.position.y - blown.y : 0;
+        const throwD = Math.hypot(throwX, throwY) || 1;
         particlesRef.current.push({
           id: generateId(),
           position: { ...u.position },
-          life: 240,
+          life: FALLEN_LIFE,
           color: u.team === Team.WEST ? cfg.colorWest : cfg.colorEast,
           size: 14,
-          isCorpse: true
+          isCorpse: true,
+          fallen: { type: u.type, team: u.team },
+          rot: facingOf(u),
+          ...(blown ? { toss: 10 + Math.random() * 16, velocity: { x: throwX / throwD * 1.3, y: throwY / throwD * 1.3 }, drag: 0.95 } : {}),
         });
       }
       // A kill on a bridge deck or in the water leaves no hulk (it goes over
@@ -5682,7 +5701,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         terrainRef.current.push({
           id: simId(), x: u.position.x, y: u.position.y, type: 'wreck',
           size: getMoveClass(u.type) === 'tracked' ? 16 : 11,
-          wreckOf: u.type, state: 'burning', health: WRECK_LIFE_TICKS,
+          wreckOf: u.type, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
         });
         // Initial smoke column off the fresh kill
         for (let k = 0; k < 10; k++) {
@@ -6319,6 +6338,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           buildUntil: u.buildUntil, garrison: u.garrison || 0,
           suppressedUntil: u.suppressedUntil, kills: u.kills || 0,
           veterancy: u.veterancy || 0, colossus: !!u.colossus, orders: u.orders ?? null,
+          vel: u.vel ? { ...u.vel } : null, aim: u.aim,
         })),
         // ── Determinism probes ──────────────────────────────────────────────
         simSeed: simSeedRef.current,

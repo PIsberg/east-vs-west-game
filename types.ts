@@ -71,6 +71,7 @@ export interface TerrainObject {
   health?: number; // Burn time or durability
   frozen?: boolean; // river segment iced over (Winter): infantry cross anywhere, boats can't anchor
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
+  rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
   // Occupiable buildings — infantry strongpoints. A house with `occupiable` set
   // can be garrisoned: the first team whose riflemen reach it captures it (a flag
@@ -100,6 +101,8 @@ export interface Unit {
   height: number;
   spawnTime?: number;
   rotation?: number; // Visual rotation (radians)
+  aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn, never read by the sim
+  aimAt?: number;
   // Cover Logic
   coverId?: string | null; // ID of tree/rock
   coverType?: 'tree' | 'rock';
@@ -112,6 +115,7 @@ export interface Unit {
   squadId?: string;
   planeAltitudeAtDrop?: number;
   lastHitTime?: number; // For hit flash visual
+  blown?: { x: number; y: number; at: number }; // the last blast to catch it. Only the drawing of its death reads this
   kills?: number;
   veterancy?: number; // 0=none 1=★ 2=★★ 3=★★★
   lastAttackerId?: string;
@@ -195,7 +199,9 @@ export interface Particle {
   isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
-  isCorpse?: boolean; // Fallen infantry body / burnt vehicle wreck
+  isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
+  fallen?: { type: UnitType; team: Team };
+  toss?: number;
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
   isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height

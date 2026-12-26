@@ -1,5 +1,14 @@
 # Changelog
 
+## Soldiers who fight, tanks that aim (December 2026)
+
+- **Everything on the ground faces where it is going.** Tanks, jeeps and trucks slid sideways with their nose to the enemy's edge, whatever they did. Hulls turn into their course now, tank turrets, howitzers and bunker guns traverse onto what they shoot at, and a column falling back shows you its tail. That matters: a hit from behind has always done 1.6 times the damage, and now you can see where behind is.
+- **Riflemen stop running on the spot.** They walk, run, fire on the run, back off shooting, or stand and aim, whichever they are really doing.
+- **The fallen fall.** A dead soldier was a flat box in his team's colour. He goes down now, and a shell throws him first. Knocked-out vehicles are the vehicle itself, burnt black with the turret unseated, lying the way they were heading, instead of two boxes and a tube.
+- **Camouflage.** Three shades of your colour on every hull and airframe, with black rubber and gun metal. Soldiers have kept their own faces and hands. The rings under units are a third smaller, so the units are what you see.
+- **Fixed: a tank told to hold could count as showing its flank**, because the slow sway every standing unit has was taken for driving. It faces the enemy.
+- **Fixed: East's order arrows and foxhole parapets pointed the wrong way.**
+
 ## A man you can see is a man you can click (December 2026)
 
 - **Clicking your men works.** Only the pixels a soldier covers counted, about ten across, so a click right beside him hit the grass and cleared the selection instead. The nearest unit within a finger's or a pointer's reach is the one you meant. An armed strike still lands exactly where it is aimed.

@@ -36,7 +36,8 @@
  * aircraft that fly nose first (smoke41), the buy panel's pictures and tips
  * and the slim header (smoke40), whom each unit beats and fears against what
  * the panel says (smoke42), Boot Camp from the menu to the medal (smoke43),
- * clicks and boxes that find the man you see (smoke44),
+ * clicks and boxes that find the man you see (smoke44), hulls, turrets and
+ * soldiers that face and do what they are doing, and the dead (smoke45),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

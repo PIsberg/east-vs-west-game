@@ -703,6 +703,21 @@ export const armorFacingMult = (roundDir: number, facing: number): number => {
   return 1;                                          // it is looking right at you
 };
 
+/**
+ * The way a ground unit faces (radians on the map): along its travel, or toward
+ * the enemy while it stands. The armor rule and the picture both ask this one, so
+ * the flank you see is the flank you hit. Standing includes the slow drift every
+ * unit has: a tank told to hold used to count as facing whichever way it swayed.
+ */
+export const facingOf = (u: { team: Team; type: UnitType; vel?: { x: number; y: number } }): number =>
+  u.vel && Math.hypot(u.vel.x, u.vel.y) > Math.max(0.2, ((UNIT_CONFIG[u.type] as any).speed || 0) * 0.3)
+    ? Math.atan2(u.vel.y, u.vel.x)
+    : (u.team === Team.WEST ? 0 : Math.PI);
+
+// ── The fallen ──────────────────────────────────────────────────────────────
+export const FALLEN_LIFE = 330;  // ticks a fallen soldier lies there, sinking away over the last ones
+export const FALLEN_MAX = 20;    // each is a whole animated model
+
 // ── Accuracy ────────────────────────────────────────────────────────────────
 // A shot at the very edge of a weapon's envelope used to be exactly as deadly as
 // a point-blank one, so there was never a reason to close the distance — you
