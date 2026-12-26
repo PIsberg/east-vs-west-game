@@ -84,7 +84,7 @@ export const DebriefCard: React.FC<{ debrief: Debriefing; compact: boolean }> = 
         </div>
       </div>
       {promoted && step === 2 && <div data-testid="promoted" className="callout-hold mt-2 text-center font-display font-bold uppercase tracking-[0.2em] text-amber-300">Promoted to {to.name}</div>}
-      <ul className={`text-stone-300 ${compact ? 'mt-1 text-[11px] leading-snug' : 'mt-2 text-xs space-y-0.5'}`}>
+      <ul className={`font-sans text-stone-300 ${compact ? 'mt-1 text-[11px] leading-snug' : 'mt-2 text-xs space-y-0.5'}`}>
         {debrief.gains.map(g => (
           <li key={g.label} className="flex justify-between gap-4 whitespace-nowrap"><span className="truncate">{g.label}</span><span className="font-mono text-amber-300">+{g.xp}</span></li>
         ))}
@@ -94,7 +94,7 @@ export const DebriefCard: React.FC<{ debrief: Debriefing; compact: boolean }> = 
           {debrief.medals.map((m, i) => (
             <span key={m.id} data-medal={m.id} title={m.how} className="medal-in flex items-center gap-1.5" style={{ animationDelay: `${1.6 + i * 0.25}s` }}>
               <MedalDisc icon={m.icon} won title={m.how} size="w-8 h-8 text-base" />
-              {!compact && <span className="text-[10px] uppercase tracking-wide text-amber-200">{m.name}</span>}
+              {!compact && <span className="font-display text-[11px] uppercase tracking-wide text-amber-200">{m.name}</span>}
             </span>
           ))}
         </div>

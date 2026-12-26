@@ -5,6 +5,12 @@
 - **Clicking your men works.** Only the pixels a soldier covers counted, about ten across, so a click right beside him hit the grass and cleared the selection instead. The nearest unit within a finger's or a pointer's reach is the one you meant. An armed strike still lands exactly where it is aimed.
 - **Fixed: the selection box missed men on a hill.** It looked for them at the foot of it. Aircraft are now caught where you see them as well.
 
+## Boot Camp (December 2026)
+
+- **A drill sergeant teaches the game.** Seven orders on a real battlefield where nobody commands the other side: buy a squad, stop it, look around, take the flag, stop a tank, call the air force, break through. A light sits on the card, the man or the button that comes next. Do it your own way and it counts as well; let the tank through and another one comes.
+- It takes a few minutes, can be skipped order by order, and pays a medal and 75 XP once. Newcomers find it above Deploy, everybody else beside the challenges. Your own menu settings stay as they were.
+- **Fixed: "Reset view" swung away again** when you had just turned the view. What was left of the turn survived the reset.
+
 ## A menu that lines up (December 2026)
 
 - **The menu is one piece.** Where, how, against whom and Deploy sit in one panel; the Daily, the campaign, the challenges and online play stand beside it, all the same width, all in the same lettering. Whatever is selected is lit up. Your rank and your last three battles have moved in as well.

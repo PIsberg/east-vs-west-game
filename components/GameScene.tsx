@@ -32,7 +32,7 @@ interface GameSceneProps {
     smokes?: SmokeZone[];
     selectedIds?: string[];
     // Imperative camera controls for the on-screen zoom/scroll buttons
-    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
+    onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number, az: number, pol: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
     onCanvasClick: (x: number, y: number) => void;
     // Drag-to-select: the human team's units can be boxed with a left-drag
     selectTeam?: Team | null;
@@ -4148,8 +4148,17 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 cam.position.add(c.target.clone().sub(before)); // apply the clamped delta
                 c.update();
             },
-            reset: () => { controlsRef.current?.reset(); },
-            state: () => { const c = controlsRef.current; return c ? { dist: c.object.position.distanceTo(c.target), tx: c.target.x, tz: c.target.z } : null; },
+            reset: () => {
+                const c = controlsRef.current;
+                if (!c) return;
+                // OrbitControls keeps its momentum through a reset and swings away again:
+                // an update without damping spends it first
+                c.enableDamping = false;
+                c.update();
+                c.reset();
+                c.enableDamping = true;
+            },
+            state: () => { const c = controlsRef.current; return c ? { dist: c.object.position.distanceTo(c.target), tx: c.target.x, tz: c.target.z, az: c.getAzimuthalAngle(), pol: c.getPolarAngle() } : null; },
             // Where a spot on the field is in the window, for HUD that points at it
             onScreen: (x: number, y: number) => {
                 const c = controlsRef.current;

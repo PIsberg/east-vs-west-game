@@ -152,6 +152,11 @@
   }
   .war-card:active { translate: 0 -2px; }
 
+  /* Boot Camp: the ring round whatever the sergeant is talking about */
+  .spotlight { box-shadow: 0 0 0 3px rgba(0,0,0,.45), 0 0 22px 6px rgba(252,211,77,.65); animation: spotlight 1.1s ease-in-out infinite; }
+  @keyframes spotlight { 50% { transform: scale(1.06); box-shadow: 0 0 0 3px rgba(0,0,0,.45), 0 0 34px 12px rgba(252,211,77,.35); } }
+  @media (prefers-reduced-motion: reduce) { .spotlight { animation: none; } }
+
   /* Commanders: the radio slides in from the edge; heads nod, lips move, eyes blink */
   @keyframes radio-in { 0% { opacity: 0; transform: translateX(40px); } 100% { opacity: 1; transform: none; } }
   .radio-in { animation: radio-in 260ms cubic-bezier(.2,.9,.3,1.1) backwards; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }

@@ -243,7 +243,7 @@ export type CamApi = {
   zoom: (f: number) => void;
   pan: (dx: number) => void;
   reset: () => void;
-  state: () => { dist: number, tx: number, tz: number } | null;
+  state: () => { dist: number, tx: number, tz: number, az: number, pol: number } | null;
   onScreen: (x: number, y: number) => { x: number, y: number } | null; // window position of a spot on the field
   unitNear: (px: number, py: number, slack: number) => Unit | null;    // the unit a click there is meant for
   panTo: (x: number) => void;
@@ -6318,7 +6318,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           stuckSamples: u.stuckSamples || 0, deployed: !!u.deployed,
           buildUntil: u.buildUntil, garrison: u.garrison || 0,
           suppressedUntil: u.suppressedUntil, kills: u.kills || 0,
-          veterancy: u.veterancy || 0, colossus: !!u.colossus,
+          veterancy: u.veterancy || 0, colossus: !!u.colossus, orders: u.orders ?? null,
         })),
         // ── Determinism probes ──────────────────────────────────────────────
         simSeed: simSeedRef.current,

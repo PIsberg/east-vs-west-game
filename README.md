@@ -50,7 +50,8 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Minimap** (top-right of the battlefield): live unit dots, capture rings and the camera's current view — **click it to jump the camera** anywhere.
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 13 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Boot Camp** (splash screen): a drill sergeant teaches the game in seven orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, break through. Every order can be skipped. It pays a medal and 75 XP once.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 14 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.

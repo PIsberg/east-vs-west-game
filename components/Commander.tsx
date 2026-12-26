@@ -8,11 +8,13 @@ import { teamText } from './BattleHud';
 // Everyone shares the skull, the eyes and three moods; hats, hair and
 // collars make the person.
 
-const LOOK: Record<CommanderId, { sky: [string, string]; skin: string; shade: string; hair: string; coat: string; dark: string; eye: string }> = {
+type Face = CommanderId | 'sergeant'; // the drill sergeant (BootCamp.tsx) is painted like the rest, but commands nobody
+const LOOK: Record<Face, { sky: [string, string]; skin: string; shade: string; hair: string; coat: string; dark: string; eye: string }> = {
   balanced:  { sky: ['#8a7a55', '#3a3325'], skin: '#e3b48f', shade: '#c08d68', hair: '#d6d3cc', coat: '#5b6340', dark: '#3d442a', eye: '#3f5a4a' },
   ivan:      { sky: ['#c2683a', '#3b1a12'], skin: '#dda283', shade: '#b87557', hair: '#8f3f1d', coat: '#3c4148', dark: '#24282d', eye: '#3a2a1c' },
   anna:      { sky: ['#8fd0f0', '#2b6ea3'], skin: '#efc3a0', shade: '#cf9674', hair: '#5a2a1c', coat: '#7a4a28', dark: '#4e2d17', eye: '#2f6b52' },
   kenji:     { sky: ['#31416b', '#0c1122'], skin: '#dcae85', shade: '#b18058', hair: '#16161d', coat: '#262b38', dark: '#151823', eye: '#20202a' },
+  sergeant:  { sky: ['#b9c98f', '#4d6136'], skin: '#a8714c', shade: '#80512f', hair: '#2a1d14', coat: '#8b8358', dark: '#5f5a3a', eye: '#2b1c10' },
   frederick: { sky: ['#9aa3a8', '#454c51'], skin: '#e6bda0', shade: '#c39073', hair: '#a9a49a', coat: '#6c7276', dark: '#43484c', eye: '#4a6c8c' },
 };
 
@@ -20,7 +22,7 @@ const MOUTH: Record<Mood, string> = { calm: 'M43 70 Q50 71.5 57 70', glad: 'M41 
 const BROW: Record<Mood, number> = { calm: 0, glad: -5, angry: 15 };
 
 /** What sits behind the head */
-const Back: React.FC<{ who: CommanderId }> = ({ who }) => {
+const Back: React.FC<{ who: Face }> = ({ who }) => {
   const c = LOOK[who];
   switch (who) {
     case 'anna': return <>
@@ -35,11 +37,12 @@ const Back: React.FC<{ who: CommanderId }> = ({ who }) => {
     case 'frederick': return <g stroke="#2f3437" strokeWidth="1" opacity="0.55" fill="#5d6569">
       {[0, 1, 2, 3].flatMap(r => [0, 1, 2, 3, 4].map(k => <rect key={`${r}${k}`} x={k * 25 - (r % 2) * 12} y={r * 14 + 14} width="25" height="14" />))}
     </g>;
+    case 'sergeant': return <><path d="M0 70 V58 Q22 48 44 56 T100 52 V70Z" fill="#3d5230" /><g stroke="#6b4a2a" strokeWidth="3.4"><path d="M10 74 V34 M30 74 V34 M8 40 H32 M8 52 H32" /></g><path d="M84 72 V24" stroke="#d8d8d0" strokeWidth="1.6" /><path d="M84 25 Q91 22 98 26 V38 Q91 34 84 37Z" fill="#d9a63a" /></>;
     default: return <g opacity="0.45"><path d="M0 22 H100 M0 48 H100 M22 0 V70 M74 0 V70" stroke="#2c2617" strokeWidth="1" fill="none" /><path d="M6 40 Q20 24 38 34 T70 20 T100 30" stroke="#b03a2e" strokeWidth="2" fill="none" strokeDasharray="4 2.5" /></g>;
   }
 };
 
-const Coat: React.FC<{ who: CommanderId }> = ({ who }) => {
+const Coat: React.FC<{ who: Face }> = ({ who }) => {
   const c = LOOK[who];
   return <>
     <path d="M4 102 Q6 83 32 79 L50 88 L68 79 Q94 83 96 102Z" fill={c.coat} />
@@ -59,6 +62,11 @@ const Coat: React.FC<{ who: CommanderId }> = ({ who }) => {
       <path d="M24 84 Q34 74 42 80 L50 102 H30Z M76 84 Q66 74 58 80 L50 102 H70Z" fill="#e8d9b8" />
       <path d="M34 77 Q50 90 66 77 L68 85 Q50 97 32 85Z" fill="#f7f5ee" /><path d="M56 86 L72 90 L80 102 H66Z" fill="#f7f5ee" /><path d="M58 88 L70 96" stroke="#cfc9b8" strokeWidth="1" />
     </>}
+    {who === 'sergeant' && <>
+      <path d="M36 79 L50 92 L64 79 L58 76 L50 85 L42 76Z" fill={c.dark} /><path d="M50 90 V102" stroke={c.dark} strokeWidth="1.6" />
+      <g stroke="#e8c65a" strokeWidth="2" fill="none"><path d="M8 95 L16 89 L24 95 M8 99.5 L16 93.5 L24 99.5 M76 95 L84 89 L92 95 M76 99.5 L84 93.5 L92 99.5" /></g>
+      <path d="M38 80 Q42 96 49 97" stroke="#1d1d1d" strokeWidth="1.2" fill="none" /><rect x="46" y="94" width="9" height="5" rx="2.4" fill="#d5d8da" /><circle cx="48.6" cy="96.5" r="1.1" fill="#4b4f52" />
+    </>}
     {who === 'kenji' && <path d="M10 102 Q18 84 32 79 L38 102Z M90 102 Q82 84 68 79 L62 102Z" fill={c.dark} />}
     {who === 'frederick' && <>
       <path d="M31 74 H69 L72 86 Q50 96 28 86Z" fill={c.dark} /><path d="M50 84 V102" stroke={c.dark} strokeWidth="2" />
@@ -69,7 +77,7 @@ const Coat: React.FC<{ who: CommanderId }> = ({ who }) => {
 };
 
 /** Hat, hair and whatever covers the face, over the features */
-const Front: React.FC<{ who: CommanderId }> = ({ who }) => {
+const Front: React.FC<{ who: Face }> = ({ who }) => {
   const c = LOOK[who];
   switch (who) {
     case 'balanced': return <>
@@ -107,6 +115,12 @@ const Front: React.FC<{ who: CommanderId }> = ({ who }) => {
       <path d="M31 40 Q50 27 69 40" stroke="#1c2131" strokeWidth="2.4" fill="none" />
       <path d="M29 76 Q50 86 71 76 L74 92 Q50 102 26 92Z" fill="#7d2b33" /><path d="M31 81 Q50 90 69 81 M30 86 Q50 95 70 86" stroke="#5a1c23" strokeWidth="1.3" fill="none" />
     </>;
+    case 'sergeant': return <>
+      <path d="M31 44 Q30 52 32 57 L35 46Z M69 44 Q70 52 68 57 L65 46Z" fill={c.hair} />
+      <path d="M33 33 Q32 13 43 12 Q47 17 50 13 Q53 17 57 12 Q68 13 67 33Z" fill="#6e6440" /><path d="M43 12 Q47 17 50 13 Q53 17 57 12 Q54 24 50 28 Q46 24 43 12Z" fill="#544c30" />
+      <path d="M32.6 28 H67.4 V34 H32.6Z" fill="#2c2718" /><circle cx="50" cy="31" r="2.6" fill="#e8c65a" />
+      <ellipse cx="50" cy="37" rx="38" ry="6.4" fill="#7d7249" /><path d="M12 37 Q50 47 88 37 Q84 44.5 50 44.5 Q16 44.5 12 37Z" fill="#4b442b" />
+    </>;
     case 'frederick': return <>
       <path d="M31 46 Q27 66 36 74 L41 66 Q35 62 35 47Z M69 46 Q73 66 64 74 L59 66 Q65 62 65 47Z" fill={c.hair} />
       <path d="M37 66 Q43 61.5 50 64.5 Q57 61.5 63 66 Q66 63 67 60 Q67 69 58 68.5 Q53 68.5 50 66.5 Q47 68.5 42 68.5 Q33 69 33 60 Q34 63 37 66Z" fill={c.hair} />
@@ -120,10 +134,10 @@ const Front: React.FC<{ who: CommanderId }> = ({ who }) => {
   }
 };
 
-export const Portrait: React.FC<{ who: CommanderId; mood?: Mood; talking?: boolean; size?: number | string; className?: string }> = ({ who, mood = 'calm', talking, size, className }) => {
+export const Portrait: React.FC<{ who: Face; mood?: Mood; talking?: boolean; size?: number | string; className?: string }> = ({ who, mood = 'calm', talking, size, className }) => {
   const c = LOOK[who], uid = React.useId();
   return (
-    <svg viewBox="0 0 100 100" width={size} height={size} className={className} role="img" aria-label={COMMANDERS[who].name}>
+    <svg viewBox="0 0 100 100" width={size} height={size} className={className} role="img" aria-label={who === 'sergeant' ? 'The drill sergeant' : COMMANDERS[who].name}>
       <defs>
         <linearGradient id={`${uid}s`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={c.sky[0]} /><stop offset="1" stopColor={c.sky[1]} /></linearGradient>
         <linearGradient id={`${uid}f`} x1="0" y1="0" x2="1" y2="0"><stop offset="0.35" stopColor={c.skin} /><stop offset="1" stopColor={c.shade} /></linearGradient>

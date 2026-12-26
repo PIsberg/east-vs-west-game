@@ -40,6 +40,7 @@ export const RANKS: { name: string; xp: number }[] = [
 
 const MAP_COUNT = 5;
 const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => boolean })[] = [
+  { id: 'boot-camp', name: 'Boot Camp', icon: '🥾', how: 'Pass Boot Camp', earned: () => false }, // see graduate()
   { id: 'first-win', name: 'Baptism of Fire', icon: '🎖️', how: 'Win a battle', earned: r => r.won },
   { id: 'shutout', name: 'Clean Sheet', icon: '🧹', how: 'Win without the enemy scoring once', earned: r => r.won && r.shutout && r.mode !== 'ctf' },
   { id: 'lightning', name: 'Lightning War', icon: '⚡', how: 'Win in under 3 minutes', earned: r => r.won && r.durSec < 180 && r.mode !== 'ctf' },
@@ -105,4 +106,11 @@ export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDaily
   ].filter(g => g.xp > 0);
   after.xp = before.xp + gains.reduce((n, g) => n + g.xp, 0);
   return { before, after, gains, medals };
+}
+
+/** Boot Camp is no battle: it leaves only its medal, and pays for that once */
+export function graduate(before: Career): Debriefing {
+  const medal = MEDALS.find(m => m.id === 'boot-camp')!;
+  if (before.medals.includes(medal.id)) return { before, after: before, gains: [], medals: [] };
+  return { before, after: { ...before, xp: before.xp + MEDAL_XP, medals: [...before.medals, medal.id] }, gains: [{ label: medal.name, xp: MEDAL_XP }], medals: [medal] };
 }
