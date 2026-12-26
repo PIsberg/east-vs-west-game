@@ -14,6 +14,7 @@ export interface BattleReport {
   kills: number;
   bestStreak: number;
   heroKills: number;   // kills of the side's best single unit
+  wheelKills?: number; // enemies destroyed from the driver's seat
   foeProgress: number; // how far the foe got, as a fraction of a win
 }
 
@@ -47,6 +48,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'comeback', name: 'Never Say Die', icon: '🔥', how: 'Win after falling a quarter of the match behind', earned: r => r.won && r.worstDeficit >= 0.25 },
   { id: 'annihilation', name: 'Annihilator', icon: '💀', how: 'Score a 14-kill streak', earned: r => r.bestStreak >= 14 },
   { id: 'ace', name: 'Ace Maker', icon: '⭐', how: 'Raise a single unit to 12 kills', earned: r => r.heroKills >= 12 },
+  { id: 'hands-on', name: 'Hands On', icon: '🎮', how: 'Destroy 5 enemies in one battle from the driver\'s seat', earned: r => (r.wheelKills ?? 0) >= 5 },
   { id: 'giant-slayer', name: 'Giant Slayer', icon: '🗡️', how: 'Beat the Hard CPU', earned: (r, _c, foe) => r.won && foe === 'hard' },
   { id: 'flags', name: 'Standard Bearer', icon: '🚩', how: 'Win a battle for the flags', earned: r => r.won && r.mode === 'ctf' },
   { id: 'duel', name: 'Pistols at Dawn', icon: '🤝', how: 'Win an online battle', earned: (r, _c, foe) => r.won && foe === 'human' },

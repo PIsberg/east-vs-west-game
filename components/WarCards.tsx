@@ -18,15 +18,18 @@ export const CARD_KEYS: Record<Team, [string, string][]> = {
   [Team.WEST]: [['KeyQ', 'Q'], ['KeyW', 'W'], ['KeyE', 'E']],
   [Team.EAST]: [['KeyU', 'U'], ['KeyI', 'I'], ['KeyO', 'O']],
 };
+// W steers while you drive a unit yourself, so the hand moves a row down
+const DRIVING_KEYS: [string, string][] = [['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C']];
 /** The keys a side drafts with: a lone player always gets Q W E. */
-export const cardKeysFor = (team: Team, humans: Team[]) => CARD_KEYS[humans.length > 1 ? team : Team.WEST];
+export const cardKeysFor = (team: Team, humans: Team[], driving?: Team | null) => driving === team ? DRIVING_KEYS : CARD_KEYS[humans.length > 1 ? team : Team.WEST];
 
 export const CardDraft: React.FC<{
   gs: GameState;
   humans: Team[];
   compact: boolean;
+  driving?: Team | null; // that side's player sits in a unit: smaller cards, other keys
   onPick: (team: Team, stage: number, index: number) => void;
-}> = ({ gs, humans, compact, onPick }) => {
+}> = ({ gs, humans, compact, driving, onPick }) => {
   const open = humans.filter(t => gs.cards?.[t].offer);
   if (!open.length) return null;
   const hotseat = humans.length > 1;
@@ -34,16 +37,16 @@ export const CardDraft: React.FC<{
     <>
       {open.map(team => {
         const offer = gs.cards![team].offer!;
-        const keys = cardKeysFor(team, humans);
-        const small = compact || hotseat;
+        const keys = cardKeysFor(team, humans, driving);
+        const small = compact || hotseat || driving === team;
         // Two players: each side's hand stacks against its own edge. One
         // player: a proper hand of cards, bottom center.
         const place = hotseat
           ? `flex-col top-[24%] ${team === Team.WEST ? 'left-2' : 'right-2'}`
-          : `left-1/2 -translate-x-1/2 ${compact ? 'bottom-1' : 'bottom-3'}`;
+          : driving ? 'left-2 top-16 flex-col' : `left-1/2 -translate-x-1/2 ${compact ? 'bottom-1' : 'bottom-3'}`;
         return (
           <div key={`${team}-${offer.stage}`} data-testid={`draft-${team}`} className={`absolute z-[45] flex ${small ? 'gap-1' : 'gap-3'} ${place}`}>
-            {!hotseat && !compact && (
+            {!hotseat && !compact && !driving && (
               <div className="absolute -top-6 inset-x-0 text-center font-display font-bold uppercase tracking-[0.3em] text-[13px] text-amber-200 pointer-events-none" style={{ textShadow: '0 1px 6px rgba(0,0,0,1)' }}>
                 Play a card
               </div>

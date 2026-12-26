@@ -56,9 +56,11 @@ This split is intentional. Never move hot-path game data into React state.
 | `components/Railway.tsx` | The line, the train and what a derailment leaves. Vertex-coloured primitives merged per car; the train is mounted all the time and shown while `trainRef` holds one, so the first one costs no shader compile |
 | `commanders.ts` | The CPU commanders as people, pure data-in/data-out: names, every radio line, and `listen()`, which decides which cue gets a remark (weight, silence owed, no repeats). A new remark is a new string; a new occasion is a `CueKey` plus a `cue(...)` call in GameCanvas |
 | `components/Commander.tsx` | Their portraits (`Portrait`, SVG, three moods), the battle radio (`CommanderRadio`) and the end screen's `Verdict` |
-| `career.ts` | The service record, pure data-in/data-out: ranks, medal rules, `fileReport(before, report, foe)`; saved in `ewv-career`. A new medal is one entry in `MEDAL_RULES` |
+| `career.ts` | The service record, pure data-in/data-out: ranks, medal rules, `fileReport(before, report, foe)`; saved in `ewv-career`. A new medal is one entry in `MEDAL_RULES` (and the count in the README) |
 | `dailyOp.ts` | The Daily Operation, pure data-in/data-out: `dailyOp(nowMs)` derives the whole battle from the UTC day number, plus star rating, the day's log (`ewv-daily`) and the share text. A new twist is one entry in `GEAR` or `RULES` (adding one reshuffles every later day) |
 | `bootCamp.ts` | Boot Camp's lessons, pure data-in/data-out: `step(drill, sight)` looks at the HUD snapshot and says how the drill goes on and which enemies to send. A new lesson is one entry in `LESSONS` |
+| `wheel.ts` | Driving a unit by hand, pure data-in/data-out: the `HAND_*` bonuses, whom you may drive, which seat comes next, and `markOf`, which decides whom a driven gun hits |
+| `components/DriverSeat.tsx` | The overlay while driving: keys, mouse (pointer lock, else plain movement), touch sticks, crosshair, panel. It turns all that into a `Stick` and sends it only when it changed |
 | `components/BootCamp.tsx` | The sergeant, the `Spotlight` (rings a HUD element by selector, or a field position through `__ewCam.onScreen`) and the graduation. App's `drill` flag hands the engine **no CPU team** plus `localTeam` West, and buys the enemies through `spawnQueue`; the engine knows nothing of it |
 | `components/DailyOperation.tsx` | `DailyCard` (menu) and `DailyResult` (end screen, above the debrief) |
 | `components/ServiceRecord.tsx` | `ServiceCard` (menu) and `DebriefCard` (end screen, handed to GameCanvas as the `debrief` prop) |
@@ -212,6 +214,16 @@ Left-drag on the battlefield is the **selection marquee** (`BoxSelect` in `GameS
 Clicking a unit still selects it plus its squad; a second click within 400ms selects all units of that type.
 
 **A click on open ground first asks who was meant**: `handleCanvasClickGuarded` takes the nearest unit within 16 px of the pointer (28 for a finger, or the unit's own size) through the camera API's `unitNear`, because a soldier covers about ten pixels in the opening view and R3F only hits what the ray hits. With a strike armed the click stays where it is. The marquee and `unitNear` share `unitInWindow`, which knows hills and altitude: never project a unit at a bare `y`. smoke44.
+
+### Driving a unit by hand
+
+F puts a player into one of their own units (`wheel.ts`, `DriverSeat.tsx`, `ChaseCam` in GameScene). It is sim state: two `SimCommand`s, `wheel` (who) and `stick` (thumbs, aim, reach, trigger as integers), go through `scheduleInput` like every order, and `helmRef` is in the checksum. So both machines of an online match see the same driver (smoke23).
+
+- `unit.byHand` marks the unit. In the tick it skips stances, steering aids, the stuck watchdog, suppression, entrenching, boarding and separation; what stops it instead is spelled out where the move is committed (water, bridges, rocks, wrecks, houses). **A new behaviour that moves units on its own must ask `byHand`.**
+- Firing by hand goes through the same `discharge()` as everybody else, with `sights` in place of the target search.
+- The view is not sim state: `chaseRef` holds yaw, pitch and the point looked at, the engine never reads it. `ChaseCam` takes the camera from OrbitControls and glides back to the very framing it left. It moves in when a house stands behind you.
+- The enemy's CPU never drives, and a CPU's side cannot be driven.
+- smoke46 drives, shoots, sinks nothing and climbs out; `__ewDebug.helm` and `__ewDebug.chase` show both halves.
 
 ### Bunkers
 

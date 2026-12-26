@@ -51,6 +51,8 @@ protocol (ping/pong for the latency badge, resign, peer-left).
 Commands from the peer pass `peerMayIssue` before they reach the scheduler: it
 drops any that name the other side's team or are malformed. Beyond that point
 the sender is no longer known, so every `SimCommand` must carry a `team`.
+A player driving a unit by hand (`wheel.ts`) sends its stick the same way, in
+whole numbers and only when it changed.
 smoke23 sends forged commands to prove it.
 
 ## Verification

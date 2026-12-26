@@ -101,8 +101,9 @@ export interface Unit {
   height: number;
   spawnTime?: number;
   rotation?: number; // Visual rotation (radians)
-  aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn, never read by the sim
+  aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn; the sim reads it only while byHand
   aimAt?: number;
+  byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic
   coverId?: string | null; // ID of tree/rock
   coverType?: 'tree' | 'rock';
@@ -184,6 +185,7 @@ export interface Projectile {
   // where in the arc it currently is; `arcH` is the apex.
   flightDist?: number;
   arcH?: number;
+  overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
 }
 
 export interface Particle {
@@ -260,6 +262,7 @@ export interface GameState {
   // against simNowMs). Undefined until either side gets there.
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
+  wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
   cues?: Cue[];        // the last few things that commander might remark on
@@ -303,7 +306,11 @@ export type SimCommand =
   | { kind: 'focus'; team: Team; targetId: string }
   // War Cards: keep card `index` of deal `stage`. The stage makes a click that
   // lands after the next deal opened a no-op instead of a pick from it.
-  | { kind: 'card'; team: Team; stage: number; index: number };
+  | { kind: 'card'; team: Team; stage: number; index: number }
+  // Taking the wheel (wheel.ts): climb into a unit or out of it (null), and where
+  // the driver steers, looks and shoots
+  | { kind: 'wheel'; team: Team; id: string | null }
+  | { kind: 'stick'; team: Team; mx: number; my: number; aim: number; reach: number; fire: boolean };
 
 // A deal on the table (three card ids from warCards.ts)
 export interface CardOffer { stage: number; ids: string[]; at: number /* sim ms */ }

@@ -160,7 +160,36 @@ const fails = [];
   await p.mouse.click(l?.x ?? 900, l?.y ?? 420);
   await learnt('strike');
 
-  // 7: five points
+  // 7: F, and shoot the truck from the seat. The tank is bought for it, and the
+  // helicopters stay out of it, or they are quicker
+  await opens('wheel');
+  await p.waitForFunction(() => __ewDebug.unitList.some(u => u.team === 'EAST' && u.type === 'TRANSPORT' && u.health > 0), { timeout: 20000 }).catch(() => check(false, 'no truck came'));
+  await p.evaluate(() => { __ewDebug.kill('WEST'); });
+  check(await lit(CARD('TANK')), 'nobody left to drive, and the light is not on the tank: ' + JSON.stringify(await units('WEST')));
+  await p.click(CARD('TANK'));
+  check(await lit('[data-testid=take-wheel]'), 'the light is not on the Drive button');
+  await p.keyboard.press('KeyF');
+  await p.waitForSelector('[data-testid=driver-seat]', { timeout: 20000 }).catch(() => check(false, 'F takes no wheel in Boot Camp'));
+  await nap(1500);
+  await p.mouse.move(640, 420);
+  await p.mouse.down();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/camp-driving.png` });
+  for (let i = 0; i < 160 && (await now())?.id === 'wheel' && !(await now()).learnt; i++) {
+    await p.evaluate(() => {
+      const c = __ewDebug.chase, u = c && __ewDebug.unitList.find(u => u.id === c.id), t = __ewDebug.unitList.find(u => u.team === 'EAST' && u.health > 0);
+      if (u && t) {
+        const off = Math.atan2(t.position.y - u.position.y, t.position.x - u.position.x) - c.yaw;
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', movementX: Math.max(-200, Math.min(200, off / 0.0024)), movementY: 0 }));
+      }
+      __ewDebug.fastForward(12);
+    });
+    await nap(200);
+  }
+  await p.mouse.up();
+  await learnt('wheel');
+  await p.keyboard.press('KeyF');
+
+  // 8: five points
   await opens('score');
   // Whoever survived the strike may sit in a house and shoot: buy as long as the light says so
   for (let i = 0; i < 80 && (await now())?.id === 'score' && !(await now()).learnt; i++) {
@@ -172,7 +201,7 @@ const fails = [];
 
   // The medal, once
   for (let i = 0; i < 80 && !await p.$('[data-testid=bootcamp-passed]'); i++) { await p.evaluate(() => { __ewDebug.fastForward(30); }); await nap(200); }
-  check(!!await p.$('[data-testid=bootcamp-passed]'), 'seven lessons learnt, and no end');
+  check(!!await p.$('[data-testid=bootcamp-passed]'), 'eight lessons learnt, and no end');
   await nap(2600);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/camp-passed.png` });
   const rec = () => p.evaluate(() => JSON.parse(localStorage.getItem('ewv-career') || 'null'));

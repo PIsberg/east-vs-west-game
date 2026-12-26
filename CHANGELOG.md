@@ -1,5 +1,14 @@
 # Changelog
 
+## Take the wheel (December 2026)
+
+- **Drive any unit yourself.** Press F and the camera drops in behind one of your own: tank, jeep, rifleman, helicopter, howitzer, whatever you have. W, A, S and D drive, the mouse aims, the left button fires. The army fights on without you, you can go on buying, and F again brings the whole field back.
+- **You are worth more than a crew.** A driven unit is quicker, reloads faster, reaches further and shrugs off 40% of the damage. Its gun hits what you look at, so go round the flank and put one into the back of that tank, where it does 1.6 times as much.
+- **Every unit has its trick.** Space puts a tank into Overdrive or plants an engineer's charge. Artillery and mortars drop their shells on the spot you look at. An airstrike you have bought comes down where you point. Lose your ride and Tab puts you into the next one.
+- Works against the computer, on a shared keyboard, online and by touch. There is a medal for five kills in one battle, and the drill sergeant has a lesson on it.
+- **Houses have proper roofs.** They were cubes balanced on an edge, which nobody could see from above.
+- **Fixed: health bars faced the opening view only**, and went edge-on when you turned the camera.
+
 ## Soldiers who fight, tanks that aim (December 2026)
 
 - **Everything on the ground faces where it is going.** Tanks, jeeps and trucks slid sideways with their nose to the enemy's edge, whatever they did. Hulls turn into their course now, tank turrets, howitzers and bunker guns traverse onto what they shoot at, and a column falling back shows you its tail. That matters: a hit from behind has always done 1.6 times the damage, and now you can see where behind is.

@@ -40,10 +40,10 @@ const Spotlight: React.FC<{ spot: Spot }> = ({ spot }) => {
 };
 
 export const BootCamp: React.FC<{
-  gs: GameState; stance: Stance; selected: boolean; armed: UnitType | null; compact: boolean; touch: boolean;
+  gs: GameState; stance: Stance; selected: boolean; armed: UnitType | null; driving: boolean; compact: boolean; touch: boolean;
   debrief: React.ReactNode;    // what passing paid, once it is on the record
   onSend: (types: UnitType[]) => void; onPassed: () => void; onFight: () => void; onLeave: () => void;
-}> = ({ gs, stance, selected, armed, compact, touch, debrief, onSend, onPassed, onFight, onLeave }) => {
+}> = ({ gs, stance, selected, armed, driving, compact, touch, debrief, onSend, onPassed, onFight, onLeave }) => {
   const [drill, setDrill] = useState(newDrill);
   const ref = useRef(drill);
   const put = (d: typeof drill) => { ref.current = d; setDrill(d); };
@@ -52,7 +52,7 @@ export const BootCamp: React.FC<{
   // began: so take the whole look in one moment, and copy the score.
   const look = (): Sight => ({
     tick: gs.tick ?? 0, units: gs.units, score: { ...gs.score }, flag: gs.captureOwner ?? null,
-    strikeLock: gs.airOpsReadyIn?.[Team.WEST] ?? 0, stance, selected, armed, cam: (window as any).__ewCam?.state?.() ?? null,
+    strikeLock: gs.airOpsReadyIn?.[Team.WEST] ?? 0, stance, selected, armed, driving, wheelKills: gs.wheelKills?.[Team.WEST] ?? 0, cam: (window as any).__ewCam?.state?.() ?? null,
   });
   useEffect(() => {
     if (!gs.tick) return; // the field is not up yet

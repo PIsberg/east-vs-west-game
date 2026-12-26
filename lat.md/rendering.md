@@ -41,6 +41,12 @@ blast pushed by the engine's `fireball()` helper.
 `NoToneMapping`. Glowing materials push colour past 1.0 so bloom and the filmic
 shoulder pick them up.
 
+## The two cameras
+
+`HomeFrame` and OrbitControls own the view of the field. While a player drives a
+unit by hand, `ChaseCam` in `components/GameScene.tsx` owns it instead, and
+gives back the exact framing it took over from.
+
 ## GLB unit models
 
 Units are cloned per unit with `SkeletonUtils.clone` and recolored through

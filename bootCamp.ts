@@ -1,6 +1,6 @@
 import { Team, UnitType, type Stance, type Unit } from './types';
 
-// Boot Camp: seven orders on a real battlefield with nobody commanding the other
+// Boot Camp: eight orders on a real battlefield with nobody commanding the other
 // side. Pure data-in/data-out: `step(drill, sight)` looks at what the HUD already
 // knows and says how the drill goes on and which enemies to send in. A new
 // lesson is one more entry in LESSONS.
@@ -15,6 +15,8 @@ export interface Sight {
   stance: Stance;              // the whole army's order, which a unit's own one overrides
   selected: boolean;           // some of the recruit's men are selected
   armed: UnitType | null;      // a strike is waiting for its target
+  driving: boolean;            // the recruit sits in one of his units
+  wheelKills: number;          // what he has destroyed from there
   cam: { dist: number; tx: number; tz: number; az: number; pol: number } | null;
 }
 
@@ -110,6 +112,16 @@ export const LESSONS: Lesson[] = [
     foes: [T.SOLDIER, T.SOLDIER, T.SOLDIER, T.SOLDIER],
     learnt: s => s.strikeLock > 0,
     spot: s => s.armed ? heap(theirs(s)) : card(T.AIRSTRIKE),
+  },
+  {
+    id: 'wheel', title: 'Take the wheel',
+    text: 'Any unit of yours can be your own. Press F to climb in. W, A, S and D drive, the mouse aims, the left button fires. Shoot that truck yourself.',
+    touch: 'Any unit of yours can be your own. Tap Drive to climb in. The left thumb drives, the right one aims, the red button fires. Shoot that truck yourself.',
+    again: 'Your men were quicker, or it got away. This next one is yours.',
+    praise: 'Now that is leading from the front. F again, and you are back on the hill.',
+    foes: [T.TRANSPORT],
+    learnt: (s, from) => s.wheelKills > from.wheelKills,
+    spot: s => s.driving ? null : mine(s).length ? { css: '[data-testid="take-wheel"]' } : card(T.TANK),
   },
   {
     id: 'score', title: 'Break through',

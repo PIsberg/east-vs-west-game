@@ -709,10 +709,14 @@ export const armorFacingMult = (roundDir: number, facing: number): number => {
  * the flank you see is the flank you hit. Standing includes the slow drift every
  * unit has: a tank told to hold used to count as facing whichever way it swayed.
  */
-export const facingOf = (u: { team: Team; type: UnitType; vel?: { x: number; y: number } }): number =>
-  u.vel && Math.hypot(u.vel.x, u.vel.y) > Math.max(0.2, ((UNIT_CONFIG[u.type] as any).speed || 0) * 0.3)
-    ? Math.atan2(u.vel.y, u.vel.x)
-    : (u.team === Team.WEST ? 0 : Math.PI);
+export const facingOf = (u: { team: Team; type: UnitType; vel?: { x: number; y: number }; byHand?: boolean; aim?: number }): number => {
+  if (!u.vel || Math.hypot(u.vel.x, u.vel.y) <= Math.max(0.2, ((UNIT_CONFIG[u.type] as any).speed || 0) * 0.3)) {
+    return u.byHand && u.aim !== undefined ? u.aim : u.team === Team.WEST ? 0 : Math.PI;
+  }
+  const course = Math.atan2(u.vel.y, u.vel.x);
+  // A driver who backs away from what he aims at keeps his front plate to it
+  return u.byHand && u.aim !== undefined && Math.cos(course - u.aim) < -0.4 ? Math.atan2(-u.vel.y, -u.vel.x) : course;
+};
 
 // ── The fallen ──────────────────────────────────────────────────────────────
 export const FALLEN_LIFE = 330;  // ticks a fallen soldier lies there, sinking away over the last ones

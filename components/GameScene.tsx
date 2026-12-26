@@ -17,6 +17,7 @@ import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
+import type { Chase } from '../wheel';
 
 
 interface GameSceneProps {
@@ -31,6 +32,7 @@ interface GameSceneProps {
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     smokes?: SmokeZone[];
     selectedIds?: string[];
+    chase?: React.MutableRefObject<Chase | null>; // somebody is driving a unit: the camera rides along (wheel.ts)
     // Imperative camera controls for the on-screen zoom/scroll buttons
     onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number, az: number, pol: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
     onCanvasClick: (x: number, y: number) => void;
@@ -970,6 +972,24 @@ const bountyMaterial = (text: string): THREE.SpriteMaterial => {
 // cached-canvas approach as the bounty labels — the set of distinct strings is
 // tiny, so each is rasterized once and shared.
 const LABEL_CACHE = new Map<string, THREE.SpriteMaterial>();
+// A label keeps its size on the field until the camera comes close; then it
+// shrinks, or it fills half the driver's view
+const FieldLabel = ({ y, material }: { y: number, material: THREE.SpriteMaterial }) => {
+    const ref = useRef<THREE.Sprite>(null!);
+    const at = useMemo(() => new THREE.Vector3(), []);
+    useFrame(({ camera }) => {
+        const k = Math.max(0.22, Math.min(1, ref.current.getWorldPosition(at).distanceTo(camera.position) / 420));
+        ref.current.scale.set(material.userData.w * k, material.userData.h * k, 1);
+    });
+    return <sprite ref={ref} position={[0, y, 0]} material={material} />;
+};
+// The wall under a gable: a prism one long, two deep, one high, ridge along X
+const GEO_GABLE = (() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0.5, 0, 1, 0.5, 0, -1, 0.5, 1, 0, -0.5, 0, -1, -0.5, 0, 1, -0.5, 1, 0], 3));
+    g.computeVertexNormals();
+    return g;
+})();
 const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial => {
     const key = `${text}|${color}`;
     let m = LABEL_CACHE.get(key);
@@ -1042,6 +1062,7 @@ const turnToward = (from: number, to: number, step: number) => {
     return Math.abs(d) <= step ? to : from + Math.sign(d) * step;
 };
 const isShooting = (u: Unit) => u.aimAt !== undefined && SIM_NOW - u.aimAt < AIM_HOLD;
+const isPointing = (u: Unit) => u.aim !== undefined && (!!u.byHand || isShooting(u)); // a driver's gun follows his eyes
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 const TMP_FACE = new THREE.Quaternion();
 /** Turns `hull` to the unit's heading, seated on the slope, and returns the gun's angle against the hull. */
@@ -1052,7 +1073,7 @@ const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: 
         const g = hull.current;
         if (!g || (UNIT_CONFIG[unit.type] as any).isFlying) return; // aircraft carry their own heading
         const cls = getMoveClass(unit.type), home = unit.team === Team.WEST ? 0 : Math.PI;
-        const step = Math.min(0.1, dt), shooting = isShooting(unit), turret = HAS_TURRET.has(unit.type);
+        const step = Math.min(0.1, dt), shooting = isPointing(unit), turret = HAS_TURRET.has(unit.type);
         let want = BOLTED_DOWN.has(unit.type) ? home : facingOf(unit);
         // Without a turret the whole man (or gun carriage) turns; a car only when it stands
         if (shooting && !turret && !BOLTED_DOWN.has(unit.type) && (cls === 'foot' || want === home)) want = unit.aim!;
@@ -1220,7 +1241,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
     const going = useRef(false);
     going.current = pace > (going.current ? 0.2 : 0.26); // the slow sway of a standing unit is no walk
     const shooting = isShooting(unit);
-    const backing = shooting && going.current && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3;
+    const backing = isPointing(unit) && going.current && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3;
     const clip = 'CharacterArmature|' + (
         going.current ? (backing ? 'Run_Back' : shooting ? 'Run_Shoot' : pace < 0.36 ? 'Walk' : 'Run')
         : shooting ? 'Idle_Gun_Shoot'
@@ -2430,12 +2451,14 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const col = useMemo(() => new THREE.Color(), []);
 
-    useFrame(() => {
+    useFrame(({ camera }) => {
         const ring = ringRef.current, blob = blobRef.current, bar = barRef.current;
         if (!ring || !blob || !bar) return;
         const ringA = ring.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
         const blobA = blob.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
         let r = 0, b = 0, h = 0;
+        // Health bars turn to the camera, which from the driver's seat looks along the field
+        const e = camera.matrixWorld.elements, rx = e[0] / (Math.hypot(e[0], e[2]) || 1), rz = e[2] / (Math.hypot(e[0], e[2]) || 1);
 
         for (const u of units) {
             const cfg = UNIT_CONFIG[u.type] as any;
@@ -2473,18 +2496,21 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             if (u.health < u.maxHealth && h + 1 < MAX_UNIT_INSTANCES) {
                 const frac = Math.max(0, Math.min(1, u.health / u.maxHealth));
                 const y = groundY + yOff + (u.colossus ? 42 : 20);
-                const len = u.colossus ? 46 : 20;
-                dummy.rotation.set(0, 0, 0);
+                const far = Math.hypot(u.position.x - camera.position.x, y - camera.position.y, u.position.y - camera.position.z);
+                if (u.byHand && far < 110) continue; // the driver has his own on the panel
+                const near = Math.max(0.4, Math.min(1, far / 300)); // no planks in his face either
+                const len = (u.colossus ? 46 : 20) * near, off = (len / 2) * (1 - frac);
+                dummy.rotation.set(0, Math.atan2(-rz, rx), 0);
 
                 dummy.position.set(u.position.x, y, u.position.y);
-                dummy.scale.set(len, 1, 1);
+                dummy.scale.set(len, near, near);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
                 bar.setColorAt(h, col.set('#1c1917'));
                 h++;
 
-                dummy.position.set(u.position.x - (len / 2) * (1 - frac), y, u.position.y + 0.5);
-                dummy.scale.set(Math.max(0.01, len * frac), 1, 1);
+                dummy.position.set(u.position.x - rx * off - rz * 0.5, y, u.position.y - rz * off + rx * 0.5);
+                dummy.scale.set(Math.max(0.01, len * frac), near, near);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
                 bar.setColorAt(h, col.set(frac > 0.6 ? '#22c55e' : frac > 0.3 ? '#eab308' : '#ef4444'));
@@ -2970,7 +2996,7 @@ const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, pol
                 </mesh>
             </group>
             {/* Occupancy readout, e.g. "5/30", above the roof */}
-            {label && <sprite position={[0, labelY, 0]} scale={[label.userData.w, label.userData.h, 1]} material={label} />}
+            {label && <FieldLabel y={labelY} material={label} />}
             {/* Fire licking the roofline once the house is burning */}
             {burning && [[-w * 0.25, d * 0.1], [w * 0.2, -d * 0.15], [0, d * 0.2]].map(([lx, lz], i) => (
                 <Flame key={`f${i}`} position={[lx, h / 2 + (i % 2 ? 1 : 0), lz]} size={i === 2 ? 14 : 11} />
@@ -3325,19 +3351,28 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
             const roof = item.state === 'burnt' ? '#292524' : winter ? '#b9c7d3' : ['#9a4a34', '#5b5f68', '#6b4a2b'][(seed >> 2) % 3];
             const span = Math.max(w, d);
             const alongX = w >= d; // ridge runs along the longer side
-            const side = (Math.min(w, d) + 6) / Math.SQRT2; // diamond cross-section spans the short side + eaves
+            const half = Math.min(w, d) / 2;
+            const pane = getDayFactor() < 0.35 && item.state !== 'burnt' ? '#fbbf24' : '#1f2a37';
             return (
                 <ClickableGroup position={[item.x, fh / 2, item.y]} onCanvasClick={onCanvasClick}>
                     <mesh castShadow receiveShadow>
                         <boxGeometry args={[w, fh, d]} />
                         <meshStandardMaterial color={walls} roughness={0.95} />
                     </mesh>
-                    {/* Gable roof: a box rotated 45° about the ridge, lower half hidden in the walls */}
+                    {/* Gable roof: two slabs over a wall that runs up into the gable. It was
+                        a box turned on edge, which from the driver's seat was a red diamond. */}
                     {item.state !== 'burnt' && (
-                        <mesh position={[0, fh / 2, 0]} rotation={alongX ? [Math.PI / 4, 0, 0] : [0, 0, Math.PI / 4]} castShadow>
-                            <boxGeometry args={alongX ? [span + 6, side, side] : [side, side, span + 6]} />
-                            <meshStandardMaterial color={roof} roughness={1} />
-                        </mesh>
+                        <group position={[0, fh / 2, 0]} rotation={[0, alongX ? 0 : Math.PI / 2, 0]}>
+                            <mesh geometry={GEO_GABLE} scale={[span, half, half]}>
+                                <meshStandardMaterial color={walls} roughness={0.95} />
+                            </mesh>
+                            {[1, -1].map(s => (
+                                <mesh key={s} position={[0, half / 2 - 0.6, s * (half / 2 + 1.6)]} rotation={[s * Math.PI / 4, 0, 0]} castShadow>
+                                    <boxGeometry args={[span + 7, 1.8, half * Math.SQRT2 + 5]} />
+                                    <meshStandardMaterial color={roof} roughness={1} />
+                                </mesh>
+                            ))}
+                        </group>
                     )}
                     {/* Chimney */}
                     {item.state !== 'burnt' && (
@@ -3351,10 +3386,11 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
                         <boxGeometry args={[6, 10, 0.4]} />
                         <meshStandardMaterial color="#4a2e1a" roughness={1} />
                     </mesh>
-                    {[w * 0.1, w * 0.32].map((wx, i) => (
-                        <mesh key={`w${i}`} position={[wx, fh * 0.1, d / 2 + 0.2]}>
-                            <boxGeometry args={[5, 5, 0.4]} />
-                            <meshBasicMaterial color={getDayFactor() < 0.35 && item.state !== 'burnt' ? '#fbbf24' : '#1f2a37'} toneMapped={!(getDayFactor() < 0.35)} />
+                    {/* Windows go right through the house, so every wall has some */}
+                    {[[w * 0.1, 5, d + 0.8, 0], [w * 0.32, 5, d + 0.8, 0], [0, w + 0.8, 5, d * 0.22], [0, w + 0.8, 5, -d * 0.22]].map(([wx, bw, bd, wz], i) => (
+                        <mesh key={`w${i}`} position={[wx, fh * 0.1, wz]}>
+                            <boxGeometry args={[bw, 5, bd]} />
+                            <meshBasicMaterial color={pane} toneMapped={!(getDayFactor() < 0.35)} />
                         </mesh>
                     ))}
                     {/* Packed-earth apron */}
@@ -4242,7 +4278,89 @@ const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
     return null;
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, simNow }) => {
+// ── The chase camera ────────────────────────────────────────────────────────
+// While a unit is being driven (wheel.ts) the camera rides behind it, looking
+// where the driver looks, and works out what ground the crosshair is on. When he
+// gets out it flies back to the view he left.
+const CHASE_FOV = 58;
+const chaseRig = (t: UnitType): { up: number, back: number } =>
+    t === UnitType.HELICOPTER || t === UnitType.FIGHTER ? { up: 24, back: 84 }
+    : t === UnitType.ARTILLERY || t === UnitType.BUNKER || t === UnitType.GUNBOAT ? { up: 46, back: 88 }
+    : getMoveClass(t) === 'foot' ? { up: 23, back: 46 } : { up: 30, back: 74 };
+const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRefObject<Chase | null>, units: Unit[], terrain: TerrainObject[], controls: React.MutableRefObject<any> }) => {
+    const { camera } = useThree();
+    const cam = camera as THREE.PerspectiveCamera;
+    const left = useRef<{ pos: THREE.Vector3, target: THREE.Vector3 } | null>(null); // the view to go back to
+    const glide = useRef({ t: 1, pos: new THREE.Vector3(), rot: new THREE.Quaternion(), id: '' });
+    const pivot = useRef(new THREE.Vector3());
+    const arm = useRef(74);
+    const spot = useRef<THREE.Mesh>(null!);
+    const tmp = useMemo(() => ({ dir: new THREE.Vector3(), pos: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() }), []);
+    useFrame((_, dt) => {
+        const c = chase.current, ctl = controls.current, g = glide.current;
+        if (!ctl) return;
+        const from = () => { g.t = 0; g.pos.copy(cam.position); g.rot.copy(cam.quaternion); };
+        const place = (pos: THREE.Vector3, rot: THREE.Quaternion, secs: number, fov: number) => {
+            g.t = Math.min(1, g.t + Math.min(0.05, dt) / secs);
+            const k = g.t * g.t * (3 - 2 * g.t);
+            cam.position.lerpVectors(g.pos, pos, k);
+            cam.quaternion.slerpQuaternions(g.rot, rot, k);
+            if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (g.t >= 1 ? 1 : Math.min(1, k * 0.5)); cam.updateProjectionMatrix(); }
+        };
+        if (!c) {
+            if (spot.current) spot.current.visible = false;
+            if (!left.current) return;
+            if (g.id) { g.id = ''; from(); }
+            tmp.m.lookAt(left.current.pos, left.current.target, UP);
+            place(left.current.pos, tmp.q.setFromRotationMatrix(tmp.m), 0.55, FOV);
+            if (g.t >= 1) { ctl.target.copy(left.current.target); ctl.enabled = true; ctl.update(); left.current = null; }
+            return;
+        }
+        if (!left.current) left.current = { pos: cam.position.clone(), target: ctl.target.clone() };
+        ctl.enabled = false;
+        if (g.id !== c.id) { g.id = c.id; from(); }
+        const u = units.find(o => o.id === c.id);
+        const rig = u ? chaseRig(u.type) : { up: 30, back: 74 };
+        if (u) pivot.current.set(u.position.x, lift(u.position.x, u.position.y) + unitYOffset(u) + rig.up, u.position.y);
+        const p = pivot.current, cp = Math.cos(c.pitch);
+        tmp.dir.set(Math.cos(c.yaw) * cp, -Math.sin(c.pitch), Math.sin(c.yaw) * cp);
+        // A house at your back pushes the camera up to you instead of swallowing it
+        let back = rig.back;
+        if (u && !(UNIT_CONFIG[u.type] as any).isFlying) {
+            for (let d = 8; d < rig.back; d += 5) {
+                const x = p.x - Math.cos(c.yaw) * d, z = p.z - Math.sin(c.yaw) * d;
+                if (terrain.some(b => b.type === 'building' && Math.abs(b.x - x) < (b.width || b.size * 2.6) / 2 + 7 && Math.abs(b.y - z) < (b.height || b.size * 2) / 2 + 7)) { back = Math.max(14, d - 6); break; }
+            }
+        }
+        arm.current += (back - arm.current) * Math.min(1, dt * (back < arm.current ? 12 : 3));
+        tmp.pos.copy(p).addScaledVector(tmp.dir, -arm.current - c.kick * 5);
+        tmp.pos.y = Math.max(tmp.pos.y, lift(tmp.pos.x, tmp.pos.z) + 9);
+        c.kick = Math.max(0, c.kick - dt * 5);
+        tmp.m.lookAt(tmp.pos, tmp.pos.clone().add(tmp.dir), UP);
+        place(tmp.pos, tmp.q.setFromRotationMatrix(tmp.m), 0.6, CHASE_FOV);
+        ctl.target.set(p.x, 0, p.z); // the minimap bracket and the ears follow
+
+        // Where the crosshair meets the ground: walk down the line of sight
+        let hit: { x: number, y: number } | null = null;
+        for (let d = rig.back * 0.6, step = 4; d < 1100; d += step, step = 4 + d * 0.012) {
+            const x = tmp.pos.x + tmp.dir.x * d, y = tmp.pos.y + tmp.dir.y * d, z = tmp.pos.z + tmp.dir.z * d;
+            if (y <= lift(x, z)) { hit = { x, y: z }; break; }
+        }
+        c.hit = hit;
+        if (spot.current) {
+            spot.current.visible = !!u && !!hit && c.blast > 0;
+            if (hit) { spot.current.position.set(hit.x, lift(hit.x, hit.y) + 1.4, hit.y); spot.current.scale.setScalar(c.blast || 1); }
+        }
+    });
+    return (
+        <mesh ref={spot} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <ringGeometry args={[0.9, 1, 48]} />
+            <meshBasicMaterial color="#fbbf24" transparent opacity={0.85} depthWrite={false} depthTest={false} toneMapped={false} />
+        </mesh>
+    );
+};
+
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     setPlainLand(fx === 'low');
@@ -4508,6 +4626,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             />
 
             <HomeFrame controls={controlsRef} />
+            {chase && <ChaseCam chase={chase} units={units} terrain={terrain} controls={controlsRef} />}
 
             <BoxSelect units={units} selectTeam={selectTeam} disabled={!!targetingInfo} onBoxSelect={onBoxSelect} onMarquee={onMarquee} onDragStart={onDragStart} />
 

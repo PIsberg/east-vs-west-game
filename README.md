@@ -31,6 +31,13 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 
 ### 🕹️ Controls
 
+#### Take the wheel
+- Press **F** (or **Drive** in the battlefield's corner) and you sit in one of your own units: the one you selected, or your best one at the front. The camera drops in behind it and the rest of your army fights on by its orders.
+- **W A S D** drive, the **mouse** looks and aims, the **left button** fires. **Space** is the unit's special (tank Overdrive, engineer C4), **Tab** takes the next unit, **F** or **Esc** climbs out.
+- A driven unit is quicker, reloads faster, reaches a little further and takes 40% less damage. Your gun hits what is in the crosshair; artillery and mortars drop their shell where you look. Stop a soldier behind a rock, tree or wreck and he is in cover.
+- Buy as usual while you drive. An armed strike comes down where the crosshair points, and a War Card is picked with **Z**, **X** or **C**.
+- On a touch screen the left thumb drives, the right one aims, and the red button fires. It works online too.
+
 #### Mouse
 - **Click Unit Buttons** (Left/Right side) to spawn units.
 - **Click Terrain**: Inspect terrain or targeting (for airstrikes).
@@ -51,14 +58,15 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Minimap** (top-right of the battlefield): live unit dots, capture rings and the camera's current view — **click it to jump the camera** anywhere.
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
-- **Boot Camp** (splash screen): a drill sergeant teaches the game in seven orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, break through. Every order can be skipped. It pays a medal and 75 XP once.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 14 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Boot Camp** (splash screen): a drill sergeant teaches the game in eight orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, take the wheel, break through. Every order can be skipped. It pays a medal and 75 XP once.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 15 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.
 - **Mobile**: Play on your phone in **landscape** — the layout switches to a compact battle view (slim header, scrollable unit panels) and the field manual is tucked behind the **Manual** button in the top bar (toggleable on desktop too). Portrait shows a rotate prompt.
 
 #### Keyboard Shortcuts
+- **Take the wheel / climb out**: `F`
 - **West Team (Left)**: `1` - `0`, `-`, `=`
 - **East Team (Right)**: `F12` - `F1`
 

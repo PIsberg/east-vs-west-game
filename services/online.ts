@@ -24,6 +24,7 @@ import {
 import { randomSeed } from '../utils/rng';
 import { UNIT_CONFIG } from '../constants';
 import type { SimCommand } from '../types';
+import { isStick } from '../wheel';
 
 export type OnlinePhase = 'connecting' | 'lobby' | 'playing';
 
@@ -77,6 +78,8 @@ export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): 
     case 'stance': return oneOf(cmd.stance, STANCES);
     case 'focus': return typeof cmd.targetId === 'string';
     case 'card': return Number.isInteger(cmd.stage) && Number.isInteger(cmd.index);
+    case 'wheel': return cmd.id === null || typeof cmd.id === 'string';
+    case 'stick': return isStick(cmd);
     default: return false;
   }
 }

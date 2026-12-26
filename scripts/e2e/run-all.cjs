@@ -38,6 +38,7 @@
  * the panel says (smoke42), Boot Camp from the menu to the medal (smoke43),
  * clicks and boxes that find the man you see (smoke44), hulls, turrets and
  * soldiers that face and do what they are doing, and the dead (smoke45),
+ * driving a unit by hand (smoke46),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
