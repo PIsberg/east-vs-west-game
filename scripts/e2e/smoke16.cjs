@@ -35,10 +35,12 @@ const puppeteer = require('puppeteer-core');
     await new Promise(r => setTimeout(r, 1500));
     // Fight briefly, then end the match through the real gameOver path
     // (frame-locked headless play is ~1x speed — a legit win takes 30+ min)
-    await p.evaluate(() => { const b2 = Array.from(document.querySelectorAll('button')).filter(x => x.getAttribute('title') === 'TANK')[0]; if (b2) b2.click(); });
+    await p.click('[data-unit="TANK"][data-team="WEST"]');
     await new Promise(r => setTimeout(r, 4000));
     await p.evaluate(() => window.__ewDebug.winTeam('WEST'));
     await new Promise(r => setTimeout(r, 1500));
+    // The end screen is up a render before the badge is on disk
+    await p.waitForFunction(() => (localStorage.getItem('ewv-challenges') || '').includes('first-blood'), { timeout: 15000 }).catch(() => { });
     const outcome = await p.evaluate(() => document.body.textContent.includes('VICTORY') ? 'win' : document.body.textContent.includes('DEFEAT') ? 'loss' : null);
     results.firstBlood = {
       outcome,
