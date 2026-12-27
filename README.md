@@ -4,7 +4,9 @@ A real-time tug-of-war strategy game inspired by the classic Commodore Amiga tit
 
 Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Five battlefields, two win modes (**100 Points** or **Base HP**).
 
-![Battle on the countryside map: the gold train runs between both armies](docs/screenshot-battle.png)
+![Battle on the countryside map: both armies meet at the bridges, the gold train is coming, and the sheep would rather be elsewhere](docs/screenshot-battle.png)
+
+![The same war from behind the turret of a tank, driven by hand, in a thunderstorm](docs/screenshot-driver.png)
 
 See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
