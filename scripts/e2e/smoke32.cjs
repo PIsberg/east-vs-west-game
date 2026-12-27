@@ -9,8 +9,7 @@
  *     $1200 in the bank yield ten; a Squad is one $25 purchase of three men.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -23,7 +22,7 @@ const PORT = process.env.EW_PORT || 3000;
     localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low');
     localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'DESERT', cpuPersona: 'balanced' }));
   });
-  await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=4242`, { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=4242', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
   await p.waitForFunction(() => window.__ewDebug && window.__ewDebug.music.calls > 2, { timeout: 60000 });
@@ -54,7 +53,7 @@ const PORT = process.env.EW_PORT || 3000;
     localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low');
     localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'easy', gameMode: 'points', mapType: 'DESERT', cpuPersona: 'balanced' }));
   });
-  await q.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=4242`, { waitUntil: 'load', timeout: 60000 });
+  await q.goto(BASE + '?seed=4242', { waitUntil: 'load', timeout: 60000 });
   await q.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await q.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
   await q.waitForFunction(() => window.__ewDebug && window.__ewDebug.tickCount > 5, { timeout: 60000 });

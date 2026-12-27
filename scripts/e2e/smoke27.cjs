@@ -16,6 +16,7 @@
  * lighting, tone curve and shader all have to cooperate.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -24,8 +25,7 @@ const puppeteer = require('puppeteer-core');
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.setViewport({ width: 900, height: 640 });
   await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'high'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'WINTER' })); });
-  const port = process.env.EW_PORT || 3000;
-  await p.goto(`http://localhost:${port}/east-vs-west-game/?seed=101`, { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=101', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
   await p.waitForFunction(() => window.__ewDebug && window.__ewCam && window.__ewCamObj, { timeout: 60000 });

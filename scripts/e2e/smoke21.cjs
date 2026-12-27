@@ -23,6 +23,7 @@
  * assertion would flake. At speed 1 the cap can never bite.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({
@@ -33,7 +34,7 @@ const puppeteer = require('puppeteer-core');
   const p = await b.newPage();
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-  await p.goto('http://localhost:3000/east-vs-west-game/?spectate&map=COUNTRYSIDE&speed=4',
+  await p.goto(BASE + '?spectate&map=COUNTRYSIDE&speed=4',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction('!!(window.__ewDebug && window.__ewDebug.airOps)', { timeout: 60000 });
 
@@ -43,7 +44,7 @@ const puppeteer = require('puppeteer-core');
   //    timing from outside was off by up to a frame: 67 to 95 for the same build.
   const pt = await b.newPage();
   await pt.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'low'));
-  await pt.goto('http://localhost:3000/east-vs-west-game/?spectate&map=COUNTRYSIDE&speed=1',
+  await pt.goto(BASE + '?spectate&map=COUNTRYSIDE&speed=1',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pt.waitForFunction('!!(window.__ewDebug && window.__ewDebug.tickCount)', { timeout: 60000 });
   const nextSnapshot = async () => {

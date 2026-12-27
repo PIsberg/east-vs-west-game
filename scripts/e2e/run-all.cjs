@@ -4,7 +4,13 @@
  *
  * Usage:
  *   npm run dev                       # in another terminal, port 3000
- *   node scripts/e2e/run-all.cjs
+ *   node scripts/e2e/run-all.cjs      # all of them, one after the other
+ *   node scripts/e2e/run-all.cjs smoke38 smoke47
+ *
+ * Against a frozen build, so that you can go on editing, and several at once:
+ *   npx vite build --outDir <dir> && npx vite preview --outDir <dir> --port 3100
+ *   node scripts/e2e/run-all.cjs --url=http://localhost:3100/east-vs-west-game/ --jobs=4
+ * The tests in ALONE measure frame rates or real time and always run by themselves.
  *
  * Requires `puppeteer-core` on the resolve path (intentionally not a game
  * dependency) and Edge at its standard Windows install path — each test
@@ -38,7 +44,7 @@
  * the panel says (smoke42), Boot Camp from the menu to the medal (smoke43),
  * clicks and boxes that find the man you see (smoke44), hulls, turrets and
  * soldiers that face and do what they are doing, and the dead (smoke45),
- * driving a unit by hand (smoke46),
+ * driving a unit by hand (smoke46), headquarters and the closing shot (smoke47),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -50,28 +56,44 @@
  *  - Never screenshot while paused (the overlay darkens everything), and
  *    remember weather starts rolling ~10s in.
  */
-const { execFileSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
 const dir = __dirname;
-const tests = fs.readdirSync(dir).filter(f => f.endsWith('.cjs') && f !== 'run-all.cjs').sort();
+const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => a.slice(2).split('=')));
+const names = process.argv.slice(2).filter(a => !a.startsWith('--')).map(a => a.replace(/\.cjs$/, ''));
+const jobs = Math.max(1, Number(opt.jobs) || 1);
+if (opt.url) process.env.EW_URL = opt.url;
+const ALONE = ['smoke15', 'smoke17', 'smoke21', 'smoke23', 'smoke36'];
+const all = fs.readdirSync(dir).filter(f => f.endsWith('.cjs') && f !== 'run-all.cjs').map(f => f.slice(0, -4)).sort();
+const unknown = names.filter(n => !all.includes(n));
+if (unknown.length) { console.log('no such test: ' + unknown.join(', ')); process.exit(1); }
+const tests = names.length ? all.filter(t => names.includes(t)) : all;
 let failed = 0;
 
-for (const t of tests) {
-  process.stdout.write(`${t.padEnd(20)} `);
-  try {
-    execFileSync(process.execPath, [path.join(dir, t)], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 });
-    console.log('PASS');
-  } catch (e) {
-    failed++;
-    // Edge's shutdown chatter would otherwise push the test's own message out
-    const out = ((e.stdout?.toString() || '') + (e.stderr?.toString() || '')).split('\n')
-      .filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).join('\n');
-    console.log('FAIL');
-    console.log(out.split('\n').slice(-6).join('\n'));
-  }
-}
+const run = t => new Promise(done => {
+  const t0 = Date.now(), p = spawn(process.execPath, [path.join(dir, t + '.cjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', late = false;
+  const timer = setTimeout(() => { late = true; p.kill(); }, 600000);
+  for (const s of [p.stdout, p.stderr]) s.on('data', d => { out += d; });
+  p.on('close', code => {
+    clearTimeout(timer);
+    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (ten minutes and no end)' : ''}`);
+    if (code !== 0) {
+      failed++;
+      // Edge's shutdown chatter would otherwise push the test's own message out
+      console.log(out.split('\n').filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).slice(-6).join('\n'));
+    }
+    done();
+  });
+});
 
-console.log(`\n${tests.length - failed}/${tests.length} passed`);
-process.exit(failed ? 1 : 0);
+(async () => {
+  const together = jobs > 1 ? tests.filter(t => !ALONE.includes(t)) : [];
+  const queue = [...together];
+  await Promise.all(Array.from({ length: jobs }, async () => { while (queue.length) await run(queue.shift()); }));
+  for (const t of tests) if (!together.includes(t)) await run(t);
+  console.log(`\n${tests.length - failed}/${tests.length} passed`);
+  process.exit(failed ? 1 : 0);
+})();

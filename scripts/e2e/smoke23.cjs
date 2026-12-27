@@ -24,9 +24,10 @@
  * the throttling-disable flags keep the background page's timers honest.
  */
 const puppeteer = require('puppeteer-core');
+const HOME = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const CODE = 'EW-TEST';
-const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&netauto`;
+const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
 
 (async () => {
   const b = await puppeteer.launch({

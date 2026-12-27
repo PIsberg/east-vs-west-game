@@ -14,8 +14,7 @@
  *   - With the menu toggle off, no deal opens at all.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -32,7 +31,7 @@ const PORT = process.env.EW_PORT || 3000;
       localStorage.setItem('ewv-cards', k);
       localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: c, gameMode: 'points', mapType: 'DESERT', cpuPersona: 'balanced' }));
     }, cpu, cards);
-    await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=4242&speed=4`, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE + '?seed=4242&speed=4', { waitUntil: 'load', timeout: 60000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
     await p.waitForFunction(() => window.__ewDebug && window.__ewDebug.music.calls > 2, { timeout: 60000 });
@@ -62,7 +61,8 @@ const PORT = process.env.EW_PORT || 3000;
     check(JSON.stringify(await dom(p, t)) === JSON.stringify(ids), `${t}'s hand on screen ${JSON.stringify(await dom(p, t))} is not the deal ${JSON.stringify(ids)}`);
   }
   await p.evaluate(() => document.querySelector('[data-testid="card-WEST-1"]').click());
-  await p.waitForFunction(() => __ewDebug.cards.WEST.owned.length > 0, { timeout: 20000 }).catch(() => {});
+  // (both halves: `owned` is live, `offer` is from the last UI tick)
+  await p.waitForFunction(() => __ewDebug.cards.WEST.owned.length > 0 && !__ewDebug.cards.WEST.offer, { timeout: 20000 }).catch(() => {});
   let c = await cards(p);
   check(JSON.stringify(c.WEST.owned) === JSON.stringify([deal.WEST.offer.ids[1]]) && !c.WEST.offer, `clicking card 2 left West with ${JSON.stringify(c.WEST)}`);
   check(c.EAST.offer && c.EAST.owned.length === 0, 'West\'s pick closed East\'s hand');

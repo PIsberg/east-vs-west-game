@@ -136,6 +136,7 @@ import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE,
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
 import type { LockstepScheduler } from '../services/lockstep';
+import { peerMayIssue } from '../services/online';
 import { soundService } from '../services/audio';
 import { GameScene, type Marquee } from './GameScene';
 import { SpatialHash } from '../utils/spatialHash';
@@ -6598,6 +6599,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (u) handleUnitClickRef.current(u);
           return !!u;
         },
+        peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,
           position: { ...u.position }, health: u.health, maxHealth: u.maxHealth, isInCover: !!u.isInCover,

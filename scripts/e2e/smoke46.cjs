@@ -48,7 +48,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const chase = await eye(), start = await unit(id);
   check(chase.y < 90 && Math.hypot(chase.x - start.position.x, chase.z - start.position.y) < 130, `the camera does not ride along: ${JSON.stringify(chase)}`);
   // A software renderer draws a dozen frames a second, so the sim is wound on by ticks
-  const hold = async (key, ticks) => { await p.keyboard.down(key); await wait(400); await p.evaluate(n => { __ewDebug.fastForward(n); }, ticks); await p.keyboard.up(key); await wait(400); };
+  // and only once the key has reached the seat, which takes a busy machine a while
+  const leaning = on => until(on => !!(__ewDebug.helm.WEST.mx || __ewDebug.helm.WEST.my) === on, 15000, on);
+  const hold = async (key, ticks) => { await p.keyboard.down(key); await leaning(true); await p.evaluate(n => { __ewDebug.fastForward(n); }, ticks); await p.keyboard.up(key); await leaning(false); await wait(400); };
   await hold('KeyW', 60);
   const driven = await unit(id);
   out.drove = [Math.round(driven.position.x - start.position.x), Math.round(driven.position.y - start.position.y)];
@@ -160,7 +162,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
   // ── A peer only drives its own side, and only with a real stick ───────────
   out.peer = await p.evaluate(async () => {
-    const { peerMayIssue } = await import('/east-vs-west-game/services/online.ts');
+    const { peerMayIssue } = __ewDebug;
     const stick = { kind: 'stick', team: 'EAST', mx: 0, my: 99, aim: -3000, reach: 200, fire: true };
     return {
       ok: peerMayIssue(stick, 'EAST') && peerMayIssue({ kind: 'wheel', team: 'EAST', id: null }, 'EAST') && peerMayIssue({ kind: 'wheel', team: 'EAST', id: 'a' }, 'EAST'),

@@ -12,8 +12,7 @@
  *     clock that never starts would pass the first check.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 const INITIAL_MONEY = 1200; // keep in step with constants.ts
 
 (async () => {
@@ -26,7 +25,7 @@ const INITIAL_MONEY = 1200; // keep in step with constants.ts
     localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low');
     localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'hard', gameMode: 'points', mapType: 'DESERT' }));
   });
-  await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=101&speed=4`, { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=101&speed=4', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await new Promise(r => setTimeout(r, 8000)); // reading the menu
   const onMenu = await p.evaluate(() => ({ tick: window.__ewDebug?.tickCount ?? 0, built: window.__ewDebug?.stats.EAST.built ?? 0, money: window.__ewDebug?.money.EAST ?? null }));

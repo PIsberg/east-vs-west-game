@@ -15,6 +15,7 @@
  *   5. It never rains on the Winter map (both weather rolls are map-aware).
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const SAMPLES = 22;
 const INTERVAL = 2000;
@@ -35,7 +36,7 @@ const EXEMPT = new Set([...FOOT, 'HELICOPTER', 'FIGHTER', 'DRONE', 'GUNSHIP', 'G
   const p = await b.newPage();
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-  await p.goto('http://localhost:3000/east-vs-west-game/?spectate&map=WINTER&speed=4',
+  await p.goto(BASE + '?spectate&map=WINTER&speed=4',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction('!!(window.__ewDebug && window.__ewDebug.riverSegs)', { timeout: 60000 });
 

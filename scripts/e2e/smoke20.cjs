@@ -16,6 +16,7 @@
  * the battle happens to flow, and a flaky test is worse than a missing one.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const SAMPLES = 30;
 const INTERVAL = 2500;
@@ -32,7 +33,7 @@ const FOOT = new Set(['SOLDIER', 'SNIPER', 'SPECIAL_FORCES', 'FLAMETHROWER',
   const p = await b.newPage();
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-  await p.goto('http://localhost:3000/east-vs-west-game/?spectate&map=COUNTRYSIDE&speed=8',
+  await p.goto(BASE + '?spectate&map=COUNTRYSIDE&speed=8',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction('!!(window.__ewDebug && window.__ewDebug.wrecks)', { timeout: 60000 });
 

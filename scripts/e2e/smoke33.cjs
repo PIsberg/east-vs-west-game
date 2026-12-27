@@ -16,8 +16,7 @@
  *   - Fireworks fly for a win, not for a loss, and not under reduced motion.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -42,7 +41,7 @@ const PORT = process.env.EW_PORT || 3000;
       localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: c, gameMode: 'points', mapType: 'DESERT', cpuPersona: 'balanced' }));
       if (k) localStorage.setItem('ewv-career', JSON.stringify(k));
     }, cpu, career);
-    const url = `http://localhost:${PORT}/east-vs-west-game/?seed=4242`;
+    const url = BASE + '?seed=4242';
     const menu = () => p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.goto(url, { waitUntil: 'load', timeout: 60000 });
     await menu();
@@ -123,7 +122,7 @@ const PORT = process.env.EW_PORT || 3000;
     p.on('request', r => /crazygames/i.test(new URL(r.url()).hostname) ? r.abort() : r.continue());
     await p.setViewport({ width: 1200, height: 760 });
     await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low'); });
-    await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=4242`, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE + '?seed=4242', { waitUntil: 'load', timeout: 60000 });
     const press = (t, where) => p.waitForFunction((t, w) => { const el = [...document.querySelectorAll(w + ' button')].find(x => x.textContent.trim().startsWith(t)); el?.click(); return !!el; }, { timeout: 60000 }, t, where);
     await press('Blitzkrieg', 'body');
     await p.waitForFunction(() => window.__ewDebug?.tickCount > 5, { timeout: 60000 });

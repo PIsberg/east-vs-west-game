@@ -15,6 +15,7 @@
  *   - The banner clears after its 5s of sim time.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const LAST_STAND_MS = 12000; // keep in step with constants.ts
 
@@ -25,7 +26,7 @@ const LAST_STAND_MS = 12000; // keep in step with constants.ts
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.setViewport({ width: 1280, height: 800 });
   await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'high'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE' })); });
-  await p.goto('http://localhost:3000/east-vs-west-game/?seed=101&speed=8', { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=101&speed=8', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
   await p.waitForFunction(() => window.__ewDebug && window.__ewDebug.music && window.__ewDebug.music.calls > 3, { timeout: 60000 });

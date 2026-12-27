@@ -3,6 +3,7 @@
  *  Against the computer (one buy panel) and for two at one keyboard (two): the field
  *  must not squeeze the panels until their cards are cut off. */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const browser = await puppeteer.launch({
@@ -26,7 +27,7 @@ const puppeteer = require('puppeteer-core');
     p.on('pageerror', e => errors.push(String(e).slice(0, 150)));
     await p.setViewport({ width: s.w, height: s.h, isMobile: s.mobile, hasTouch: s.mobile });
     await p.evaluateOnNewDocument(cpuLevel => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel, gameMode: 'points', mapType: 'COUNTRYSIDE' })); }, cpuLevel);
-    await p.goto('http://localhost:3000/east-vs-west-game/', { waitUntil: 'load', timeout: 90000 });
+    await p.goto(BASE, { waitUntil: 'load', timeout: 90000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
 
     await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('DEPLOY FORCES')).click(); });
