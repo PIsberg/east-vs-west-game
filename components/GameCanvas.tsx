@@ -2330,7 +2330,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // FX telemetry: particles ALIVE decays every tick, so sampling it cannot tell
   // you how big one shot was. These are monotonic counts of what was created.
-  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0 });
+  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
 
   // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
   // the radius of the burning ball in world units. Cosmetic, never sim state.
@@ -3735,8 +3735,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // plane — that unfired ordnance is the whole reason AA screens matter.
         const payloadLost = !fly.dropped || (fly.missileCount || 0) > 0;
         if (fly.type === UnitType.NUKE && payloadLost) {
+          fxStatsRef.current.planesDown++;
           pushEvent('kill', `☢ ${teamName(fly.team)} nuclear strike INTERCEPTED!`, fly.team);
         } else {
+          fxStatsRef.current.planesDown++;
           pushEvent('kill', `${teamName(fly.team)} strike aircraft shot down${payloadLost ? ' — payload lost' : ''}`, fly.team);
         }
         soundService.playLargeExplosion(fly.currentX);
