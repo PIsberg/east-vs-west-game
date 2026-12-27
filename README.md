@@ -31,6 +31,20 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - The chips under the scoreboard show what each side has in play. Hover one to read it.
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
+### Forces of Nature
+From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.
+
+| Map | What comes | What to do about it |
+| --- | --- | --- |
+| Countryside | **Twister**: throws men about, flattens trees and houses, takes aircraft down | The small rings show its way for the next few seconds. Be elsewhere |
+| Urban | **Gas main**: nine marks along a street go up one after the other, with craters | Get off the marks, the fuse runs from one end to the other |
+| Desert | **Sandworm**: hunts the biggest crowd that moves, and comes up ahead of it | It hears nothing that stands still, and cannot get at you on a hill or beside a rock |
+| Archipelago | **Kraken**: settles beside the busiest bridge and takes it apart | Shoot it. Whoever did more of that when it leaves collects $300 |
+| Winter | **Avalanche**: a slope 190 wide comes down; whoever it catches loses half his health and is stuck in the snow for 7 seconds (vehicles: a fifth, and 4.5) | Clear the striped corridor, then shoot those who did not |
+| Volcano | **Eruption**: 14 lava bombs, each with a ring on the ground two seconds ahead, and burning ground after it | Stop short of a ring, and walk round what glows |
+
+Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
+
 ### 🕹️ Controls
 
 #### Take the wheel

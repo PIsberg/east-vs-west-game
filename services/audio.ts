@@ -364,6 +364,28 @@ class SoundService {
     src.start(t);
   }
 
+  // The ground moving, or a storm coming: a long swell of low noise, or a howl of it
+  public playRumble(x: number | undefined, kind: 'earth' | 'wind', dur: number) {
+    if (!this.ctx || !this.canPlay('rumble', 900)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x), wind = kind === 'wind';
+    const wob = Math.random() * 6;
+    const buf = this.noise(dur, (i, n) => { const p = i / n; return Math.sin(Math.PI * p) ** 0.7 * (0.72 + 0.28 * Math.sin(p * (wind ? 9 : 37) + wob)); });
+    if (buf) this.playNoise(buf, wind ? 'bandpass' : 'lowpass', wind ? 320 : 120, wind ? 640 : 70, (wind ? 0.5 : 0.95) * a, dur, o);
+    if (!wind) this.playOsc('sine', 46, 29, 0.35 * a, dur, 0, o);
+  }
+
+  // Something large with a throat
+  public playRoar(x?: number, pitch = 1) {
+    if (!this.ctx || !this.canPlay('roar', 900)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x), dur = 1.5;
+    this.playOsc('sawtooth', 118 * pitch, 47 * pitch, 0.26 * a, dur, 0, o);
+    this.playOsc('sawtooth', 124 * pitch, 44 * pitch, 0.22 * a, dur * 0.9, 0.03, o);
+    const buf = this.noise(dur, (i, n) => { const p = i / n; return Math.min(1, p * 14) * (1 - p) ** 1.4 * (0.6 + 0.4 * Math.sin(p * 90)); });
+    if (buf) this.playNoise(buf, 'bandpass', 520 * pitch, 150 * pitch, 0.8 * a, dur, o);
+  }
+
   // Mortar launch — hollow tube "thoonk", much lighter than the artillery boom
   public playMortarThunk(x?: number) {
     if (!this.ctx || !this.canPlay('mortar', 200)) return;

@@ -8,11 +8,12 @@ import type { BattleReport } from '../career';
 import type { CommanderId, Cue, CueKey } from '../commanders';
 import { Verdict } from './Commander';
 import { Fireworks } from './Fireworks';
-import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, type Rng } from '../utils/rng';
+import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, DOMAIN_FORCE, type Rng } from '../utils/rng';
 import {
   type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
   SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
 } from '../goldTrain';
+import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
@@ -266,6 +267,7 @@ const MiniMap: React.FC<{
   terrainRef: React.MutableRefObject<TerrainObject[]>;
   smokesRef: React.MutableRefObject<SmokeZone[]>;
   trainRef: React.MutableRefObject<GoldTrain | null>;
+  forceRef: React.MutableRefObject<Force | null>;
   captureRef: React.MutableRefObject<CapturePoint>;
   flankCapsRef: React.MutableRefObject<CapturePoint[]>;
   goldMinesRef: React.MutableRefObject<CapturePoint[]>;
@@ -279,7 +281,7 @@ const MiniMap: React.FC<{
   fogViewer?: Team | null;
   fogOnRef?: React.MutableRefObject<boolean>;
   mapType?: MapType;
-}> = ({ unitsRef, terrainRef, smokesRef, trainRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
+}> = ({ unitsRef, terrainRef, smokesRef, trainRef, forceRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
   const cvRef = useRef<HTMLCanvasElement>(null);
   const W = compact ? 104 : 150;
   const H = compact ? 48 : 68;
@@ -348,6 +350,14 @@ const MiniMap: React.FC<{
           ctx.fillStyle = CARS[i].kind === 'gold' ? '#fcd34d' : '#e7e5e4';
           ctx.fillRect(mx(c.x) - 1.5, my(c.y) - 1.8, 3, 3.6);
         });
+      }
+      const f = forceRef.current;
+      if (f) {
+        const mark = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.arc(mx(x), my(y), Math.max(2, r * sx), 0, Math.PI * 2); ctx.stroke(); };
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.4;
+        if (f.kind === 'avalanche') ctx.strokeRect(mx(f.a - SNOW_HALF), 0.7, SNOW_HALF * 2 * sx, H - 1.4);
+        else if (f.kind === 'gas' || f.kind === 'eruption') f.spots.forEach(s => mark(s.x, s.y, 30));
+        else mark(f.x, f.y, f.kind === 'twister' ? 44 : 30);
       }
       for (const s of smokesRef.current) {
         ctx.fillStyle = 'rgba(203, 213, 225, 0.3)';
@@ -553,6 +563,8 @@ interface GameCanvasProps {
   counterRules?: boolean;
   /** The gold train (goldTrain.ts). Off in challenges; CTF never runs it. */
   goldTrain?: boolean;
+  /** The forces of nature (forces.ts). Off in challenges and boot camp. */
+  forces?: boolean;
   cardQueue?: { team: Team; stage: number; index: number }[];
   clearCardQueue?: () => void;
 }
@@ -619,6 +631,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   warCards,
   counterRules = true,
   goldTrain = true,
+  forces = false,
   cardQueue,
   clearCardQueue,
 }) => {
@@ -703,6 +716,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   trainOnRef.current = goldTrain && gameMode !== 'ctf';
   const trainRef = useRef<GoldTrain | null>(null);
   const nextTrainRef = useRef(TRAIN_FIRST_TICKS);
+  // The forces of nature (forces.ts): sim state too, on a stream of their own
+  const forcesOnRef = useRef(forces);
+  forcesOnRef.current = forces;
+  const forceRef = useRef<Force | null>(null);
+  const nextForceRef = useRef(FORCE_FIRST);
+  const forceRngRef = useRef<Rng | null>(null);
+  if (forceRngRef.current === null) forceRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FORCE));
+  const forceStatsRef = useRef({ came: 0, blows: 0, hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   const railRef = useRef<Rail | null>(null);
   // The lava river, segment by segment (one every 20 px from y -400, as addChannel lays them)
   const lavaRef = useRef<TerrainObject[]>([]);
@@ -2333,6 +2354,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       mixS(h.id); mix(h.mx); mix(h.my); mix(h.aim); mix(h.reach); mix(h.fire ? 1 : 0); mixF(h.hp);
     }
     mix(nextTrainRef.current);
+    mix(nextForceRef.current);
+    const fc = forceRef.current;
+    if (fc) { mixS(fc.kind); mixF(fc.x); mixF(fc.y); mix(fc.end); mix(fc.done); mix(fc.spots.length); mixF(fc.hp); }
     if (trainRef.current) { mixF(trainRef.current.y); mixF(trainRef.current.hp); trainRef.current.sacks.forEach(mix); }
     for (const c4 of c4Ref.current) { mixS(c4.id); mixF(c4.x); mixF(c4.y); mix(c4.fuse); }
     for (const L of lasersRef.current) { mixS(L.id); mixF(L.x); mixF(L.y); mixF(L.life); }
@@ -2391,6 +2415,33 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // Break a battlefield prop: crates splinter, barrels cook off with a small
     // neutral blast (damages both teams, never chains into other barrels).
+    // A tree comes down: debris, no longer cover or a solid, swept like a broken prop
+    const fellTree = (t: TerrainObject) => {
+      t.state = 'broken';
+      t.health = 720; // ~12s
+      soundService.playCrackSound(t.x);
+      // Splintered wood + a flurry of leaves off the falling crown
+      for (let k = 0; k < 10; k++) {
+        const leafy = t.type === 'bush' || k % 2 === 0;
+        particlesRef.current.push({
+          id: generateId(),
+          position: { x: t.x + (Math.random() - 0.5) * 16, y: t.y + (Math.random() - 0.5) * 12 },
+          velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.6 },
+          drag: 0.92,
+          life: 20 + Math.random() * 25,
+          color: leafy ? (Math.random() < 0.5 ? '#16a34a' : '#365314') : (Math.random() < 0.5 ? '#713f12' : '#92400e'),
+          size: 2.5 + Math.random() * 4,
+          alt: 4 + Math.random() * 10, altVel: leafy ? 0.15 : -0.2,
+        });
+      }
+      // Anyone sheltering behind it is suddenly in the open
+      unitsRef.current.forEach(o => {
+        if (o.isInCover && Math.hypot(o.position.x - t.x, o.position.y - t.y) < 30) {
+          o.isInCover = false;
+          o.coverEnterTime = undefined;
+        }
+      });
+    };
     const breakProp = (p: TerrainObject) => {
       if (p.state === 'broken') return;
       p.state = 'broken';
@@ -2631,7 +2682,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // `levelsBuildings` (air-delivered ordnance — airstrikes, missile strikes,
     // nukes, cruise) flattens ANY house in the blast, empty or manned; ground
     // splash only chews a house that's actually garrisoned.
-    const damageBridges = (x: number, y: number, radius: number, dmg: number, levelsBuildings = false) => {
+    const damageBridges = (x: number, y: number, radius: number, dmg: number, levelsBuildings = false, natural = false) => {
+      const kr = forceRef.current;
+      if (!natural && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && Math.hypot(kr.x - x, kr.y - y) < radius + 14) kr.hp -= dmg;
       if (trainRef.current?.cars.some(c => Math.hypot(c.x - x, c.y - y) < radius + 14)) hitTrain(dmg);
       // Props caught in any blast break too
       terrainRef.current.forEach(p => {
@@ -3361,6 +3414,146 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
+    // @lat: [[lat.md/game-loop#Game loop#The forces of nature]]
+    // ── The forces of nature (forces.ts) ────────────────────────────────────
+    if (forcesOnRef.current) {
+      const tick = tickCountRef.current, rnd = forceRngRef.current!;
+      const outdoors = (u: Unit) => u.health > 0 && !u.boarded && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK &&
+        !(u.type === UnitType.AIRBORNE && simNow() - (u.spawnTime || 0) < 3000);
+      const isFoot = (u: Unit) => getMoveClass(u.type) === 'foot' && !isMechanical(u.type);
+      const flies = (u: Unit) => !!(UNIT_CONFIG[u.type] as any).isFlying;
+      const field = (kind: Force['kind']): Field => {
+        // Firm ground under your feet is what the worm cannot come through
+        const firm = kind === 'worm' ? terrainRef.current.filter(t => t.type === 'hill' || t.type === 'rock') : [];
+        return {
+          marks: unitsRef.current.filter(u => outdoors(u) && !flies(u) && u.position.x > 45 && u.position.x < CANVAS_WIDTH - 45).map(u => ({
+            x: u.position.x, y: u.position.y, vx: u.vel?.x ?? 0, vy: u.vel?.y ?? 0, foot: isFoot(u),
+            moving: !!u.vel && (Math.abs(u.vel.x) > 0.12 || Math.abs(u.vel.y) > 0.3), // more than swaying on the spot
+            safe: firm.some(t => Math.hypot(t.x - u.position.x, t.y - u.position.y) < (t.type === 'hill' ? t.size : 26)),
+          })),
+          bridges: terrainRef.current.filter(b => b.type === 'bridge' && !b.natural).map(b => ({ x: b.x, y: b.y, broken: b.state === 'broken' })),
+          dry: (x, y) => !terrainRef.current.some(t => t.type === 'river' && Math.abs(t.y - y) <= 11 && Math.abs(t.x - x) < (t.width ?? 40) / 2 + 4),
+        };
+      };
+      if (!forceRef.current && tick >= nextForceRef.current) {
+        const kind = FORCE_OF[mapType];
+        forceRef.current = raise(kind, tick, rnd, field(kind));
+        if (forceRef.current) {
+          const text = FORCE_TEXT[kind];
+          forceStatsRef.current.came++;
+          soundService.playRumble(forceRef.current.x, kind === 'twister' ? 'wind' : 'earth', 3.2);
+          cue('nature');
+          callout(2, text.name, text.advice);
+          pushEvent('force', `${text.name}! ${text.advice}`);
+        } else nextForceRef.current = tick + FORCE_GAP;
+      }
+      const f = forceRef.current;
+      if (f) {
+        const hurt = (u: Unit, share: number, from: { x: number; y: number }, blast = true) => {
+          if (share <= 0) return;
+          const was = u.health;
+          u.health -= u.maxHealth * share;
+          u.lastHitTime = simNow();
+          if (blast) { u.blown = { x: from.x, y: from.y, at: simNow() }; forceStatsRef.current.hit++; }
+          if (was > 0 && u.health <= 0) forceStatsRef.current.killed[u.team]++;
+        };
+        const puff = (x: number, y: number, n: number, colors: string[], spread: number, up: number, size = 5) => {
+          for (let k = 0; k < n; k++) {
+            const a = Math.random() * Math.PI * 2, v = Math.random() * spread;
+            particlesRef.current.push({
+              id: generateId(), position: { x: x + Math.cos(a) * 6, y: y + Math.sin(a) * 5 }, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v * 0.7 }, drag: 0.93,
+              life: 28 + Math.random() * 34, color: colors[k % colors.length], size: size * (0.6 + Math.random() * 0.9), alt: 3 + Math.random() * 8, altVel: up * (0.4 + Math.random()),
+            });
+          }
+        };
+        for (const a of step(f, tick, rnd, field(f.kind))) {
+          if (a.act === 'strike') {
+            forceStatsRef.current.blows++;
+            for (const u of unitsRef.current) {
+              const d = Math.hypot(u.position.x - a.x, u.position.y - a.y);
+              if (d < a.r + u.width * 0.3 && outdoors(u) && !flies(u)) hurt(u, (isFoot(u) ? a.foot : a.hull) * (1 - 0.45 * Math.min(1, d / a.r)), a);
+            }
+            for (const t of terrainRef.current) {
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) fellTree(t);
+            }
+            damageBridges(a.x, a.y, a.r * 0.8, a.look === 'slam' ? a.bridge : 45, false, true);
+            shakeRef.current = Math.max(shakeRef.current, a.look === 'bomb' ? 6 : 9);
+            particlesRef.current.push({ id: generateId(), position: { x: a.x, y: a.y }, life: 18, color: a.look === 'slam' ? '#bae6fd' : a.look === 'worm' ? '#fcd9a0' : '#fdba74', size: a.r * 2, isShockwave: true });
+            if (a.look === 'gas' || a.look === 'bomb') {
+              fireball(a.x, a.y, a.look === 'gas' ? 26 : 19, a.look === 'gas' ? 10 : 2);
+              soundService.playLargeExplosion(a.x);
+              shockCam(a.x, 0.35);
+              if (a.look === 'gas') gougeCrater(a.x, a.y, 17);
+              puff(a.x, a.y, 14, ['#57534e', '#f97316', '#292524'], 2.4, 1.1);
+            } else if (a.look === 'worm') {
+              soundService.playRoar(a.x, 0.7);
+              puff(a.x, a.y, 34, ['#e0b070', '#c8955a', '#f0cf98'], 3.4, 1.7, 8);
+            } else {
+              soundService.playRoar(a.x, 1.15);
+              puff(a.x, a.y, 26, ['#e0f2fe', '#bae6fd', '#7dd3fc'], 3, 1.5, 6);
+            }
+          } else if (a.act === 'twist') {
+            for (const u of unitsRef.current) {
+              const dx = u.position.x - a.x, dy = u.position.y - a.y, d = Math.hypot(dx, dy) || 1;
+              if (d > a.r + 14 || !outdoors(u)) continue;
+              const foot = isFoot(u);
+              hurt(u, flies(u) ? 0.012 : foot ? 0.0052 : 0.0018, a, false);
+              // Round and round, and out in the end
+              const v = (flies(u) ? 1.5 : foot ? 1.7 : (UNIT_CONFIG[u.type] as any).speed ? 0.45 : 0) * (1 - 0.5 * d / (a.r + 14));
+              const nx = u.position.x + (-dy / d * v) + dx / d * v * 0.12, ny = u.position.y + (dx / d * v) + dy / d * v * 0.12;
+              if (!inLava(nx, ny)) { u.position.x = nx; u.position.y = ny; if (!flies(u)) keepOnField(u); }
+              u.isInCover = false;
+            }
+            for (const fly of flyoversRef.current) if (Math.abs(fly.currentX - a.x) < a.r) fly.health -= 6;
+            if (tick % 5 === 0) for (const t of terrainRef.current) {
+              const d = Math.hypot(t.x - a.x, t.y - a.y);
+              if (d > a.r + t.size * 0.5) continue;
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
+              else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') t.health = (t.health ?? 0) - 9;
+            }
+            for (let i = smokesRef.current.length - 1; i >= 0; i--) if (Math.hypot(smokesRef.current[i].x - a.x, smokesRef.current[i].y - a.y) < 90) smokesRef.current.splice(i, 1);
+            if (tick % 90 === 0) { soundService.playRumble(a.x, 'wind', 2.2); shakeRef.current = Math.max(shakeRef.current, 2); }
+          } else if (a.act === 'bury') {
+            for (const u of unitsRef.current) {
+              if (u.position.x < a.x0 || u.position.x > a.x1 || u.position.y < a.y0 || u.position.y >= a.y1 || !outdoors(u) || flies(u) || (u.buriedUntil ?? 0) > simNow()) continue;
+              const foot = isFoot(u);
+              hurt(u, foot ? 0.5 : 0.2, { x: u.position.x, y: u.position.y - 12 });
+              u.buriedUntil = simNow() + (foot ? 7000 : 4500);
+              u.position.y += 10; keepOnField(u);
+            }
+            for (const t of terrainRef.current) {
+              if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y >= a.y1) continue;
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
+              else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') damageBuilding(t, 180, t.x, t.y);
+            }
+            shakeRef.current = Math.max(shakeRef.current, 5);
+            if (tick % 3 === 0) puff(a.x0 + Math.random() * (a.x1 - a.x0), a.y1, 5, ['#ffffff', '#e2e8f0', '#f1f5f9'], 1.6, 1, 13);
+            if (tick === f.live) { soundService.playRumble(f.a, 'earth', 4); shockCam(f.a, 0.3); }
+          } else if (a.act === 'scorch') {
+            for (const u of unitsRef.current) if (Math.hypot(u.position.x - a.x, u.position.y - a.y) < a.r && outdoors(u) && !flies(u)) hurt(u, isFoot(u) ? 0.007 : 0.0028, a, false);
+          } else {
+            if (a.team) {
+              moneyRef.current[a.team] += KRAKEN_BOUNTY;
+              callout(2, 'Kraken driven off', `${teamName(a.team)} collects $${KRAKEN_BOUNTY}`, a.team);
+              pushEvent('force', `${teamName(a.team)} drives off the kraken: $${KRAKEN_BOUNTY}`, a.team);
+            } else pushEvent('force', 'The kraken has had enough');
+            soundService.playRoar(f.x, 0.85);
+            puff(f.x, f.y, 30, ['#e0f2fe', '#7dd3fc', '#1e3a5f'], 3, 1.4, 7);
+          }
+        }
+        if (f.kind === 'worm' && tick > f.born + 150 && tick % 4 === 0) puff(f.x, f.y, 2, ['#e0b070', '#c8955a'], 0.9, 0.6, 6);
+        if (f.kind === 'twister' && tick > f.live - 60 && tick % 2 === 0) puff(f.x, f.y, 2, ['#8a7a63', '#a89a84', '#6b5d49'], 3.4, 0.9, 9);
+        if (f.kind === 'kraken' && tick > f.live - 90 && tick % 5 === 0) puff(f.x + (Math.random() - 0.5) * 34, f.y + (Math.random() - 0.5) * 22, 2, ['#e0f2fe', '#bae6fd'], 0.8, 0.5, 5);
+        if (tick >= f.end) {
+          if (!(f.kind === 'kraken' && f.hp <= 0)) pushEvent('force', FORCE_TEXT[f.kind].gone);
+          forceRef.current = null;
+          nextForceRef.current = tick + FORCE_GAP + Math.floor(rnd() * FORCE_GAP_SPREAD);
+        }
+      }
+    }
+
     // Smoke screens: tick down and keep the cloud churning with fresh wisps
     for (let i = smokesRef.current.length - 1; i >= 0; i--) {
       const s = smokesRef.current[i];
@@ -3687,30 +3880,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             Math.abs(u.position.x - t.x) < 20 && Math.abs(u.position.y - t.y) < 20
           );
           if (crusher) {
-            t.state = 'broken';
-            t.health = 720; // debris timer — swept like prop debris (~12s)
-            soundService.playCrackSound(t.x);
-            // Splintered wood + a flurry of leaves off the falling crown
-            for (let k = 0; k < 10; k++) {
-              const leafy = t.type === 'bush' || k % 2 === 0;
-              particlesRef.current.push({
-                id: generateId(),
-                position: { x: t.x + (Math.random() - 0.5) * 16, y: t.y + (Math.random() - 0.5) * 12 },
-                velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.6 },
-                drag: 0.92,
-                life: 20 + Math.random() * 25,
-                color: leafy ? (Math.random() < 0.5 ? '#16a34a' : '#365314') : (Math.random() < 0.5 ? '#713f12' : '#92400e'),
-                size: 2.5 + Math.random() * 4,
-                alt: 4 + Math.random() * 10, altVel: leafy ? 0.15 : -0.2,
-              });
-            }
-            // Anyone sheltering behind it is suddenly in the open
-            unitsRef.current.forEach(o => {
-              if (o.isInCover && Math.hypot(o.position.x - t.x, o.position.y - t.y) < 30) {
-                o.isInCover = false;
-                o.coverEnterTime = undefined;
-              }
-            });
+            fellTree(t);
           }
         }
       }
@@ -4528,6 +4698,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
+        // The computer's units heed a warning, as many of them as its difficulty
+        // has wits. A player's do what they are told.
+        if (forceRef.current && !config.isFlying && !byHand && config.speed > 0 && cpuRef.current.teams.includes(unit.team) && _uid / 1000 < CPU_DIFFICULTY[cpuRef.current.difficulty].counterSmart) {
+          const dir = unit.team === Team.WEST ? 1 : -1, way = heed(forceRef.current, tickCountRef.current, unit.position.x, unit.position.y, dir);
+          if (way === 'stand') { moveX = 0; moveY = 0; toldToStand = true; }
+          else if (way === 'back') moveX = -dir * config.speed * weatherMovePenalty;
+        }
+        // Up to the neck in snow
+        const buried = !!unit.buriedUntil && simNow() < unit.buriedUntil;
+        if (buried) { moveX = 0; moveY = 0; toldToStand = true; if (unit.vel) { unit.vel.x = 0; unit.vel.y = 0; } }
+
         // Inertia: a tank leans into a turn, a soldier just turns. Smoothing the
         // heading also kills the tick-to-tick jitter that let a vehicle vibrate
         // in place against an obstacle instead of driving clear of it.
@@ -4719,7 +4900,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // A bunker under construction is a building site, not a gun position
-      if (!isDescent && unit.attackCooldown <= 0 && !unit.buildUntil) {
+      if (!isDescent && unit.attackCooldown <= 0 && !unit.buildUntil && !(unit.buriedUntil && simNow() < unit.buriedUntil)) {
         // Water Penalty Check
         // Re-find river (efficient enough as terrain array is small).
         // A frozen channel (Winter) is walked, not waded — no range penalty;
@@ -5144,6 +5325,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const d = Math.hypot(dx, dy);
                 if (d < bBest) { bBest = d; bx = b.x; by = b.y; found = true; }
               }
+              // Nothing of the enemy's in reach, but there is a kraken
+              const kr = forceRef.current;
+              if (!found && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && Math.hypot(kr.x - unit.position.x, kr.y - unit.position.y) < range) { bx = kr.x; by = kr.y; found = true; }
               if (found) target = { position: { x: bx, y: by }, type: UnitType.SOLDIER } as unknown as Unit;
             }
 
@@ -5636,6 +5820,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           hit = true; explode = true;
           if (!p.explosionRadius) hitTrain(p.damage, p.team);
         }
+      }
+
+      // The kraken's hide stops a round, and it counts who sent it
+      const kr = forceRef.current;
+      if (!explode && p.targetType !== 'air' && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && kr.hp > 0 && Math.hypot(kr.x - p.position.x, kr.y - p.position.y) < 20) {
+        hit = true; explode = true;
+        kr.hp -= p.damage; kr.hurt[p.team] += p.damage;
+        impactFx(p.position.x, p.position.y, p.damage, Math.atan2(p.velocity.y, p.velocity.x), false);
       }
 
       // Check Collision (Simple Circle)
@@ -6471,7 +6663,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -6645,7 +6837,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return !!u;
         },
         // Read now, not at the last UI tick: for probes that fast-forward
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, buried: (u.buriedUntil ?? 0) > simNow() })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,
@@ -6679,6 +6871,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         crateList: () => cratesRef.current.map(c => ({ ...c })),
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
+        // Forces of nature: the one at work, and callForce sends the next one now
+        force: () => ({ ...forceStatsRef.current, killed: { ...forceStatsRef.current.killed }, next: nextForceRef.current, now: forceRef.current && JSON.parse(JSON.stringify(forceRef.current)) }),
+        callForce: () => { nextForceRef.current = tickCountRef.current; },
         checksums: { ...checksumLogRef.current }, // tick -> hash checkpoints
         checksumInfo: { ...checksumInfoRef.current }, // tick -> compact state journal (desync triage)
         // Schedule a spawn for an exact future tick through the real input
@@ -6827,6 +7022,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         lasers={lasersRef.current}
         crates={cratesRef.current}
         trainRef={trainRef}
+        forceRef={forceRef}
+        tickRef={tickCountRef}
         hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
         finale={gameOver ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
         smokes={smokesRef.current}
@@ -6928,7 +7125,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ))}
       </div>}
 
-      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
+      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} forceRef={forceRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
 
       {paused && !gameOver && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-[2px] pointer-events-none">

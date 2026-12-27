@@ -1,3 +1,4 @@
+import type { ForceKind } from './forces';
 import type { Rail } from './goldTrain';
 import type { CommanderId, Cue } from './commanders';
 
@@ -115,6 +116,7 @@ export interface Unit {
   coverDuration?: number; // How long to stay
   lastCoverId?: string | null; // Don't reuse same cover immediately
   isOnHill?: boolean;
+  buriedUntil?: number; // under an avalanche: neither moves nor shoots until then (sim ms)
   suppressedUntil?: number; // under fire: keeps its head down (slower, shoots worse)
   squadId?: string;
   planeAltitudeAtDrop?: number;
@@ -217,7 +219,7 @@ export interface Particle {
 export interface GameEvent {
   id: string;
   time: number; // Date.now() when emitted — the feed fades entries by age
-  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint' | 'train';
+  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint' | 'train' | 'force';
   team?: Team; // team the event concerns (colors the feed line); undefined = neutral
   text: string;
 }
@@ -266,6 +268,7 @@ export interface GameState {
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
+  force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
   cues?: Cue[];        // the last few things that commander might remark on

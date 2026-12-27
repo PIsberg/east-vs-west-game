@@ -2,6 +2,7 @@ import React from 'react';
 import { Team, GameState, GameMode } from '../types';
 import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
 import { COUNTER_STEP } from '../counterOffensive';
+import { FORCE_TEXT } from '../forces';
 import { CardsInPlay } from './WarCards';
 
 // Heads-up display drawn over the battlefield: the scoreboard and the
@@ -33,6 +34,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
   const notch = (hp ? 1 - MATCH_POINT_FRAC : MATCH_POINT_FRAC) * 100;
   const secs = Math.floor((gs.simNowMs ?? 0) / 1000);
   const lead = value(Team.WEST) - value(Team.EAST);
+  const force = gs.force && FORCE_TEXT[gs.force.kind];
 
   const side = (t: Team) => {
     const west = t === Team.WEST;
@@ -67,13 +69,23 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     <>
     <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
-      {gs.train ? (
+      <div className={`flex flex-col items-center self-start mx-auto ${compact ? 'gap-0.5' : 'gap-1'}`}>
+      {force && gs.force && (
+        <div data-testid="force-chip" title={force.advice} className={`font-display font-bold uppercase tracking-[0.14em] whitespace-nowrap rounded border border-orange-500/70 bg-black/70 text-orange-300 ${gs.force.inSec > 0 ? 'bar-critical' : ''} ${compact ? 'text-[8px] px-1.5' : 'text-[10px] px-2.5 py-0.5'}`}>
+          {force.icon} {force.name}{gs.force.inSec > 0 ? ` in ${gs.force.inSec}s` : ''}
+          {gs.force.inSec === 0 && gs.force.hp !== undefined && (
+            <span className="inline-block align-middle ml-1.5 w-16 h-1.5 rounded-sm bg-white/20 overflow-hidden"><span data-testid="force-hp" className="block h-full bg-orange-400" style={{ width: `${gs.force.hp * 100}%` }} /></span>
+          )}
+        </div>
+      )}
+      {gs.train && (
         <div data-testid="train-chip" className={`font-display font-bold uppercase tracking-[0.14em] whitespace-nowrap self-start rounded border border-amber-400/50 bg-black/60 text-amber-300 ${compact ? 'text-[8px] px-1.5' : 'text-[10px] px-2.5 py-0.5'}`}>
           <span className={gs.train.west ? teamText(Team.WEST, cb) : 'hidden'}>${gs.train.west} ◂ </span>
           Gold train ${gs.train.gold}
           <span className={gs.train.east ? teamText(Team.EAST, cb) : 'hidden'}> ▸ ${gs.train.east}</span>
         </div>
-      ) : <span />}
+      )}
+      </div>
       <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
     </div>
     <div

@@ -1,5 +1,13 @@
 # Changelog
 
+## Forces of nature (December 2026)
+
+- **The battlefield fights back.** Every map has a force of its own that comes now and then, with 8 seconds of warning and no side: a twister on the Countryside, a gas main that blows a street up mark by mark, a sandworm in the desert, a kraken at the bridges of the Archipelago, an avalanche in Winter, and the Volcano does what it has been threatening to do.
+- **There is an answer to each.** The worm hears only what moves and comes up ahead of it, so stop, or stand on a hill. The kraken can be shot, and the side that did more of it gets $300. Buried men dig themselves out after 7 seconds, if nobody shoots them first.
+- The computer's units heed the warning, more of them the higher its level. Yours wait for your order.
+- A chip under the scoreboard counts down, the minimap marks where, and the enemy commander has an opinion about it.
+- On by default, with a switch on the menu ("Nature"). Off in challenges and Boot Camp, on in the Daily Operation; online, the host decides.
+
 ## The Volcano (December 2026)
 
 - **A sixth battlefield, under a volcano.** Lava runs down its flank and across the middle of the field. Nobody wades through it, so everything goes over three crossings, and whoever holds them holds the battle.

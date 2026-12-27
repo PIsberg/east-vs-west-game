@@ -47,7 +47,7 @@ export interface OnlineSnapshot {
 }
 
 const DEFAULT_SETTINGS: LobbySettings = {
-  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, warCards: true, hostTeam: 'WEST',
+  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, warCards: true, forces: true, hostTeam: 'WEST',
 };
 
 // Lockstep parameters (plan.md §Phase 4). stepTicks 3 ≈ 40ms of sim per

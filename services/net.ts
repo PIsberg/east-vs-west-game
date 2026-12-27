@@ -46,6 +46,7 @@ export interface LobbySettings {
   asymmetry: boolean;
   fogOfWar: boolean;
   warCards: boolean;
+  forces: boolean;      // the forces of nature (forces.ts)
   hostTeam: 'WEST' | 'EAST';
 }
 

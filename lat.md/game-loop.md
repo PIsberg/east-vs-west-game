@@ -54,6 +54,18 @@ The line and the numbers are pure functions in `goldTrain.ts`; the state is
 drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
 smoke38.
 
+## The forces of nature
+
+One hazard per map, on nobody's side: twister, gas main, sandworm, kraken,
+avalanche, eruption. It warns for eight seconds, then strikes.
+
+`forces.ts` is pure: `raise` starts one where the crowd is, `step` moves it one
+tick and returns what it does to the field (`strike`, `twist`, `bury`, `scorch`,
+`driven`), and `heed` says what a unit that pays attention would do. The tick
+applies those acts and asks `heed` for the computer's units only. State is
+`forceRef` and `nextForceRef`, both in the checksum, on a random stream of its
+own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
+
 ## War Cards
 
 Three times a match both sides are dealt three cards and keep one. The rules

@@ -17,7 +17,10 @@ import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
 import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherKind } from './Weather';
 import { railX, type GoldTrain } from '../goldTrain';
-import { RiverRenderer } from './River';
+import type { Force } from '../forces';
+import { Forces } from './Forces';
+import { volcanoX } from './Lava';
+import { channelsOf, RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
 import type { Chase } from '../wheel';
@@ -33,6 +36,8 @@ interface GameSceneProps {
     lasers?: LaserStrike[];
     crates?: SupplyCrate[];
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
+    forceRef?: React.MutableRefObject<Force | null>; // and this by <Forces>, against the sim's tick
+    tickRef?: React.MutableRefObject<number>;
     smokes?: SmokeZone[];
     selectedIds?: string[];
     hq?: { west: number, east: number }; // how far each headquarters is gone, 0..4 (Headquarters.tsx)
@@ -4166,7 +4171,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     );
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, tickRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     setPlainLand(fx === 'low');
@@ -4299,6 +4304,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
+                {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
                 {terrain.map(t => {
                     if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway
                     return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
