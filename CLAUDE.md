@@ -53,6 +53,8 @@ This split is intentional. Never move hot-path game data into React state.
 | `warCards.ts` | War Cards rules, pure data-in/data-out: the card table, `cardMods(owned)`, when a deal is due, the seeded deal, the CPU's pick. New cards are new entries here plus one read of the mod in GameCanvas |
 | `counterOffensive.ts` | The rules that keep a match open, pure data-in/data-out: when a side's reserves go in (`counterDue`), what they are, and what a late breakthrough counts for (`escalationAt`) |
 | `goldTrain.ts` | The gold train, pure data-in/data-out: the line (`railX(rail, y)`, the one function everything asks where the track is), the cars' positions, speed, prices |
+| `components/Headquarters.tsx` | The building behind each edge, in five states (`hqStage`: one per quarter of a win the enemy has, the last one is defeat). Scenery: the engine sets `hqRef` and supplies the blasts (`hqBlast`), no unit and no rule asks about it. `countryHeight` levels the ground for it and woods and city keep clear (`fromHq`) |
+| `components/kit.ts` | `Kit`: models from vertex-coloured primitives merged into one geometry (railway, headquarters) |
 | `components/Railway.tsx` | The line, the train and what a derailment leaves. Vertex-coloured primitives merged per car; the train is mounted all the time and shown while `trainRef` holds one, so the first one costs no shader compile |
 | `commanders.ts` | The CPU commanders as people, pure data-in/data-out: names, every radio line, and `listen()`, which decides which cue gets a remark (weight, silence owed, no repeats). A new remark is a new string; a new occasion is a `CueKey` plus a `cue(...)` call in GameCanvas |
 | `components/Commander.tsx` | Their portraits (`Portrait`, SVG, three moods), the battle radio (`CommanderRadio`) and the end screen's `Verdict` |
@@ -81,6 +83,7 @@ This split is intentional. Never move hot-path game data into React state.
    The sim is **held while the menu is up** (`held` prop): the scene mounts and warms, no tick runs, and `__ewDebug` does not exist until the player deploys. It used to tick behind the splash, so the CPU built an army while you read the menu (smoke29).
 3. The `tick()` loop updates refs → passes snapshot to `onGameStateChange` → React HUD re-renders.
 4. `GameScene` receives the snapshot and renders 3D meshes via R3F.
+5. **A match ends in two steps.** `gameOver` stops the sim and calls `onGameOver` at once (the record, the challenge, the daily). Then the losing headquarters goes up for `FINALE_MS` (`FinaleCam`, and a loop in GameCanvas that is all that still moves particles), and only `ended` brings the end screen, the fanfare and `onEnded` (campaign, adverts). A test that ends a match waits for `[data-testid=end-screen]`. smoke47.
 
 ### CPU opponent
 

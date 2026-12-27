@@ -1,5 +1,11 @@
 # Changelog
 
+## Headquarters (December 2026)
+
+- **Each side has a headquarters behind its edge**, with a radio mast, a turning dish, fuel tanks and its flag over the roof. That is what the points are about: at 25, 50 and 75 points against you a piece of it goes up, and it keeps burning.
+- **A battle ends with a bang.** The camera goes to the losing headquarters, it blows up, and then comes the end screen. Any key or click skips it. If your system is set to less motion, the view cuts there instead of flying.
+- The record of the battle is still filed the moment it is decided, so closing the tab during the closing shot loses nothing. The break for an advert comes after it.
+
 ## Take the wheel (December 2026)
 
 - **Drive any unit yourself.** Press F and the camera drops in behind one of your own: tank, jeep, rifleman, helicopter, howitzer, whatever you have. W, A, S and D drive, the mouse aims, the left button fires. The army fights on without you, you can go on buying, and F again brings the whole field back.

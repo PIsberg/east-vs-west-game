@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT } from '../constants';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, HQ_OUT, HQ_Y } from '../constants';
 import { HILL_HEIGHT, Relief } from '../utils/relief';
 import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
@@ -190,7 +190,14 @@ const SEA_LEVEL = -2;
 // How far past the field the home island reaches before the beach
 const shoreAt = (x: number, z: number) => 104 + (fbm(x / 130 + 3, z / 130 + 8) - 0.5) * 130;
 
-export const countryHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
+// How far a spot is from the nearer headquarters (Headquarters.tsx)
+const fromHq = (x: number, z: number) => Math.hypot(Math.min(Math.abs(x + HQ_OUT), Math.abs(x - CANVAS_WIDTH - HQ_OUT)), z - HQ_Y);
+
+export const countryHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number =>
+    // Both headquarters stand on level ground, on an island if need be
+    wildHeight(map, x, z, channels, rail) * smoothstep(62, 118, fromHq(x, z));
+
+const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
     const d = outside(x, z);
     if (d <= 0) return 0;
     // The camera stands to the south: nothing there may rise into the view
@@ -334,7 +341,7 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
                 const far = rnd();
                 const x = -760 + rnd() * 2320, z = 60 - far * far * 900 + (rnd() < 0.35 ? rnd() * 440 : 0);
                 const d = outside(x, z);
-                if (d < 14 || z > 500) continue;
+                if (d < 14 || z > 500 || fromHq(x, z) < 96) continue;
                 // Woods have edges: trees gather where the noise says forest
                 if (fbm(x / 150 + 60, z / 150 + 2) < 0.47 && rnd() > 0.1) continue;
                 if (channels.some(c => Math.abs(x - c.xAt(z)) < c.width / 2 + 24)) continue;
@@ -423,7 +430,7 @@ const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
         const build = (x: number, z: number, tall: number) => {
             const pick = tall + rnd() * 0.55 < 0.5 ? 0 : tall + rnd() * 0.5 < 1 ? 1 : 2;
             const mesh = refs[pick].current;
-            if (!mesh || n[pick] >= 130 || Math.abs(x - wallX) < 62 || (rail && Math.abs(x - railX(rail, z)) < 54)) return;
+            if (!mesh || n[pick] >= 130 || Math.abs(x - wallX) < 62 || fromHq(x, z) < 100 || (rail && Math.abs(x - railX(rail, z)) < 54)) return;
             d.position.set(x + (rnd() - 0.5) * 14, -1, z + (rnd() - 0.5) * 12);
             d.scale.set(44 + rnd() * 24, FLOORS[pick] * (8.5 + rnd() * 3), 40 + rnd() * 20);
             d.updateMatrix();

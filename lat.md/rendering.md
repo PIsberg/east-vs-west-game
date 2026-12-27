@@ -47,6 +47,9 @@ shoulder pick them up.
 unit by hand, `ChaseCam` in `components/GameScene.tsx` owns it instead, and
 gives back the exact framing it took over from.
 
+`FinaleCam` takes it last, when a battle is decided: it shows the losing side's
+headquarters (`components/Headquarters.tsx`) going up before the end screen.
+
 ## GLB unit models
 
 Units are cloned per unit with `SkeletonUtils.clone` and recolored through

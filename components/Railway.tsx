@@ -1,36 +1,16 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { CARS, GOLD_CARS, SACKS_PER_WAGON, GoldTrain, Rail, railX } from '../goldTrain';
 import { Channel, channelsOf, ribbon } from './River';
 import { countryHeight } from './Landscape';
+import { Kit, type V3 } from './kit';
+import { mergeBufferGeometries } from 'three-stdlib';
 
 // ── Building blocks ─────────────────────────────────────────────────────────
 // Everything on rails is vertex-coloured primitives merged into one geometry
 // per car: a train is a dozen draw calls, and none while there is no train.
-
-type V3 = [number, number, number];
-class Kit {
-    parts: THREE.BufferGeometry[] = [];
-    add(g: THREE.BufferGeometry, color: string, at: V3, rot: V3 = [0, 0, 0]) {
-        const out = g.index ? g.toNonIndexed() : g;
-        out.deleteAttribute('uv');
-        out.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(1, 1, 1)));
-        const n = out.getAttribute('position').count, c = new THREE.Color(color), col = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-        out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        this.parts.push(out);
-        return this;
-    }
-    box(w: number, h: number, d: number, color: string, at: V3, rot?: V3) { return this.add(new THREE.BoxGeometry(w, h, d), color, at, rot); }
-    // Lying along the track
-    barrel(r0: number, r1: number, len: number, color: string, at: V3) { return this.add(new THREE.CylinderGeometry(r0, r1, len, 18), color, at, [Math.PI / 2, 0, 0]); }
-    post(top: number, bottom: number, h: number, color: string, at: V3, seg = 12) { return this.add(new THREE.CylinderGeometry(top, bottom, h, seg), color, at); }
-    ball(r: number, color: string, at: V3) { return this.add(new THREE.SphereGeometry(r, 12, 8), color, at); }
-    done() { const g = mergeBufferGeometries(this.parts)!; this.parts.forEach(p => p.dispose()); return g; }
-}
 
 const BLACK = '#1d1f24', IRON = '#30343b', RED = '#a32a20', DEEP = '#6d1a15', BRASS = '#e0a93a', WOOD = '#8a5a30', PALE = '#d9c49a', STEEL = '#8f98a3';
 

@@ -11,6 +11,12 @@ export const FPS = 60;
 export const MILLISECONDS_PER_FRAME = 1000 / FPS;
 
 export const WIN_SCORE = 100;
+// Where each side's headquarters stands, just past its own edge. Every quarter of
+// a win the enemy gains costs it a stage; the fourth is the end of it.
+export const HQ_OUT = 44;
+export const HQ_Y = 225;
+export const FINALE_MS = 3700; // how long the losing one is watched before the end screen
+export const hqStage = (foeProgress: number) => Math.max(0, Math.min(3, Math.floor(foeProgress * 4 + 1e-6)));
 export const BASE_HP = 50; // Base HP mode: breakthroughs damage the defender's base instead of scoring
 
 // ── Active abilities (selected-unit specials; tick-based like AIR_OPS) ──────

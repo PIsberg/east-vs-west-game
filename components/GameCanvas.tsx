@@ -29,6 +29,10 @@ import {
   HILL_RELOAD_BONUS,
   WIN_SCORE,
   BASE_HP,
+  HQ_OUT,
+  HQ_Y,
+  hqStage,
+  FINALE_MS,
   INCOME_UPGRADE_BASE_COST,
   INCOME_UPGRADE_BONUS,
   INCOME_UPGRADE_MAX,
@@ -484,6 +488,7 @@ interface GameCanvasProps {
   fogOfWar?: boolean; // per-team visibility grid; App only enables it for single-human matches
   asymmetry?: boolean; // faction doctrine mode: FACTION_MODS stats + exclusive rosters
   // Campaign plumbing (generic — challenges could use these too):
+  onEnded?: (winner: Team) => void; // the closing shot is over and the end screen is up
   onGameOver?: (winner: Team, durSec: number, report: BattleReport | null) => void; // report: null when no single human fought it
   startCards?: WarCardId[]; // war gear both sides open with (Daily Operation)
   briefing?: { title: string; sub: string }; // headline as the battle opens
@@ -572,6 +577,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   fogOfWar,
   asymmetry,
   onGameOver,
+  onEnded,
   startCards,
   briefing,
   rematchAs,
@@ -1008,8 +1014,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       e: stand(Team.EAST),
     });
     const humanWon = !cpuRef.current.teams.includes(gameOver);
-    if (humanWon || cpuRef.current.teams.length === 2) soundService.playVictorySound();
-    else soundService.playDefeatSound();
     if (humanWon && challengeId && cpuRef.current.teams.length === 1) onChallengeWon?.(challengeId, playedSec()); // time fought: a pause does not run the clock down
     const fought = playedSec();
     const human = localTeam ?? (cpuTeams.length === 1 ? (cpuTeams[0] === Team.WEST ? Team.EAST : Team.WEST) : null);
@@ -1048,6 +1052,43 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       localStorage.setItem('ewv-history', JSON.stringify(hist.slice(0, 10)));
     } catch { /* ignore */ }
   }, [gameOver]);
+
+  // The end of a battle: the losing headquarters goes up, and only then does the
+  // end screen come. The sim has stopped by now, so this loop is all that moves
+  // the particles. Any key or click skips it.
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (!gameOver || ended) return;
+    const lost = gameOver === Team.WEST ? Team.EAST : Team.WEST;
+    if (document.hidden) { hqRef.current[lost] = 4; setEnded(true); return; }
+    for (const u of unitsRef.current) u.vel = { x: 0, y: 0 }; // nobody runs on the spot
+    const blasts = [[350, 1], [750, 1], [1200, 4], [1600, 2], [2050, 1], [2600, 1]];
+    const t0 = performance.now();
+    let last = t0, raf = 0;
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      while (blasts.length && now - t0 >= blasts[0][0]) {
+        const power = blasts.shift()![1];
+        if (power === 4) hqRef.current[lost] = 4;
+        hqBlast(lost, power);
+      }
+      for (let n = Math.min(12, Math.round((now - last) * 0.06 * GAME_TEMPO)); n > 0; n--) stepParticles();
+      last = now;
+      setFrame(f => f + 1);
+    };
+    raf = requestAnimationFrame(frame);
+    const over = () => { hqRef.current[lost] = 4; setEnded(true); };
+    const skip = (e: Event) => { if (performance.now() - t0 > 900 && !(e as KeyboardEvent).repeat) over(); };
+    const t = setTimeout(over, FINALE_MS);
+    window.addEventListener('keydown', skip); window.addEventListener('pointerdown', skip);
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); window.removeEventListener('keydown', skip); window.removeEventListener('pointerdown', skip); };
+  }, [gameOver, ended]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!ended) return;
+    if (!cpuRef.current.teams.includes(gameOver!) || cpuRef.current.teams.length === 2) soundService.playVictorySound();
+    else soundService.playDefeatSound();
+    onEnded?.(gameOver!);
+  }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rotor ambience while any helicopter is fielded (single shared loop)
   useEffect(() => {
@@ -2162,6 +2203,58 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // you how big one shot was. These are monotonic counts of what was created.
   const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0 });
 
+  // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
+  // the radius of the burning ball in world units. Cosmetic, never sim state.
+  const fireball = (x: number, y: number, r: number, alt = 6) => {
+    fxStatsRef.current.fireballs++;
+    particlesRef.current.push({ id: generateId(), position: { x, y }, life: FIREBALL_LIFE, color: '#f97316', size: r, alt, altVel: 0.35, isFireball: true });
+  };
+
+  // One tick of every particle's life
+  const stepParticles = () => {
+    // Backwards loop: splicing inside forEach skips elements and is O(n²)
+    for (let i = particlesRef.current.length - 1; i >= 0; i--) {
+      const p = particlesRef.current[i];
+      if (p.velocity) {
+        p.position.x += p.velocity.x;
+        p.position.y += p.velocity.y;
+        if (p.drag) {
+          p.velocity.x *= p.drag;
+          p.velocity.y *= p.drag;
+        }
+      }
+      if (p.altVel !== undefined) {
+        p.alt = (p.alt ?? 0) + p.altVel;
+        p.altVel *= 0.99;
+        if (p.alt < 0) p.alt = 0;
+      }
+      if (--p.life <= 0) particlesRef.current.splice(i, 1);
+    }
+  };
+
+  // ── Headquarters ──────────────────────────────────────────────────────────
+  // Each side's stands behind its own edge and comes apart as the enemy's score
+  // climbs (Headquarters.tsx, `hqStage`). Scenery: it follows the score, and
+  // nothing in the sim reads it.
+  const hqRef = useRef<Record<Team, number>>({ [Team.WEST]: 0, [Team.EAST]: 0 });
+  const hqBlast = (team: Team, power: number) => {
+    const x = team === Team.WEST ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT, inward = team === Team.WEST ? 1 : -1;
+    const near = (n: number) => (Math.random() - 0.5) * n;
+    for (let k = 0; k < 1 + power; k++) fireball(x + near(40), HQ_Y + near(80), power >= 4 ? 34 + Math.random() * 26 : 17 + power * 3 + Math.random() * 8, 10 + Math.random() * 14);
+    const at = { x, y: HQ_Y + near(40) };
+    particlesRef.current.push({ id: generateId(), position: { ...at }, life: 24, color: '#fdba74', size: 60 + power * 30, isShockwave: true });
+    for (let k = 0; k < 14 + power * 12; k++) {
+      const a = Math.random() * Math.PI * 2, s = 0.6 + Math.random() * (1.2 + power * 0.5);
+      particlesRef.current.push({
+        id: generateId(), position: { ...at }, velocity: { x: Math.cos(a) * s + inward * 0.4, y: Math.sin(a) * s }, drag: 0.97,
+        life: 45 + Math.random() * 60, color: ['#44403c', '#78716c', '#f97316', '#292524'][k % 4], size: 3 + Math.random() * 5,
+        alt: 12, altVel: 0.8 + Math.random() * (0.9 + power * 0.35),
+      });
+    }
+    shakeRef.current = Math.max(shakeRef.current, 3 + power * 4);
+    if (power >= 3) soundService.playLargeExplosion(x); else soundService.playExplosionSound(x);
+  };
+
   // ── Sim checksum ─────────────────────────────────────────────────────────
   // FNV-1a over everything the simulation owns, hashing float BITS (never
   // strings or rounded values). Two lockstep clients on the same seed and
@@ -2278,13 +2371,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Staggers O(terrain)/O(units) searches: each unit re-evaluates every 4th tick
     const isSearchTick = (u: Unit) =>
       ((tickCountRef.current + u.id.charCodeAt(0) + u.id.charCodeAt(u.id.length - 1)) & 3) === 0;
-
-    // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
-    // the radius of the burning ball in world units. Cosmetic, never sim state.
-    const fireball = (x: number, y: number, r: number, alt = 6) => {
-      fxStatsRef.current.fireballs++;
-      particlesRef.current.push({ id: generateId(), position: { x, y }, life: FIREBALL_LIFE, color: '#f97316', size: r, alt, altVel: 0.35, isFireball: true });
-    };
 
     // Break a battlefield prop: crates splinter, barrels cook off with a small
     // neutral blast (damages both teams, never chains into other barrels).
@@ -3490,6 +3576,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Bridges self-repair very slowly (~1 min to reopen) so a bridge-less
     // stalemate can never lock the game; engineers do the same job in seconds.
     if (tickCountRef.current % 10 === 0) {
+      for (const team of [Team.WEST, Team.EAST]) {
+        const stage = hqRef.current[team];
+        if (!stage || Math.random() > 0.3 + stage * 0.2) continue;
+        particlesRef.current.push({
+          id: generateId(), position: { x: (team === Team.WEST ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT) + (Math.random() - 0.5) * 30, y: HQ_Y - (team === Team.WEST ? 36 : -36) + (Math.random() - 0.5) * 20 * stage },
+          velocity: { x: 0.1 + Math.random() * 0.2, y: (Math.random() - 0.5) * 0.15 }, drag: 0.995,
+          life: 130 + Math.random() * 110, color: Math.random() < 0.6 ? '#292524' : '#57534e', size: 8 + Math.random() * 6 + stage * 2,
+          alt: 16, altVel: 0.45 + Math.random() * 0.3,
+        });
+      }
       terrainRef.current.forEach(b => {
         if (b.type !== 'bridge' || (b.health ?? BRIDGE_HP) >= BRIDGE_HP) return;
         b.health = Math.min(BRIDGE_HP, (b.health ?? 0) + 0.5);
@@ -5156,6 +5252,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // @lat: [[lat.md/game-loop#Game loop#Counter-offensives]]
     // ── Counter-offensive (counterOffensive.ts) ──────────────────────────────
     // Same place and same terms as match point: sim state only.
+    if (gameModeRef.current !== 'ctf') {
+      for (const team of [Team.WEST, Team.EAST]) {
+        const stage = hqStage(winProgress(team === Team.WEST ? Team.EAST : Team.WEST));
+        if (stage <= hqRef.current[team]) continue;
+        hqRef.current[team] = stage;
+        hqBlast(team, stage);
+        pushEvent('matchpoint', `${teamName(team)} headquarters ${['', 'is hit', 'is burning', 'is in ruins'][stage]}`, team);
+      }
+    }
     if (counterRulesRef.current && gameModeRef.current !== 'ctf' && !gameOverRef.current) {
       for (const team of [Team.WEST, Team.EAST]) {
         const foe = team === Team.WEST ? Team.EAST : Team.WEST;
@@ -5649,24 +5754,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
 
 
-    // Backwards loop: splicing inside forEach skips elements and is O(n²)
-    for (let i = particlesRef.current.length - 1; i >= 0; i--) {
-      const p = particlesRef.current[i];
-      if (p.velocity) {
-        p.position.x += p.velocity.x;
-        p.position.y += p.velocity.y;
-        if (p.drag) {
-          p.velocity.x *= p.drag;
-          p.velocity.y *= p.drag;
-        }
-      }
-      if (p.altVel !== undefined) {
-        p.alt = (p.alt ?? 0) + p.altVel;
-        p.altVel *= 0.99;
-        if (p.alt < 0) p.alt = 0;
-      }
-      if (--p.life <= 0) particlesRef.current.splice(i, 1);
-    }
+    stepParticles();
 
     // A driven unit shrugs off part of every wound, whatever dealt it; and a seat
     // whose unit is gone (dead, home, aboard something) is empty.
@@ -6570,6 +6658,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return true;
         },
         gameOver: gameOverRef.current,
+        hq: { WEST: hqRef.current[Team.WEST], EAST: hqRef.current[Team.EAST] },
         // Run the sim flat out, without waiting for frames: a whole match takes
         // seconds, which is what lets match-harness.cjs play dozens of them.
         // Returns fresh values (the fields above are only snapshots). Stops when
@@ -6689,6 +6778,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         lasers={lasersRef.current}
         crates={cratesRef.current}
         trainRef={trainRef}
+        hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
+        finale={gameOver ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
         smokes={smokesRef.current}
         selectedIds={selectedIds}
         fx={fx}
@@ -6798,7 +6889,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       {/* The veil covers the whole window and scrolls: boxed to the canvas, the
           heading and both buttons fell outside it on phones. */}
-      {gameOver && (
+      {gameOver && !ended && (
+        <div data-testid="finale" className="absolute inset-0 z-[55] pointer-events-none flex flex-col justify-between">
+          <div className="finale-bar h-[11%] bg-black" />
+          <div className="finale-bar h-[17%] bg-black flex items-center justify-center font-display font-bold uppercase tracking-[0.25em] text-stone-100 text-center" style={{ fontSize: compact ? 14 : 26 }}>
+            {(() => {
+              const lost = gameOver === Team.WEST ? Team.EAST : Team.WEST, you = localTeam ?? humanTeam;
+              return cpuTeams.length < 2 && you && (localTeam || cpuTeams.length === 1) ? (lost === you ? 'Our headquarters has fallen' : 'The enemy headquarters has fallen') : `The ${teamName(lost)} headquarters has fallen`;
+            })()}
+          </div>
+        </div>
+      )}
+      {gameOver && ended && (
         <div className="debrief-veil fixed inset-0 z-[60] flex bg-black/80 backdrop-blur-sm overflow-y-auto">
           {!(cpuTeams.length === 1 && gameOver === cpuTeams[0]) && (!localTeam || gameOver === localTeam) &&
             <Fireworks colors={gameOver === Team.WEST ? ['#60a5fa', '#93c5fd', '#fbbf24'] : [cb ? '#fbbf24' : '#f87171', '#fca5a5', '#fbbf24']} />}

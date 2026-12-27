@@ -7,12 +7,13 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL } from '../constants';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y } from '../constants';
 import { FireLayer, Flame } from './FireFx';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
+import { Headquarters } from './Headquarters';
 import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
@@ -32,6 +33,8 @@ interface GameSceneProps {
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     smokes?: SmokeZone[];
     selectedIds?: string[];
+    hq?: { west: number, east: number }; // how far each headquarters is gone, 0..4 (Headquarters.tsx)
+    finale?: Team | null; // the battle is over: watch this side's headquarters go up
     chase?: React.MutableRefObject<Chase | null>; // somebody is driving a unit: the camera rides along (wheel.ts)
     // Imperative camera controls for the on-screen zoom/scroll buttons
     onCameraApi?: (api: { zoom: (factor: number) => void; pan: (dx: number) => void; reset: () => void; state: () => { dist: number, tx: number, tz: number, az: number, pol: number } | null; onScreen: (x: number, y: number) => { x: number, y: number } | null; unitNear: (px: number, py: number, slack: number) => Unit | null; panTo: (x: number) => void }) => void;
@@ -4278,6 +4281,46 @@ const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
     return null;
 };
 
+/** The closing shot: from wherever the view is to the headquarters that falls, and slowly
+ *  closer. For whoever asked for less motion it is a cut to a still picture instead. */
+const FINALE_ANGLES = [40, 55, 25, 70, 8, 85, -25, 105, -50];
+const clearAngle = (terrain: TerrainObject[], x: number, inward: number) => {
+    // How much stands between the camera and the building, seen from there
+    const blocked = (deg: number) => {
+        const dx = inward * Math.cos(deg * Math.PI / 180), dz = Math.sin(deg * Math.PI / 180);
+        return terrain.filter(t => {
+            if ((t.type !== 'tree' && t.type !== 'building') || t.state === 'broken' || t.state === 'burnt') return false;
+            const along = (t.x - x) * dx + (t.y - HQ_Y) * dz, aside = Math.abs((t.x - x) * dz - (t.y - HQ_Y) * dx);
+            return along > 40 && along < 245 && aside < (t.type === 'tree' ? 24 : t.size * 1.3) + 45 * (1 - along / 245);
+        }).length;
+    };
+    const n = FINALE_ANGLES.map(blocked);
+    return FINALE_ANGLES[n.indexOf(Math.min(...n))] * Math.PI / 180;
+};
+const FinaleCam = ({ loser, terrain, controls }: { loser: Team | null, terrain: TerrainObject[], controls: React.MutableRefObject<any> }) => {
+    const { camera } = useThree();
+    const from = useRef<{ pos: THREE.Vector3, rot: THREE.Quaternion, fov: number, t: number, a: number } | null>(null);
+    const goal = useMemo(() => ({ pos: new THREE.Vector3(), rot: new THREE.Quaternion(), m: new THREE.Matrix4() }), []);
+    useFrame((_, dt) => {
+        if (!loser) { from.current = null; return; }
+        const cam = camera as THREE.PerspectiveCamera;
+        const inward = loser === Team.WEST ? 1 : -1, x = loser === Team.WEST ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT;
+        const f = from.current ??= { pos: cam.position.clone(), rot: cam.quaternion.clone(), fov: cam.fov, t: 0, a: clearAngle(terrain, x, inward) };
+        f.t += Math.min(dt, 0.25); // a slow machine sees fewer pictures, not a camera that arrives too late
+        if (controls.current) controls.current.enabled = false;
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const near = still ? 0.85 : 1 - 0.07 * Math.min(f.t, 4);
+        goal.pos.set(x + inward * Math.cos(f.a) * 230 * near, 78 * near + 8, HQ_Y + Math.sin(f.a) * 230 * near);
+        goal.rot.setFromRotationMatrix(goal.m.lookAt(goal.pos, new THREE.Vector3(x + inward * 6, 24, HQ_Y), cam.up));
+        const k = still ? 1 : Math.min(1, f.t / 1.05), e = k * k * (3 - 2 * k);
+        cam.position.copy(f.pos).lerp(goal.pos, e);
+        cam.quaternion.copy(f.rot).slerp(goal.rot, e);
+        cam.fov = f.fov + (45 - f.fov) * e;
+        cam.updateProjectionMatrix();
+    });
+    return null;
+};
+
 // ── The chase camera ────────────────────────────────────────────────────────
 // While a unit is being driven (wheel.ts) the camera rides behind it, looking
 // where the driver looks, and works out what ground the crosshair is on. When he
@@ -4360,7 +4403,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     );
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     setPlainLand(fx === 'low');
@@ -4579,6 +4622,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
                 {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
 
+                <Headquarters team={Team.WEST} stage={hq?.west ?? 0} mapType={mapType} cb={!!cb} />
+                <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {terrain.map(t => {
@@ -4627,6 +4672,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
 
             <HomeFrame controls={controlsRef} />
             {chase && <ChaseCam chase={chase} units={units} terrain={terrain} controls={controlsRef} />}
+            <FinaleCam loser={finale ?? null} terrain={terrain} controls={controlsRef} />
 
             <BoxSelect units={units} selectTeam={selectTeam} disabled={!!targetingInfo} onBoxSelect={onBoxSelect} onMarquee={onMarquee} onDragStart={onDragStart} />
 

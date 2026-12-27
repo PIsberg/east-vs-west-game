@@ -628,8 +628,19 @@ const App: React.FC = () => {
   // Every match ends here: hand off to the campaign resolver (a no-op outside a
   // campaign battle), tell CrazyGames gameplay stopped, then show a midgame ad at
   // this natural break — but never during an online match or a spectate run.
-  const handleGameOver = useCallback((winner: Team, durSec: number, report: BattleReport | null) => {
+  // It comes in two steps: decided (the record is filed at once, in case the tab
+  // closes) and, after the headquarters has gone up, over.
+  const canvasKey = onlinePlaying ? `net-${online!.config!.seed}` : gameKey;
+  const canvasKeyRef = useRef(canvasKey);
+  canvasKeyRef.current = canvasKey;
+  const [decidedKey, setDecidedKey] = useState<string | number | null>(null);
+  const decided = decidedKey === canvasKey; // clears the field for the closing shot
+  const handleEnded = useCallback((winner: Team) => {
     handleCampaignGameOver(winner);
+    if (!onlinePlayingRef.current && !SPECTATE) crazyAds.midgame();
+  }, [handleCampaignGameOver]);
+  const handleGameOver = useCallback((winner: Team, durSec: number, report: BattleReport | null) => {
+    setDecidedKey(canvasKeyRef.current);
     if (report && !drill) {
       const foe = onlinePlayingRef.current ? 'human' : effCpu === 'off' ? 'normal' : effCpu;
       let firstDailyWin = false;
@@ -648,9 +659,8 @@ const App: React.FC = () => {
     }
     crazyAds.gameplayStop();
     setAdCashBonus(false); // one-battle bonus is spent
-    if (!onlinePlayingRef.current && !SPECTATE) crazyAds.midgame();
     void durSec;
-  }, [handleCampaignGameOver, effCpu, daily, drill]);
+  }, [effCpu, daily, drill]);
 
   const continueCampaign = () => {
     setDebrief(null);
@@ -1298,7 +1308,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} debrief={debrief && <>{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} briefing={daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill} goldTrain={!activeChallenge && !drill} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} briefing={daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill} goldTrain={!activeChallenge && !drill} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1334,7 +1344,7 @@ const App: React.FC = () => {
             </div>
           )}
           <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
-          <CalloutBanner gs={gameState} compact={compact} cb={cb} />
+          {!decided && <CalloutBanner gs={gameState} compact={compact} cb={cb} />}
           {drill && !showSplash && (
             <BootCamp
               key={gameKey} gs={gameState} stance={stances[Team.WEST]} selected={!!selection && selection.ids.some(id => gameState.units.some(u => u.id === id && u.health > 0))} armed={targetingInfo?.type ?? null} driving={!!seat}
@@ -1345,10 +1355,10 @@ const App: React.FC = () => {
               onLeave={() => window.location.reload()}
             />
           )}
-          <CommanderRadio gs={gameState} on={radioOn} compact={compact} cb={cb} onHush={toggleRadio} />
+          <CommanderRadio gs={gameState} on={radioOn && !decided} compact={compact} cb={cb} onHush={toggleRadio} />
           {/* Boxed to the canvas: this wrapper also holds the command bar */}
           <div className="absolute top-0 left-0 pointer-events-none" style={{ width: viewSize.w, height: viewSize.h }}>
-            <CardDraft gs={gameState} humans={humanTeams} compact={compact} driving={seat} onPick={playWarCard} />
+            {!decided && <CardDraft gs={gameState} humans={humanTeams} compact={compact} driving={seat} onPick={playWarCard} />}
           </div>
           {/* Armed-strike banner: tells the player what to do next (worded for
               their input device) and offers the only cancel path besides Esc */}
@@ -1379,7 +1389,7 @@ const App: React.FC = () => {
           )}
           {/* Match point: a cinematic call-out for the first 5s of sim time
               after a side gets within reach of victory */}
-          {gameState.matchPoint && (gameState.simNowMs ?? 0) - gameState.matchPoint.since < 5000 && (() => {
+          {!decided && gameState.matchPoint && (gameState.simNowMs ?? 0) - gameState.matchPoint.since < 5000 && (() => {
             const mp = gameState.matchPoint!;
             const atkWest = mp.team === Team.WEST;
             const atkColor = atkWest ? 'text-blue-300' : cb ? 'text-amber-300' : 'text-red-300';
