@@ -1,5 +1,10 @@
 # Changelog
 
+## Wildlife (December 2026)
+
+- **Somebody lived here before the war.** Sheep graze on the Countryside, deer in the snow, camels in the desert and pigs on the islands, and every map has its birds: crows, gulls, a square full of pigeons, and vultures that circle over the newest wreck.
+- They run from blasts and from soldiers who come too close, the birds go up all at once, and when it is quiet they come back. Nobody can hit them and nobody has to look after them: they are no part of the battle.
+
 ## Voices on the radio (December 2026)
 
 - **The commanders have voices.** A line on the radio is no longer a row of beeps: every vowel and consonant of it is spoken, in a voice of his or her own, through a field radio. Ivan idles like a diesel, Kenji hardly whispers, Anna talks fast and high, the General Staff reads it out, Frederick rumbles. You will not understand a word, and you will know who it is. Angry sounds angry.

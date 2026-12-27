@@ -14,6 +14,7 @@ import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { Headquarters } from './Headquarters';
+import { Wildlife } from './Wildlife';
 import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
@@ -622,6 +623,7 @@ const lift = (x: number, z: number) => RELIEF.height(x, z);
 // Ordnance and smoke ride over a hill instead of through it. The effect fades
 // with altitude, so a plane's contrail does not bump along with the terrain.
 const liftAt = (x: number, z: number, alt: number) => alt >= 120 ? 0 : RELIEF.height(x, z) * (1 - Math.max(0, alt) / 120);
+const groundAt = (x: number, z: number) => RELIEF.height(x, z);
 const UP = new THREE.Vector3(0, 1, 0);
 const MOVE_CLASS_LEANS = new Set(['wheeled', 'tracked']);
 const TMP_NORMAL = new THREE.Vector3();
@@ -4638,6 +4640,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
 
                 {particles.map(p => isSpecialParticle(p) && !p.isFireball ? <Particle3D key={p.id} p={p} /> : null)}
                 <InstancedParticles particles={particles} />
+                <Wildlife key={mapType} mapType={mapType} terrain={terrain} units={units} particles={particles} lift={groundAt} shadows={fx !== 'low'} />
                 <InstancedDecals particles={particles} />
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
                 <FireLayer particles={particles} lift={liftAt} />

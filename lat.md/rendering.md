@@ -50,6 +50,9 @@ gives back the exact framing it took over from.
 `FinaleCam` takes it last, when a battle is decided: it shows the losing side's
 headquarters (`components/Headquarters.tsx`) going up before the end screen.
 
+The animals (`components/Wildlife.tsx`) are renderer-only as well: they flee from
+fireballs and from visible units, and nothing in the simulation knows of them.
+
 ## GLB unit models
 
 Units are cloned per unit with `SkeletonUtils.clone` and recolored through
