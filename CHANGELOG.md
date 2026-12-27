@@ -1,5 +1,12 @@
 # Changelog
 
+## Bosses (December 2026)
+
+- **The Zeppelin.** An airship 80 meters long that drifts to wherever your troops stand thickest and drops a bomb on them every half second. Rifles and tanks cannot reach it; anti-air, fighters and helicopters can. Below a third of its gas it burns, and then it comes down on whoever is under it.
+- **The Leviathan.** A land battleship on eight tracks: twin heavy guns, machine guns, flak. It drives through houses, wrecks, trees and people. A line of tanks told to hold stops it, the same tanks sent at it one by one do not. Its plates are thin at the back.
+- Both fall apart in stages: guns fall silent, fires break out, and a burning Leviathan puts its engines to full ahead. When one is done for there are two seconds to get away from it. Bringing one down pays $400, letting one through costs 25 points (Leviathan) or 15 (Zeppelin).
+- **A fourth legend among the War Cards: the Airship** sends a Zeppelin of your own, with half the gas of a full one. The last hand is now three out of four.
+
 ## Forces of nature (December 2026)
 
 - **The battlefield fights back.** Every map has a force of its own that comes now and then, with 8 seconds of warning and no side: a twister on the Countryside, a gas main that blows a street up mark by mark, a sandworm in the desert, a kraken at the bridges of the Archipelago, an avalanche in Winter, and the Volcano does what it has been threatening to do.

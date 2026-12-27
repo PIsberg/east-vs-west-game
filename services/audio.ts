@@ -375,6 +375,18 @@ class SoundService {
     if (!wind) this.playOsc('sine', 46, 29, 0.35 * a, dur, 0, o);
   }
 
+  // A ship's horn, though this one drives on land or hangs in the air
+  public playHorn(x?: number) {
+    if (!this.ctx || !this.canPlay('horn', 1800)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x);
+    for (const [f, at, dur] of [[73, 0, 0.7], [73, 0.95, 1.9]] as const) {
+      this.playOsc('sawtooth', f, f * 0.985, 0.2 * a, dur, at, o);
+      this.playOsc('sawtooth', f * 1.5, f * 1.47, 0.13 * a, dur, at, o);
+      this.playOsc('square', f / 2, f / 2, 0.12 * a, dur, at, o);
+    }
+  }
+
   // Something large with a throat
   public playRoar(x?: number, pitch = 1) {
     if (!this.ctx || !this.canPlay('roar', 900)) return;

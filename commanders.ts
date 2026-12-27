@@ -8,22 +8,23 @@ import type { Voice } from './services/voice';
 
 export type CommanderId = 'balanced' | 'ivan' | 'anna' | 'kenji' | 'frederick';
 
-export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'double' | 'nature';
+export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'double' | 'nature' | 'boss' | 'bossdown';
 /** Something worth a remark. `team` is the side that did it. */
 export interface Cue { id: number; key: CueKey; team?: Team }
 
 // How much a cue matters. A line is cut off only by a weightier one.
-const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, double: 2, nature: 2 };
+const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, double: 2, nature: 2, boss: 3, bossdown: 3 };
 export const LINE_MS = 6000;
 // Sim ms of silence owed since the last line began, by weight
 const QUIET_MS = [0, 26000, 14000, LINE_MS, 0];
 
-type Moment = 'open' | 'train' | 'double' | 'nature' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag'}${'Mine' | 'Yours'}` | 'won' | 'lost';
+type Moment = 'open' | 'train' | 'double' | 'nature' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag' | 'boss' | 'bossdown'}${'Mine' | 'Yours'}` | 'won' | 'lost';
 export type Mood = 'calm' | 'glad' | 'angry';
 const MOOD: Record<Moment, Mood> = {
   open: 'calm', train: 'calm', double: 'calm', nature: 'angry',
   counterMine: 'angry', counterYours: 'calm', matchMine: 'glad', matchYours: 'angry', nukeMine: 'glad', nukeYours: 'angry',
   derailMine: 'glad', derailYours: 'angry', streakMine: 'glad', streakYours: 'angry', aceMine: 'glad', aceYours: 'angry',
+  bossMine: 'glad', bossYours: 'angry', bossdownMine: 'glad', bossdownYours: 'angry',
   flagMine: 'glad', flagYours: 'calm', won: 'glad', lost: 'angry',
 };
 
@@ -47,6 +48,10 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       streakYours: ['The chart is upside down. Tell me it is upside down.', 'We will describe this as a learning day.'],
       aceMine: ['Give that one a medal. Sign here.'],
       aceYours: ['Who is that? Find out who that is.'],
+      bossMine: ['Page 340. I never thought we would open page 340.', 'It took nine committees to build that. Mind the paint.'],
+      bossYours: ['That is not on the list of permitted vehicles.', 'Is there a form for this? There must be a form.'],
+      bossdownMine: ['Oh, well filled in. Very well filled in.'],
+      bossdownYours: ['Nine committees. Nine.'],
       flagMine: ['The middle is ours, as planned.'],
       flagYours: ['You may borrow the flag. Return it.'],
       won: ['As planned. File it under W.', 'A textbook win. We wrote the textbook.'],
@@ -72,6 +77,10 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       streakYours: ['Those were good engines!', 'My mechanics are crying. I am not. It is oil.'],
       aceMine: ['That crew drinks for free tonight.'],
       aceYours: ['That one can shoot. I want that one on my side.'],
+      bossMine: ['Look at it. Look at it and weep.', 'I have waited all winter for this one.'],
+      bossYours: ['Now that is a machine. I almost do not want to shoot it.'],
+      bossdownMine: ['Big. It made a good noise.'],
+      bossdownYours: ['My beautiful one! You will pay for every rivet.'],
       flagMine: ['I parked on the flag. It is mine now.'],
       flagYours: ['Keep the flag warm for me.'],
       won: ['You fought well. Your fences did not.', 'Good fight! Now help me find a spare track.'],
@@ -97,6 +106,10 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       streakYours: ['Who left the flak switched on?', 'All right. Now I am coming down there.'],
       aceMine: ['Five down. Welcome to the club.'],
       aceYours: ['Nice shooting. I will remember that one.'],
+      bossMine: ['She is slow, she is loud, and she is mine.', 'Everybody wave. Then duck.'],
+      bossYours: ['A target that size? You are spoiling me.', 'I could hit that with my eyes shut. I will keep them open.'],
+      bossdownMine: ['Timber! Mind your heads.'],
+      bossdownYours: ['Do you know how long it takes to paint one of those?'],
       flagMine: ['Our flag. It looks good from the air.'],
       flagYours: ['Enjoy the flag. I have the clouds.'],
       won: ['Clean sweep. Drinks in the hangar.', 'And that is a landing.'],
@@ -122,6 +135,10 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       streakYours: ['You are learning where to look.', 'That was my good hiding place.'],
       aceMine: ['You will not find that one.'],
       aceYours: ['That one sees in the dark. Careful.'],
+      bossMine: ['It is not my way. But it does draw the eye.', 'While you look at that, do not look behind you.'],
+      bossYours: ['You brought something large. Large things have a back.', 'I hear it. The birds left an hour ago.'],
+      bossdownMine: ['It fell. They all do, if you wait.'],
+      bossdownYours: ['Loud things end loudly.'],
       flagMine: ['The flag changed hands. You may not have noticed.'],
       flagYours: ['Stand by the flag, then. Stand very still.'],
       won: ['You did well. You almost saw us.', 'We were never here.'],
@@ -147,6 +164,10 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       streakYours: ['Patch that. And that. And that.', 'I will need more sandbags. Many more.'],
       aceMine: ['Name a bunker after that one.'],
       aceYours: ['For that one I build a special wall.'],
+      bossMine: ['I put wheels on a fortress. Go on, storm it.', 'At last, a wall that comes to you.'],
+      bossYours: ['Somebody is driving their fortress at my fortress.', 'More concrete. Quickly, more concrete.'],
+      bossdownMine: ['It broke on the wall. Everything breaks on the wall.'],
+      bossdownYours: ['That was my best wall!'],
       flagMine: ['A flag. I shall build around it.'],
       flagYours: ['Take the flag. I have the hill. I have seen you look at it.'],
       won: ['They always break on the wall.', 'Patience. And concrete.'],

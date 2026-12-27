@@ -1,3 +1,4 @@
+import type { BossType } from './bosses';
 import type { ForceKind } from './forces';
 import type { Rail } from './goldTrain';
 import type { CommanderId, Cue } from './commanders';
@@ -38,6 +39,8 @@ export enum UnitType {
   TRANSPORT = 'TRANSPORT',
   GUNBOAT = 'GUNBOAT',
   SMOKE = 'SMOKE',
+  LEVIATHAN = 'LEVIATHAN', // the bosses (bosses.ts): not for sale
+  ZEPPELIN = 'ZEPPELIN',
 }
 
 export enum MapType {
@@ -141,6 +144,7 @@ export interface Unit {
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
   scored?: boolean;       // broke through: leaves the field this tick without dying
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
+  bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
   // only on those ticks let him drift back toward the enemy in between, so he
@@ -191,6 +195,8 @@ export interface Projectile {
   flightDist?: number;
   arcH?: number;
   overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
+  altFrom?: number; // drawn climbing or falling from one height to another over `flightDist` (15 where unset):
+  altTo?: number;   // to and from the airship, which flies far above everything else
 }
 
 export interface Particle {
@@ -219,7 +225,7 @@ export interface Particle {
 export interface GameEvent {
   id: string;
   time: number; // Date.now() when emitted — the feed fades entries by age
-  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint' | 'train' | 'force';
+  kind: 'kill' | 'bridge' | 'crate' | 'capture' | 'strike' | 'command' | 'matchpoint' | 'train' | 'force' | 'boss';
   team?: Team; // team the event concerns (colors the feed line); undefined = neutral
   text: string;
 }
@@ -269,6 +275,7 @@ export interface GameState {
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
+  bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
   cues?: Cue[];        // the last few things that commander might remark on
@@ -357,6 +364,7 @@ export interface Missile {
   customDamage?: number;
   customRadius?: number;
   sparesWorks?: boolean; // leaves bridges and houses standing
+  bomb?: number;         // dropped by the airship from this height: small, and drawn falling straight down
 }
 
 export interface SupplyCrate {

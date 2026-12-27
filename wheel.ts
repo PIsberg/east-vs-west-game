@@ -30,7 +30,7 @@ export const isStick = (s: Stick): boolean =>
 export const sameStick = (a: Stick, b: Stick) => a.mx === b.mx && a.my === b.my && a.aim === b.aim && a.reach === b.reach && a.fire === b.fire;
 
 // Drones and mines have no seat, a tesla coil neither moves nor aims
-const NO_SEAT = new Set<UnitType>([UnitType.DRONE, UnitType.TESLA, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
+const NO_SEAT = new Set<UnitType>([UnitType.DRONE, UnitType.TESLA, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM, UnitType.LEVIATHAN, UnitType.ZEPPELIN]);
 /** Guns that fire where the driver aims. Everybody else with a seat (medic, engineer, flamer, anti-air) works by himself. */
 export const HAND_AIMED = new Set<UnitType>([
   UnitType.SOLDIER, UnitType.AIRBORNE, UnitType.SPECIAL_FORCES, UnitType.SNIPER, UnitType.MORTAR,

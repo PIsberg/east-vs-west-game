@@ -54,6 +54,17 @@ The line and the numbers are pure functions in `goldTrain.ts`; the state is
 drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
 smoke38.
 
+## The bosses
+
+Two units nobody can buy: a land battleship and an airship. They break down in
+stages, take two seconds to die and hurt everybody near when they do.
+
+`bosses.ts` is pure: what each stage still fires, how thick the plates are,
+where the airship steers. `driveBoss` in the tick moves and fires them in a
+branch of their own, ahead of everything an ordinary unit goes through.
+What is dying sits in `throesRef`, part of the checksum. They arrive through
+[[game-loop#War Cards]]. Drawn by `components/Bosses.tsx`. Covered by smoke52.
+
 ## The forces of nature
 
 One hazard per map, on nobody's side: twister, gas main, sandworm, kraken,
@@ -70,7 +81,7 @@ own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
 
 Three times a match both sides are dealt three cards and keep one. The rules
 are pure functions in `warCards.ts`; the tick owns when a deal opens, what a
-pick does, and the two legends that act on a timer.
+pick does, and the legends that act on a timer.
 
 Everything here is lockstep state: hands are drawn from a dedicated seeded
 stream ([[online-play#Determinism foundation]]), a pick travels as a sim command,

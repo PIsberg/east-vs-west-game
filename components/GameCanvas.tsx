@@ -13,6 +13,10 @@ import {
   type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
   SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
 } from '../goldTrain';
+import {
+  BOMB, BOSSES, CARD_ZEPPELIN_HP, CRUSH_FOOT, CRUSH_MACHINE, LEVIATHAN_CRUSH, MAIN_GUN_TIRED, THROES_POP, THROES_TICKS, ZEPPELIN_ALT, ZEPPELIN_BURN, ZEPPELIN_LINGER,
+  bossStage, gunsOf, isBoss, plateMult, zeppelinDrift, type BossType, type Gun, type Throes,
+} from '../bosses';
 import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
   CANVAS_WIDTH,
@@ -245,7 +249,7 @@ export const CPU_PERSONALITY: Record<CpuPersonaId, {
 // Tactical minimap: a Canvas-2D overview drawn straight from the engine refs at
 // ~7fps. Terrain (river, bridges, hills, buildings), smoke, the capture point and
 // every fielded unit as a team-colored dot; air units render as a small cross.
-const AIR_TYPES = new Set([UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.GUNSHIP]);
+const AIR_TYPES = new Set([UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.GUNSHIP, UnitType.ZEPPELIN]);
 // Air-delivered ordnance governed by the shared Air Command readiness clock
 const AIR_OPS_TYPES = new Set([UnitType.AIRSTRIKE, UnitType.AIRBORNE, UnitType.MISSILE_STRIKE,
   UnitType.CRUISE, UnitType.NUKE, UnitType.GUNSHIP]);
@@ -395,7 +399,11 @@ const MiniMap: React.FC<{
         if (fogOn && u.team !== fogViewer && cellAt(u.position.x, u.position.y) !== 2) continue;
         const x = mx(u.position.x), y = my(u.position.y);
         ctx.fillStyle = u.team === Team.WEST ? '#60a5fa' : eastUi;
-        if (AIR_TYPES.has(u.type)) {
+        if (isBoss(u.type)) {
+          ctx.fillRect(x - 4, y - 1.7, 8, 3.4);
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.8;
+          ctx.strokeRect(x - 4, y - 1.7, 8, 3.4);
+        } else if (AIR_TYPES.has(u.type)) {
           ctx.fillRect(x - 1.8, y - 0.6, 3.6, 1.2);
           ctx.fillRect(x - 0.6, y - 1.8, 1.2, 3.6);
         } else {
@@ -724,6 +732,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const forceRngRef = useRef<Rng | null>(null);
   if (forceRngRef.current === null) forceRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FORCE));
   const forceStatsRef = useRef({ came: 0, blows: 0, hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
+  const throesRef = useRef<Throes[]>([]); // bosses that are done for (bosses.ts)
   const railRef = useRef<Rail | null>(null);
   // The lava river, segment by segment (one every 20 px from y -400, as addChannel lays them)
   const lavaRef = useRef<TerrainObject[]>([]);
@@ -1750,6 +1759,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       shakeRef.current = Math.max(shakeRef.current, 6);
     }
+    if (id === 'airship') spawnUnit(team, UnitType.ZEPPELIN, { absolutePos: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 }, hp: CARD_ZEPPELIN_HP });
     if (id === 'fortress') cardClockRef.current[team].fortress = now + 150;
     if (id === 'steelrain') cardClockRef.current[team].rain = now + 150;
     const card = WAR_CARDS[id];
@@ -1823,7 +1833,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   };
 
-  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane, free?: boolean }) => {
+  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane, free?: boolean, hp?: number }) => {
     const config = UNIT_CONFIG[type] as any;
     const cards = cardModsRef.current[team];
 
@@ -1991,7 +2001,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // baked in; damage/reload/speed ride the unit as multipliers applied at
     // the same commit points as veterancy and the rally surge.
     const mods = asymOnRef.current ? FACTION_MODS[team][type] : undefined;
-    const hpMult = (mods?.hp ?? 1) * (isMechanical(type) ? cards.machineHp : 1);
+    const hpMult = (mods?.hp ?? 1) * (isMechanical(type) ? cards.machineHp : 1) * (options?.hp ?? 1);
     const baseHp = config.health * hpMult;
 
     const newUnit: Unit = {
@@ -2013,6 +2023,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     if (!isBunker) commission(newUnit);
     unitsRef.current.push(newUnit);
+    if (isBoss(type)) {
+      const boss = BOSSES[type];
+      callout(3, boss.name, boss.coming, team);
+      pushEvent('boss', `${teamName(team)} sends in a ${boss.name}`, team);
+      cue('boss', team);
+      soundService.playHorn(newUnit.position.x);
+      shakeRef.current = Math.max(shakeRef.current, 5);
+    }
     if (type !== UnitType.NAPALM && type !== UnitType.MINE_PERSONAL && type !== UnitType.MINE_TANK) {
       soundService.playSpawnSound(team === Team.EAST, newUnit.position.x);
       statsRef.current[team].built++;
@@ -2355,6 +2373,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     mix(nextTrainRef.current);
     mix(nextForceRef.current);
+    for (const t of throesRef.current) { mixS(t.id); mixF(t.x); mixF(t.y); mix(t.at); }
     const fc = forceRef.current;
     if (fc) { mixS(fc.kind); mixF(fc.x); mixF(fc.y); mix(fc.end); mix(fc.done); mix(fc.spots.length); mixF(fc.hp); }
     if (trainRef.current) { mixF(trainRef.current.y); mixF(trainRef.current.hp); trainRef.current.sacks.forEach(mix); }
@@ -2851,6 +2870,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
     };
+    // The round just fired is drawn going from one height to another over its flight
+    const climb = (dist: number, from: number, to: number) => {
+      const p = projectilesRef.current[projectilesRef.current.length - 1];
+      p.flightDist = dist; p.altFrom = from; p.altTo = to;
+    };
     // Any shot breaks a sniper's camouflage and locks it out briefly
     const showYourself = (unit: Unit) => {
       if (unit.type !== UnitType.SNIPER) return;
@@ -3103,9 +3127,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (arrived) {
         const isNuke = !!(m as any).isNuke;
         if (isNuke) soundService.playNukeSound(); else soundService.playExplosionSound(m.current.x);
-        shakeRef.current = Math.max(shakeRef.current, isNuke ? 30 : m.isCruise ? 14 : 8);
-        shockCam(m.current.x, isNuke ? 1 : m.isCruise ? 0.8 : 0.6);
-        gougeCrater(m.current.x, m.current.y, isNuke ? 52 : m.isCruise ? 30 : 24);
+        shakeRef.current = Math.max(shakeRef.current, isNuke ? 30 : m.isCruise ? 14 : m.bomb ? 2.5 : 8);
+        shockCam(m.current.x, isNuke ? 1 : m.isCruise ? 0.8 : m.bomb ? 0.2 : 0.6);
+        if (!m.bomb || srand() < 0.25) gougeCrater(m.current.x, m.current.y, isNuke ? 52 : m.isCruise ? 30 : m.bomb ? 17 : 24);
         const config = UNIT_CONFIG[UnitType.MISSILE_STRIKE] as any; // Default
         const damage = m.customDamage ?? (isNuke ? UNIT_CONFIG[UnitType.NUKE].damage : config.damage);
         const radius = m.customRadius ?? (isNuke ? UNIT_CONFIG[UnitType.NUKE].radius : config.radius);
@@ -3365,6 +3389,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
             continue;
           }
+          if (passing && u.type === UnitType.LEVIATHAN && off < CRUSH_HALF + 20) { derail(u.team); break; }
           if (passing && off < CRUSH_HALF + 3) {
             u.health = 0;
             u.lastHitTime = simNow();
@@ -3452,7 +3477,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const hurt = (u: Unit, share: number, from: { x: number; y: number }, blast = true) => {
           if (share <= 0) return;
           const was = u.health;
-          u.health -= u.maxHealth * share;
+          u.health -= u.maxHealth * share * (isBoss(u.type) ? 0.2 : 1);
           u.lastHitTime = simNow();
           if (blast) { u.blown = { x: from.x, y: from.y, at: simNow() }; forceStatsRef.current.hit++; }
           if (was > 0 && u.health <= 0) forceStatsRef.current.killed[u.team]++;
@@ -3886,8 +3911,265 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     });
 
+    // Over the far edge: points, half its price back, and off the field
+    const breakThrough = (unit: Unit) => {
+      if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
+        // Men still riding along were paid for: each scores his own point
+        const breakthroughValue = ((isBoss(unit.type) ? BOSSES[unit.type].points : unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
+          (counterRulesRef.current ? escalationAt(simNow()) : 1);
+        const big = unit.colossus || isBoss(unit.type) || unit.type === UnitType.TANK;
+        // 50% of cost comes back; full refunds let the winning side snowball
+        const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        if (gameModeRef.current === 'basehp') {
+          const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
+          baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
+          if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
+        } else {
+          scoreRef.current[unit.team] += breakthroughValue;
+        }
+
+        // Breakthrough burst: a team-colored ring on the line, sparks sprayed
+        // on through it and signal flares climbing off it, so a score lands
+        // as an event instead of a unit quietly vanishing off the edge. A
+        // tank's 3-point run gets the bigger version. Cosmetic only, hence
+        // Math.random like the rest of the FX (particles are not sim state).
+        {
+          const teamHex = unit.team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171';
+          const lineX = unit.team === Team.WEST ? CANVAS_WIDTH - 2 : 2;
+          const dir = unit.team === Team.WEST ? 1 : -1;
+          const at = { x: lineX, y: unit.position.y };
+          const fxBefore = particlesRef.current.length;
+          particlesRef.current.push({ id: generateId(), position: { ...at }, life: 18, color: teamHex, size: big ? 70 : 42, isShockwave: true });
+          for (let k = 0; k < (big ? 18 : 10); k++) {
+            const a = (Math.random() - 0.5) * 1.6;
+            const s = 1.2 + Math.random() * 1.8;
+            particlesRef.current.push({
+              id: generateId(), position: { ...at },
+              velocity: { x: Math.cos(a) * s * dir, y: Math.sin(a) * s },
+              drag: 0.9, life: 22 + Math.random() * 18,
+              color: k % 3 === 0 ? '#fef3c7' : teamHex, size: 3 + Math.random() * 3,
+            });
+          }
+          for (let k = 0; k < (big ? 5 : 3); k++) {
+            particlesRef.current.push({
+              id: generateId(), position: { x: at.x - dir * Math.random() * 10, y: at.y + (Math.random() - 0.5) * 24 },
+              velocity: { x: 0, y: 0 }, life: 50 + Math.random() * 30,
+              color: k === 0 ? '#fef3c7' : teamHex, size: 5 + Math.random() * 3,
+              alt: 6, altVel: 1.1 + Math.random() * 0.9,
+            });
+          }
+          fxStatsRef.current.breakthroughs++;
+          fxStatsRef.current.breakthroughParticles += particlesRef.current.length - fxBefore;
+          if (big) shakeRef.current = Math.max(shakeRef.current, 1.5);
+          soundService.playBreakthroughSound(big, at.x);
+        }
+
+        // Breakthrough feedback: the points it scored + the 50% refund
+        particlesRef.current.push({
+          id: generateId(),
+          position: { x: unit.position.x, y: unit.position.y },
+          velocity: { x: 0, y: 0.55 },
+          life: 100,
+          color: '#fbbf24',
+          size: 9,
+          text: gameModeRef.current === 'basehp' ? `-${breakthroughValue} HP` : `+${breakthroughValue}${breakthroughValue > 1 ? ' ★' : ''}`,
+        });
+        particlesRef.current.push({
+          id: generateId(),
+          position: { x: unit.position.x, y: unit.position.y + 14 },
+          velocity: { x: 0, y: 0.45 },
+          life: 80,
+          color: '#22c55e',
+          size: 6,
+          text: `+$${refund}`,
+        });
+
+        // Win Condition Check (points mode)
+        if (gameModeRef.current === 'points' && scoreRef.current[unit.team] >= WIN_SCORE) {
+          setGameOver(unit.team);
+        }
+
+        moneyRef.current[unit.team] += refund;
+        if (unit.byHand) callout(2, 'Driven home', `${teamName(unit.team)}: ${unit.type.replace(/_/g, ' ').toLowerCase()} through by hand`, unit.team);
+        // Off the field, but not dead: the death pass must not bury it
+        unit.scored = true;
+        unit.health = 0;
+      }
+    };
+
+    // @lat: [[lat.md/game-loop#Game loop#The bosses]]
+    // ── The bosses (bosses.ts) ──────────────────────────────────────────────
+    const isMark = (u: Unit) => u.health > 0 && !u.boarded && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK;
+    const flies = (u: Unit) => !!(UNIT_CONFIG[u.type] as any).isFlying;
+    const driveBoss = (unit: Unit) => {
+      if (!isBoss(unit.type)) return;
+      const type = unit.type, boss = BOSSES[type], config = UNIT_CONFIG[type] as any, tick = tickCountRef.current;
+      const dir = unit.team === Team.WEST ? 1 : -1, FOE = unit.team === Team.WEST ? Team.EAST : Team.WEST;
+      const air = type === UnitType.ZEPPELIN, { x, y } = unit.position;
+      const stage = bossStage(unit.health, unit.maxHealth);
+      if (stage > (unit.bossStage ?? 0)) {
+        unit.bossStage = stage;
+        callout(2, `${boss.name} ${stage === 1 ? 'hit hard' : 'burning'}`, boss.stages[stage - 1], FOE);
+        pushEvent('boss', `${teamName(unit.team)} ${boss.name}: ${boss.stages[stage - 1]}`, FOE);
+        for (let k = 0; k < 3; k++) fireball(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 24, 20 + Math.random() * 12, air ? ZEPPELIN_ALT : 20);
+        soundService.playLargeExplosion(x);
+        shakeRef.current = Math.max(shakeRef.current, 7);
+      }
+      if (air && stage === 2) unit.health -= ZEPPELIN_BURN;
+
+      // Under way. The computer's never stops; a player's obeys
+      const stance = cpuRef.current.teams.includes(unit.team) ? 'advance' : unit.orders ?? stancesRef.current[unit.team];
+      const foes = unitsRef.current.filter(u => u.team === FOE && isMark(u));
+      const buried = !!unit.buriedUntil && simNow() < unit.buriedUntil;
+      const way = buried || stance === 'hold' ? 0 : stance === 'retreat' ? -dir : dir;
+      const over = air && foes.some(u => !flies(u) && Math.hypot(u.position.x - x, u.position.y - y) < BOMB.reach + 12);
+      const pace = config.speed * boss.pace[stage] * (unit.speedMult ?? 1) * (over ? ZEPPELIN_LINGER : 1);
+      const vel = unit.vel ?? (unit.vel = { x: 0, y: 0 });
+      vel.x += (way * pace - vel.x) * 0.03;
+      vel.y += ((air && way ? zeppelinDrift(x, y, dir, foes.filter(u => !flies(u)).map(u => u.position), config.speed * 0.8) : 0) - vel.y) * 0.03;
+      unit.position.x += vel.x; unit.position.y += vel.y;
+      keepOnField(unit);
+      unit.isInCover = false; unit.isOnHill = false;
+
+      // What the battleship meets, it drives over
+      if (!air) {
+        for (const u of foes) {
+          if (flies(u) || Math.abs(u.position.x - x) > LEVIATHAN_CRUSH + 8 || Math.abs(u.position.y - y) > LEVIATHAN_CRUSH - 6) continue;
+          u.health -= getMoveClass(u.type) === 'foot' && !isMechanical(u.type) ? CRUSH_FOOT : CRUSH_MACHINE;
+          u.lastHitTime = simNow(); u.lastAttackerId = unit.id;
+          u.blown = { x, y, at: simNow() };
+        }
+        if (tick % 5 === 0) for (let i = terrainRef.current.length - 1; i >= 0; i--) {
+          const o = terrainRef.current[i];
+          const hw = o.type === 'building' ? (o.width ?? o.size * 2.6) / 2 : 6, hh = o.type === 'building' ? (o.height ?? o.size * 2) / 2 : 6;
+          if (Math.abs(o.x - x) > LEVIATHAN_CRUSH + 10 + hw || Math.abs(o.y - y) > LEVIATHAN_CRUSH - 8 + hh) continue;
+          if ((o.type === 'tree' || o.type === 'bush') && o.state !== 'broken' && o.state !== 'burnt') fellTree(o);
+          else if (o.type === 'crate' || o.type === 'barrel') breakProp(o);
+          else if (o.type === 'rock' || o.type === 'wreck') {
+            terrainRef.current.splice(i, 1);
+            soundService.playHitSound(o.x);
+            for (let k = 0; k < 8; k++) particlesRef.current.push({
+              id: generateId(), position: { x: o.x, y: o.y }, velocity: { x: (Math.random() - 0.5) * 2.4, y: (Math.random() - 0.5) * 2 }, drag: 0.92,
+              life: 26 + Math.random() * 20, color: k % 2 ? '#78716c' : '#57534e', size: 3 + Math.random() * 4, alt: 5, altVel: 0.8 + Math.random() * 0.6,
+            });
+          } else if (o.type === 'building' && o.state !== 'burnt') {
+            if (o.occupiable) damageBuilding(o, 45, o.x, o.y);
+            else { o.state = 'burnt'; fireball(o.x, o.y, 24); soundService.playLargeExplosion(o.x); }
+          }
+        }
+        // Black smoke out of the funnels, dust off the tracks
+        if (tick % 5 === 0) particlesRef.current.push({
+          id: generateId(), position: { x: x - dir * (20 + Math.random() * 6), y: y - 6 + Math.random() * 4 }, velocity: { x: -dir * 0.25, y: 0.05 }, drag: 0.99,
+          life: 60 + Math.random() * 40, color: stage ? '#1c1917' : '#44403c', size: 7 + Math.random() * 6 + stage * 3, alt: 52, altVel: 0.55 + Math.random() * 0.3,
+        });
+        if (way && tick % 4 === 0) particlesRef.current.push({
+          id: generateId(), position: { x: x - dir * (44 + Math.random() * 10), y: y + (Math.random() < 0.5 ? -18 : 18) }, velocity: { x: -dir * 0.3, y: (Math.random() - 0.5) * 0.4 }, drag: 0.95,
+          life: 34 + Math.random() * 24, color: '#a8a29e', size: 5 + Math.random() * 6, alt: 3, altVel: 0.3,
+        });
+      } else if (stage && tick % (stage === 2 ? 2 : 6) === 0) particlesRef.current.push({
+        id: generateId(), position: { x: x + (Math.random() - 0.5) * 80, y: y + (Math.random() - 0.5) * 16 }, velocity: { x: -dir * 0.3, y: 0 }, drag: 0.99,
+        life: 60 + Math.random() * 40, color: stage === 2 && Math.random() < 0.4 ? '#f97316' : '#292524', size: 8 + Math.random() * 8, alt: ZEPPELIN_ALT + 8, altVel: 0.5,
+      });
+
+      if (buried) return;
+      const cards = cardModsRef.current[unit.team];
+      const might = (1 + 0.1 * (unit.veterancy || 0)) * (air ? 1 : cards.machineDamage);
+      const seen = weatherRef.current === 'fog' ? 0.55 : weatherRef.current === 'storm' ? 0.75 : 1;
+      const gap = (u: Unit) => Math.hypot(u.position.x - unit.position.x, u.position.y - unit.position.y);
+      unit.attackCooldown = Math.max(0, unit.attackCooldown - (simNow() < rallyRef.current[unit.team].until ? RALLY_RELOAD_MULT : 1));
+      if (unit.attackCooldown <= 0) {
+        if (air) {
+          // Whoever is under it, or about to be
+          const under = foes.filter(u => !flies(u)).find(u => Math.abs(u.position.x - unit.position.x - dir * 8) < BOMB.reach && Math.abs(u.position.y - unit.position.y) < BOMB.reach);
+          const house = under ? null : terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < BOMB.reach + 14);
+          if (under || house) {
+            const at = under ? { x: under.position.x + (under.vel?.x ?? 0) * BOMB.fall * 0.6 + (srand() - 0.5) * 22, y: under.position.y + (srand() - 0.5) * 22 } : { x: house!.x, y: house!.y };
+            missilesRef.current.push({
+              id: simId(), team: unit.team, target: at, current: { x: at.x - vel.x * BOMB.fall, y: at.y - 10 }, velocity: { x: vel.x, y: 10 / BOMB.fall },
+              customDamage: BOMB.damage * might, customRadius: BOMB.radius, bomb: ZEPPELIN_ALT - 10,
+            });
+            unit.attackCooldown = BOMB.every;
+          }
+        } else {
+          // The big guns go for the thickest of them, or for the house they hold
+          const range = config.range * seen, near = foes.filter(u => !flies(u) && gap(u) < range && !smokeBlocked(unit, u));
+          let best: Vector2D | null = null, most = 0;
+          for (const u of near) {
+            const n = near.reduce((s, o) => s + (Math.hypot(o.position.x - u.position.x, o.position.y - u.position.y) < config.explosionRadius ? 1 : 0), 0) + (isMechanical(u.type) ? 0.5 : 0);
+            if (n > most) { most = n; best = u.position; }
+          }
+          best ??= terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < range) ?? null;
+          if (best) {
+            const d = Math.hypot(best.x - unit.position.x, best.y - unit.position.y);
+            discharge(unit, Math.atan2(best.y - unit.position.y, best.x - unit.position.x) + spreadAtRange(type, d, range, srand()), d, false, range, might, stage === 2 ? MAIN_GUN_TIRED : 1);
+            climb(d, 27, 12);
+          }
+        }
+      }
+      // The small ones look for work of their own
+      gunsOf(type, stage).forEach((gun: Gun, k) => {
+        if ((tick + k * 5) % gun.every) return;
+        let mark: Unit | null = null, best = gun.range * seen;
+        for (const u of foes) {
+          const up = flies(u);
+          if (gun.at === 'air' ? !up : gun.at === 'ground' ? up : false) continue;
+          const d = gap(u);
+          // Two machine guns, one to a side
+          if (d < best && !smokeBlocked(unit, u) && (k > 1 || !foes[1] || (u.position.y > unit.position.y) === (k === 1) || d < 70)) { best = d; mark = u; }
+        }
+        if (!mark) return;
+        const a = Math.atan2(mark.position.y - unit.position.y, mark.position.x - unit.position.x) + (srand() - 0.5) * 2 * gun.spread;
+        const speed = roundSpeed(gun.as), up = flies(mark);
+        projectilesRef.current.push({
+          id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+          damage: gun.damage * might, maxRange: gun.range * 1.1, distanceTraveled: 0, targetType: up ? 'air' : 'ground', sourceType: gun.as, sourceUnitId: unit.id,
+          flightDist: best, altFrom: gun.from, altTo: mark.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : up ? 40 : 10,
+        });
+        if (gun.at === 'air') soundService.playHeavyShot(unit.position.x); else soundService.playRifleShot(unit.position.x);
+      });
+    };
+
+    // Done for, but not done: the battleship goes up piece by piece, the airship
+    // comes down. Whoever is near at the end of it, friend or foe, goes with it.
+    for (let i = throesRef.current.length - 1; i >= 0; i--) {
+      const t = throesRef.current[i], age = tickCountRef.current - t.at, up = t.type === UnitType.ZEPPELIN;
+      t.x = Math.max(20, Math.min(CANVAS_WIDTH - 20, t.x + t.vx)); t.y += t.vy; t.vx *= 0.995;
+      const alt = up ? ZEPPELIN_ALT * (1 - (age / THROES_TICKS) ** 2) : 10;
+      if (age % THROES_POP === 0 && age < THROES_TICKS) {
+        fireball(t.x + (Math.random() - 0.5) * 76, t.y + (Math.random() - 0.5) * 26, 16 + Math.random() * 16, alt + 8);
+        soundService.playExplosionSound(t.x);
+        shakeRef.current = Math.max(shakeRef.current, 3);
+      }
+      if (age < THROES_TICKS) continue;
+      const { damage, radius } = BOSSES[t.type].blast;
+      for (const u of unitsRef.current) {
+        const d = Math.hypot(u.position.x - t.x, u.position.y - t.y);
+        if (!isMark(u) || flies(u) || d > radius) continue;
+        u.health -= damage * (1 - 0.6 * d / radius);
+        u.lastHitTime = simNow(); u.lastAttackerId = undefined;
+        u.blown = { x: t.x, y: t.y, at: simNow() };
+      }
+      damageBridges(t.x, t.y, radius, damage, true);
+      gougeCrater(t.x, t.y, 34);
+      fireball(t.x, t.y, 74, 12);
+      for (let k = 0; k < 5; k++) fireball(t.x + Math.cos(k * 1.26) * 44, t.y + Math.sin(k * 1.26) * 26, 26 + Math.random() * 14, 8);
+      particlesRef.current.push({ id: generateId(), position: { x: t.x, y: t.y }, life: 18, color: '#fde68a', size: radius * 1.7, isShockwave: true });
+      particlesRef.current.push({ id: generateId(), position: { x: t.x, y: t.y }, life: 1500, color: '#1c1917', size: 84, isGroundDecal: true });
+      soundService.playLargeExplosion(t.x);
+      shakeRef.current = Math.max(shakeRef.current, 18);
+      shockCam(t.x, 0.9);
+      // The hulk is cover, but nobody parks one on a bridge or in a river
+      if (!terrainRef.current.some(b => (b.type === 'bridge' || b.type === 'river') && Math.abs(t.x - b.x) < (b.width || 40) / 2 + 26 && Math.abs(t.y - b.y) < (b.type === 'bridge' ? (b.height || 40) / 2 : 12) + 14)) {
+        const wrecks = terrainRef.current.filter(o => o.type === 'wreck');
+        if (wrecks.length >= WRECK_MAX) terrainRef.current.splice(terrainRef.current.indexOf(wrecks.reduce((a, b) => (a.health ?? 0) < (b.health ?? 0) ? a : b)), 1);
+        terrainRef.current.push({ id: simId(), x: t.x, y: t.y, type: 'wreck', size: up ? 24 : 30, wreckOf: t.type, state: 'burning', health: WRECK_LIFE_TICKS, rot: t.rot });
+      }
+      throesRef.current.splice(i, 1);
+    }
+
     // Units Logic
     unitsRef.current.forEach(unit => {
+      if (isBoss(unit.type)) { driveBoss(unit); breakThrough(unit); return; }
       const lifeTime = simNow() - (unit.spawnTime || 0);
       const isDescent = unit.type === UnitType.AIRBORNE && lifeTime < 3000;
       // Lava burns whoever is in it: the column on a blown bridge, the stick that
@@ -4939,7 +5221,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // AA targets Drones AND Descending Paratroopers
           let target = unitsRef.current.find(u => {
             if (u.team === unit.team) return false;
-            const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
+            const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
             return isAirTarget && Math.sqrt((u.position.x - unit.position.x) ** 2 + (u.position.y - unit.position.y) ** 2) < range;
           });
 
@@ -4990,6 +5272,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           } else {
             const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
             projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
+            if (target.type === UnitType.ZEPPELIN) climb(Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), 15, ZEPPELIN_ALT);
             unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
           }
         } else {
@@ -5363,6 +5646,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
+              if (target.type === UnitType.ZEPPELIN) climb(shotDist, 15, ZEPPELIN_ALT);
             }
           }
         }
@@ -5371,88 +5655,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Rallied units reload faster (cooldown ticks down 45% quicker)
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] ? RALLY_RELOAD_MULT : 1));
 
-      if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
-        // Men still riding along were paid for: each scores his own point
-        const breakthroughValue = ((unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
-          (counterRulesRef.current ? escalationAt(simNow()) : 1);
-        const big = unit.colossus || unit.type === UnitType.TANK;
-        // 50% of cost comes back; full refunds let the winning side snowball
-        const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
-        if (gameModeRef.current === 'basehp') {
-          const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
-          baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
-          if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
-        } else {
-          scoreRef.current[unit.team] += breakthroughValue;
-        }
-
-        // Breakthrough burst: a team-colored ring on the line, sparks sprayed
-        // on through it and signal flares climbing off it, so a score lands
-        // as an event instead of a unit quietly vanishing off the edge. A
-        // tank's 3-point run gets the bigger version. Cosmetic only, hence
-        // Math.random like the rest of the FX (particles are not sim state).
-        {
-          const teamHex = unit.team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171';
-          const lineX = unit.team === Team.WEST ? CANVAS_WIDTH - 2 : 2;
-          const dir = unit.team === Team.WEST ? 1 : -1;
-          const at = { x: lineX, y: unit.position.y };
-          const fxBefore = particlesRef.current.length;
-          particlesRef.current.push({ id: generateId(), position: { ...at }, life: 18, color: teamHex, size: big ? 70 : 42, isShockwave: true });
-          for (let k = 0; k < (big ? 18 : 10); k++) {
-            const a = (Math.random() - 0.5) * 1.6;
-            const s = 1.2 + Math.random() * 1.8;
-            particlesRef.current.push({
-              id: generateId(), position: { ...at },
-              velocity: { x: Math.cos(a) * s * dir, y: Math.sin(a) * s },
-              drag: 0.9, life: 22 + Math.random() * 18,
-              color: k % 3 === 0 ? '#fef3c7' : teamHex, size: 3 + Math.random() * 3,
-            });
-          }
-          for (let k = 0; k < (big ? 5 : 3); k++) {
-            particlesRef.current.push({
-              id: generateId(), position: { x: at.x - dir * Math.random() * 10, y: at.y + (Math.random() - 0.5) * 24 },
-              velocity: { x: 0, y: 0 }, life: 50 + Math.random() * 30,
-              color: k === 0 ? '#fef3c7' : teamHex, size: 5 + Math.random() * 3,
-              alt: 6, altVel: 1.1 + Math.random() * 0.9,
-            });
-          }
-          fxStatsRef.current.breakthroughs++;
-          fxStatsRef.current.breakthroughParticles += particlesRef.current.length - fxBefore;
-          if (big) shakeRef.current = Math.max(shakeRef.current, 1.5);
-          soundService.playBreakthroughSound(big, at.x);
-        }
-
-        // Breakthrough feedback: the points it scored + the 50% refund
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y },
-          velocity: { x: 0, y: 0.55 },
-          life: 100,
-          color: '#fbbf24',
-          size: 9,
-          text: gameModeRef.current === 'basehp' ? `-${breakthroughValue} HP` : `+${breakthroughValue}${breakthroughValue > 1 ? ' ★' : ''}`,
-        });
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y + 14 },
-          velocity: { x: 0, y: 0.45 },
-          life: 80,
-          color: '#22c55e',
-          size: 6,
-          text: `+$${refund}`,
-        });
-
-        // Win Condition Check (points mode)
-        if (gameModeRef.current === 'points' && scoreRef.current[unit.team] >= WIN_SCORE) {
-          setGameOver(unit.team);
-        }
-
-        moneyRef.current[unit.team] += refund;
-        if (byHand) callout(2, 'Driven home', `${teamName(unit.team)}: ${unit.type.replace(/_/g, ' ').toLowerCase()} through by hand`, unit.team);
-        // Off the field, but not dead: the death pass must not bury it
-        unit.scored = true;
-        unit.health = 0;
-      }
+      breakThrough(unit);
     });
 
     // @lat: [[lat.md/game-loop#Game loop#Match point]]
@@ -5882,7 +6085,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // taken to face the way their team advances.
             const roundDir = Math.atan2(p.velocity.y, p.velocity.x);
             if (isMechanical(target.type) && !(UNIT_CONFIG[target.type] as any).isFlying) {
-              damage *= armorFacingMult(roundDir, facingOf(target));
+              const facing = armorFacingMult(roundDir, facingOf(target));
+              damage *= target.type === UnitType.LEVIATHAN ? plateMult(facing) : facing;
             }
 
             target.health -= damage;
@@ -6060,7 +6264,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
       // Kill Reward: Award 25% of unit cost to enemy (40% snowballed too hard)
-      const reward = u.colossus ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
+      const reward = isBoss(u.type) ? BOSSES[u.type].bounty : u.colossus ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
       if (u.colossus) {
         callout(2, 'Colossus down', `${teamName(u.team === Team.WEST ? Team.EAST : Team.WEST)} collects $${COLOSSUS_BOUNTY}`, u.team === Team.WEST ? Team.EAST : Team.WEST);
         fireball(u.position.x, u.position.y, 58);
@@ -6084,7 +6288,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
-      if (u.type === UnitType.APC) {
+      if (isBoss(u.type)) {
+        const by = u.team === Team.WEST ? Team.EAST : Team.WEST;
+        throesRef.current.push({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, vx: u.vel?.x ?? 0, vy: u.vel?.y ?? 0, rot: facingOf(u), at: tickCountRef.current });
+        callout(3, `${BOSSES[u.type].name} destroyed`, `${teamName(by)} collects $${reward}. Clear the wreck: it is about to blow`, by);
+        cue('bossdown', by);
+        soundService.playRoar(u.position.x, 0.6);
+        shockCam(u.position.x, 0.5);
+        shakeRef.current = Math.max(shakeRef.current, 10);
+      } else if (u.type === UnitType.APC) {
         // Survivors bail out of the wreck — but only if the squad was still
         // aboard; a deployed APC has already put them on the ground.
         soundService.playLargeExplosion(u.position.x);
@@ -6232,7 +6444,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         heroRef.current[killer.team] = { id: killer.id, type: killer.type, kills: killer.kills, veterancy: killer.veterancy || 0, alive: true };
       }
       const newVet = killer.kills >= 12 ? 3 : killer.kills >= 7 ? 2 : killer.kills >= 3 ? 1 : 0;
-      if (newVet > (killer.veterancy || 0)) {
+      if (newVet > (killer.veterancy || 0) && !isBoss(killer.type)) { // a rank also mends its man: a boss would never go down
         killer.veterancy = newVet;
         if (heroRef.current[killer.team]?.id === killer.id) heroRef.current[killer.team]!.veterancy = newVet;
         if (newVet === 3) {
@@ -6329,8 +6541,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // --- Threat analysis ---
         const foeUnits = unitsRef.current.filter(u => u.team === FOE);
-        const airThreats    = foeUnits.filter(u => u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER).length;
-        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length;
+        const airThreats    = foeUnits.filter(u => u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER).length + (foeUnits.some(u => u.type === UnitType.ZEPPELIN) ? 3 : 0);
+        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length + (foeUnits.some(u => u.type === UnitType.LEVIATHAN) ? 3 : 0);
         const infThreats    = foeUnits.filter(u => u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE || u.type === UnitType.FLAMETHROWER).length;
         // Foe front line: their furthest advance toward the CPU's edge
         const foeFrontX     = foeUnits.length > 0
@@ -6363,6 +6575,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Lower difficulties often fail to read the foe's composition and
         // just build from the general pool below.
         if (srand() < DIFF.counterSmart) {
+          if (foeUnits.some(u => u.type === UnitType.ZEPPELIN) && myActive.filter(u => u.type === UnitType.ANTI_AIR).length < 3) add(UnitType.ANTI_AIR, 14);
           if (airThreats >= 2 && !myHasAA)  add(UnitType.ANTI_AIR, 10);
           else if (airThreats >= 1 && !myHasAA) add(UnitType.ANTI_AIR, 5);
           if (airThreats >= 2) add(UnitType.FIGHTER, 4);
@@ -6583,7 +6796,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (pool.length === 0) {
               const noAiTypes = new Set([UnitType.AIRSTRIKE, UnitType.NUKE, UnitType.GUNSHIP, UnitType.NAPALM,
                                          UnitType.MISSILE_STRIKE, UnitType.AIRBORNE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
-                                         UnitType.SATELLITE, UnitType.CRUISE, UnitType.BUNKER, UnitType.SMOKE, UnitType.GUNBOAT]);
+                                         UnitType.SATELLITE, UnitType.CRUISE, UnitType.BUNKER, UnitType.SMOKE, UnitType.GUNBOAT, UnitType.LEVIATHAN, UnitType.ZEPPELIN]);
               const affordable = (Object.keys(UNIT_CONFIG) as UnitType[]).filter(t => {
                 const cost = (UNIT_CONFIG[t] as any).cost;
                 return cost > 0 && cost <= money && !noAiTypes.has(t) && factionAllowed(ME, t, asymOnRef.current) &&
@@ -6663,7 +6876,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -6871,6 +7084,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         crateList: () => cratesRef.current.map(c => ({ ...c })),
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
+        // The bosses: what is on the field, and what is on its way down
+        bosses: () => ({ up: unitsRef.current.filter(u => isBoss(u.type)).map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, hp: u.health, max: u.maxHealth, stage: u.bossStage ?? 0, vx: u.vel?.x ?? 0 })), throes: throesRef.current.map(t => ({ ...t })) }),
         // Forces of nature: the one at work, and callForce sends the next one now
         force: () => ({ ...forceStatsRef.current, killed: { ...forceStatsRef.current.killed }, next: nextForceRef.current, now: forceRef.current && JSON.parse(JSON.stringify(forceRef.current)) }),
         callForce: () => { nextForceRef.current = tickCountRef.current; },
@@ -7023,6 +7238,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         crates={cratesRef.current}
         trainRef={trainRef}
         forceRef={forceRef}
+        throes={throesRef.current}
         tickRef={tickCountRef}
         hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
         finale={gameOver ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}

@@ -19,6 +19,8 @@ import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherK
 import { railX, type GoldTrain } from '../goldTrain';
 import type { Force } from '../forces';
 import { Forces } from './Forces';
+import { BossThroes, BossWreck, Leviathan, Zeppelin } from './Bosses';
+import { ZEPPELIN_ALT, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
 import { channelsOf, RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
@@ -38,6 +40,7 @@ interface GameSceneProps {
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     forceRef?: React.MutableRefObject<Force | null>; // and this by <Forces>, against the sim's tick
     tickRef?: React.MutableRefObject<number>;
+    throes?: Throes[]; // bosses on their way down (bosses.ts)
     smokes?: SmokeZone[];
     selectedIds?: string[];
     hq?: { west: number, east: number }; // how far each headquarters is gone, 0..4 (Headquarters.tsx)
@@ -953,7 +956,7 @@ const rifleMaterial = (color: string): THREE.MeshStandardMaterial => {
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.BUNKER]);
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.BUNKER, UnitType.LEVIATHAN]);
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.TESLA, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -1257,6 +1260,8 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
         yOffset = 25;
     } else if (unit.type === UnitType.FIGHTER) {
         yOffset = 42;
+    } else if (unit.type === UnitType.ZEPPELIN) {
+        yOffset = ZEPPELIN_ALT + Math.sin(SIM_NOW * 0.0009) * 2.4;
     } else if (unit.type === UnitType.ANTI_AIR || unit.type === UnitType.TANK || unit.type === UnitType.ARTILLERY) {
         // Vehicle adjustment?
     }
@@ -1331,6 +1336,17 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                         </group>
                     )
                 }
+                {
+                    unit.type === UnitType.LEVIATHAN && (
+                        <group>
+                            <Leviathan team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} gunYaw={gunYaw} recoil={recoil * 1.4} />
+                            <GunFrame yaw={gunYaw} x={19}>
+                                {firing && <><group position={[49, 29, 4.6]}><MuzzleFlash size={8} /></group><group position={[49, 29, -4.6]}><MuzzleFlash size={7} /></group></>}
+                            </GunFrame>
+                        </group>
+                    )
+                }
+                {unit.type === UnitType.ZEPPELIN && <Zeppelin team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} seed={unit.id.charCodeAt(0)} />}
                 {
                     unit.type === UnitType.GUNBOAT && (
                         <group position={[0, 1.5 + Math.sin(Date.now() * 0.0022 + unit.position.x) * 0.7, 0]} rotation={[Math.sin(Date.now() * 0.0017 + unit.position.y) * 0.03, 0, 0]}>
@@ -1876,7 +1892,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                 {/* Hit flash: a brief additive bloom over the hull. This used to
                     be a solid red box at 45% opacity, which swallowed the unit
                     whole every time it was shot. */}
-                {isHit && (
+                {isHit && !isBoss(unit.type) && (
                     <sprite position={[0, 11, 0]} scale={[unit.width * 1.3 + 8, unit.width * 1.3 + 8, 1]} material={hitFlashMaterial()} />
                 )}
 
@@ -2046,11 +2062,13 @@ const SmokeCloud3D = ({ smoke }: { smoke: SmokeZone }) => {
     );
 };
 
+// To and from the airship: how far above the usual 15 a round is by now
+const climbOf = (p: Projectile) => p.flightDist && (p.altFrom || p.altTo) ? (p.altFrom ?? 15) - 15 + ((p.altTo ?? 15) - (p.altFrom ?? 15)) * Math.min(1, p.distanceTraveled / p.flightDist) : 0;
 const Projectile3D = ({ proj }: { proj: Projectile }) => {
     if (proj.isMissile) {
         const angle = -Math.atan2(proj.velocity.y, proj.velocity.x);
         return (
-            <group position={[proj.position.x, 15 + liftAt(proj.position.x, proj.position.y, 15), proj.position.y]} rotation={[0, angle, 0]}>
+            <group position={[proj.position.x, 15 + climbOf(proj) + liftAt(proj.position.x, proj.position.y, 15), proj.position.y]} rotation={[0, angle, 0]}>
                 <mesh rotation={[0, 0, Math.PI / 2]}>
                     <cylinderGeometry args={[2, 2, 12]} />
                     <meshStandardMaterial color="#cbd5e1" />
@@ -2337,6 +2355,7 @@ const unitYOffset = (unit: Unit) => {
     }
     if (unit.type === UnitType.DRONE) return 25;
     if (unit.type === UnitType.FIGHTER) return 42;
+    if (unit.type === UnitType.ZEPPELIN) return ZEPPELIN_ALT;
     return 0;
 };
 
@@ -2379,10 +2398,10 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
 
             // Shadow blob under aircraft
             if (b < MAX_UNIT_INSTANCES && cfg.isFlying) {
-                const s = u.width * 0.5;
+                const s = u.width * 0.5, long = isBoss(u.type);
                 dummy.position.set(u.position.x, groundY + 0.3, u.position.y);
                 dummy.rotation.set(0, 0, 0);
-                dummy.scale.set(s, 1, s);
+                dummy.scale.set(long ? 66 : s, 1, long ? 20 : s);
                 dummy.updateMatrix();
                 blob.setMatrixAt(b, dummy.matrix);
                 blob.setColorAt(b, col.set('#000000'));
@@ -2393,11 +2412,11 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             // Health bar: background + fill, only once damaged
             if (u.health < u.maxHealth && h + 1 < MAX_UNIT_INSTANCES) {
                 const frac = Math.max(0, Math.min(1, u.health / u.maxHealth));
-                const y = groundY + yOff + (u.colossus ? 42 : 20);
+                const y = groundY + yOff + (isBoss(u.type) ? (cfg.isFlying ? 30 : 74) : u.colossus ? 42 : 20);
                 const far = Math.hypot(u.position.x - camera.position.x, y - camera.position.y, u.position.y - camera.position.z);
                 if (u.byHand && far < 110) continue; // the driver has his own on the panel
                 const near = Math.max(0.4, Math.min(1, far / 300)); // no planks in his face either
-                const len = (u.colossus ? 46 : 20) * near, off = (len / 2) * (1 - frac);
+                const len = (isBoss(u.type) ? 74 : u.colossus ? 46 : 20) * near, off = (len / 2) * (1 - frac);
                 dummy.rotation.set(0, Math.atan2(-rz, rx), 0);
 
                 dummy.position.set(u.position.x, y, u.position.y);
@@ -2644,6 +2663,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
                 const t = Math.min(1, proj.distanceTraveled / proj.flightDist);
                 alt = 15 + Math.sin(Math.PI * t) * proj.arcH;
             }
+            alt += climbOf(proj);
             dummy.position.set(proj.position.x, alt + liftAt(proj.position.x, proj.position.y, alt), proj.position.y);
             // Stretch into a tracer along the flight direction. Size and color come
             // from the shot: a tank shell is a fat glowing slug, a sniper round a
@@ -3050,9 +3070,11 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
                 </mesh>
             </group>
         );
+        const boss = item.wreckOf && isBoss(item.wreckOf) ? item.wreckOf : null;
         return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, item.rot === undefined ? yaw : -item.rot, 0]} scale={[1, fade, 1]}>
-                <Hulk of={item.wreckOf} seed={seed} />
+                {boss ? <BossWreck of={boss} /> : <Hulk of={item.wreckOf as UnitType | undefined} seed={seed} />}
+                {boss && burning && <><Flame position={[s * 0.9, s * 0.5, -s * 0.2]} size={s * 0.7} /><Flame position={[-s * 1.2, s * 0.4, 0]} size={s * 0.6} /></>}
                 {/* Fire glowing out of the burnt-open core while it burns —
                     crowns above the hull so the blaze reads from any angle */}
                 {burning && <Flame position={[0, s * 0.7, 0]} size={s * 0.95} />}
@@ -3760,6 +3782,19 @@ const Missile3D = ({ m }: { m: any }) => {
             </group>
         );
     }
+    if (m.bomb) {
+        const k = 1 - Math.max(0, Math.min(1, (m.target.y - m.current.y) / 10)), ground = lift(m.target.x, m.target.y);
+        return (
+            <group position={[m.current.x, ground + (m.bomb - ground) * (1 - k * k), m.target.y]} rotation={[0, 0, (m.velocity.x < 0 ? 1 : -1) * k * 1.3]}>
+                <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+                    <cylinderGeometry args={[1.9, 1.3, 9, 10]} />
+                    <meshStandardMaterial color="#3f4a36" />
+                </mesh>
+                <mesh position={[-4.6, 0, 0]}><boxGeometry args={[3, 5, 0.6]} /><meshStandardMaterial color="#a8a29e" /></mesh>
+                <mesh position={[-4.6, 0, 0]}><boxGeometry args={[3, 0.6, 5]} /><meshStandardMaterial color="#a8a29e" /></mesh>
+            </group>
+        );
+    }
     // Interpolate height for missile dive
     const startZ = 35;
     const totalDist = Math.max(1, m.target.y - startZ);
@@ -4171,7 +4206,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     );
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, tickRef, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     setPlainLand(fx === 'low');
@@ -4305,6 +4340,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
+                {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 {terrain.map(t => {
                     if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway
                     return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;

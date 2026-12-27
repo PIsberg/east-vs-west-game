@@ -14,7 +14,7 @@ export type WarCardId =
   | 'conscription' | 'drill' | 'hospital' | 'cadre'
   | 'armor' | 'tungsten' | 'bailout' | 'reserve'
   | 'blitz' | 'bonds' | 'chest' | 'plunder' | 'airwing'
-  | 'colossus' | 'fortress' | 'steelrain';
+  | 'colossus' | 'fortress' | 'steelrain' | 'airship';
 
 export type CardSuit = 'infantry' | 'armor' | 'economy' | 'air' | 'legend';
 
@@ -40,13 +40,14 @@ export const WAR_CARDS: Record<WarCardId, WarCard> = {
   chest:        { id: 'chest', name: 'War Chest', icon: '💰', suit: 'economy', text: '$400 on the table, right now' },
   plunder:      { id: 'plunder', name: 'Plunder', icon: '🏴', suit: 'economy', text: 'Breakthroughs pay back twice as much' },
   airwing:      { id: 'airwing', name: 'Air Wing', icon: '✈️', suit: 'air', text: 'Air Command rearms 40% faster' },
-  // The last deal is always these three
+  // The last deal is three of these four
   colossus:     { id: 'colossus', name: 'Colossus', icon: '👑', suit: 'legend', text: 'A super-heavy tank: 4x armor, 2x gun, 8 points if it breaks through' },
   fortress:     { id: 'fortress', name: 'Sky Fortress', icon: '🛩️', suit: 'legend', text: 'A free gunship run at their densest troops every 40s' },
   steelrain:    { id: 'steelrain', name: 'Steel Rain', icon: '☄️', suit: 'legend', text: 'Heavy shells fall on their army every 13s' },
+  airship:      { id: 'airship', name: 'Airship', icon: '🎈', suit: 'legend', text: 'A Zeppelin that bombs everything it drifts over. 15 points if it gets through' },
 };
 
-const LEGENDS: WarCardId[] = ['colossus', 'fortress', 'steelrain'];
+const LEGENDS: WarCardId[] = ['colossus', 'fortress', 'steelrain', 'airship'];
 const COMMON = (Object.keys(WAR_CARDS) as WarCardId[]).filter(id => !LEGENDS.includes(id));
 
 /** A deal opens when either side is this far toward winning... */
@@ -112,7 +113,7 @@ const streamFor = (seed: number, team: Team, stage: number): Rng =>
 export const dealCards = (seed: number, team: Team, stage: number, owned: WarCardId[], banned: UnitType[] = []): WarCardId[] => {
   const rng = streamFor(seed, team, stage);
   const airLocked = banned.includes(UnitType.GUNSHIP) || banned.includes(UnitType.AIRSTRIKE);
-  const ok = (id: WarCardId) => !owned.includes(id) && !(airLocked && (id === 'airwing' || id === 'fortress'));
+  const ok = (id: WarCardId) => !owned.includes(id) && !(airLocked && (id === 'airwing' || id === 'fortress' || id === 'airship'));
   const shuffled = (list: WarCardId[]) => {
     const a = list.filter(ok);
     for (let i = a.length - 1; i > 0; i--) {
@@ -123,8 +124,7 @@ export const dealCards = (seed: number, team: Team, stage: number, owned: WarCar
   };
   if (stage < DEALS - 1) return shuffled(COMMON).slice(0, 3);
   // Last deal: the legends, topped up from the common deck if one is locked
-  const legends = LEGENDS.filter(ok);
-  return [...legends, ...shuffled(COMMON)].slice(0, 3);
+  return [...shuffled(LEGENDS), ...shuffled(COMMON)].slice(0, 3);
 };
 
 /**
