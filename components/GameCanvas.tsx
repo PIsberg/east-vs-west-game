@@ -4363,10 +4363,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // Separation force — single tuned system, replaces old dual-system
         if (!unit.isInCover && !byHand) {
+          // Men step aside for a vehicle, never the other way round: three of them
+          // used to shove a jeep at eight times its speed and hold it at the edge.
           const sepRadius = profile.sepRadius;
           const sepStr = profile.sepStr;
           spatialHash.current.queryCallback(unit.position.x, unit.position.y, sepRadius, (other) => {
-            if (other.id !== unit.id && other.team === unit.team && !(UNIT_CONFIG[other.type] as any).isFlying) {
+            if (other.id !== unit.id && other.team === unit.team && !(UNIT_CONFIG[other.type] as any).isFlying && !(isVehicle && getMoveClass(other.type) === 'foot')) {
               const dx = unit.position.x - other.position.x;
               const dy = unit.position.y - other.position.y;
               const dist = Math.sqrt(dx * dx + dy * dy);
@@ -4398,7 +4400,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (river && river.width) {
             const riverLeft = river.x - river.width / 2;
             const riverRight = river.x + river.width / 2;
-            if (unit.position.x + 5 > riverLeft && unit.position.x - 5 < riverRight) {
+            // Whoever needs the bridge walks along the bank to it, a little off the
+            // water. Taking over only at the water's edge made them tread on the
+            // spot: pushed off the bank, out of reach of this rule, back into it.
+            const near = (d: number) => unit.position.x + d > riverLeft && unit.position.x - d < riverRight;
+            if (near(16)) {
               const onBridge = terrainRef.current.some(b =>
                 b.type === 'bridge' && b.state !== 'broken' &&
                 Math.abs(unit.position.y - b.y) < (b.height || 30) / 2 &&
@@ -4409,7 +4415,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (crossNeeded && river.frozen && profile.wade > 0) {
                   // Frozen over (Winter): foot units walk straight across the
                   // ice — no bridge detour, but slowed and caught in the open
-                  moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed * ICE_CROSS_MULT;
+                  if (near(5)) moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed * ICE_CROSS_MULT;
                 } else if (crossNeeded) {
                   let nearestBridge: TerrainObject | null = null;
                   let minBridgeDist = 10000;
@@ -4430,6 +4436,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     } else {
                       moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed;
                     }
+                  } else if (!near(5)) {
+                    // Not at the water yet, and no bridge to go to
                   } else if (profile.wade > 0) {
                     // Foot units ford the channel — slow, exposed, but they get across
                     moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed * profile.wade;
@@ -6599,6 +6607,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (u) handleUnitClickRef.current(u);
           return !!u;
         },
+        // Read now, not at the last UI tick: for probes that fast-forward
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,

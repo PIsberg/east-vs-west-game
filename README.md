@@ -94,7 +94,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
 | **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
-| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Special Forces, Mines. |
+| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |

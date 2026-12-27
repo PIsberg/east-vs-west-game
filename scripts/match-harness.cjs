@@ -2,7 +2,7 @@
  * Match-outcome harness: plays whole CPU-vs-CPU matches and reports how they
  * went, not how single units did (that is balance-harness.cjs).
  *
- *   node scripts/match-harness.cjs [--seeds=6] [--maps=COUNTRYSIDE,DESERT]
+ *   node scripts/match-harness.cjs [--seeds=6] [--from=1] [--maps=COUNTRYSIDE,DESERT]
  *                                  [--mode=points|basehp] [--cards] [--jobs=4]
  *                                  [--url=http://localhost:3000/east-vs-west-game/]
  *                                  [--json=out.json] [--query=extra=url&params=1] [--units]
@@ -35,7 +35,7 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
 const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER').split(',');
-const SEEDS = Number(args.seeds || 6);
+const SEEDS = Number(args.seeds || 6), FROM = Number(args.from || 1); // --seeds=20 --from=15: 15 to 34
 const JOBS = Number(args.jobs || 4);
 const MODE = args.mode || 'points';
 const LIMIT_SEC = 1500; // a match this long is reported as undecided, not waited for
@@ -99,7 +99,7 @@ const digest = ({ track, end, train }) => {
 
 (async () => {
   const todo = [];
-  for (const map of MAPS) for (let seed = 1; seed <= SEEDS; seed++) todo.push({ map, seed });
+  for (const map of MAPS) for (let seed = FROM; seed < FROM + SEEDS; seed++) todo.push({ map, seed });
   const done = [];
   await Promise.all(Array.from({ length: JOBS }, async () => {
     for (let job; (job = todo.shift());) {

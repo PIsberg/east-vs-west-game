@@ -1,101 +1,77 @@
 /**
- * Movement: vehicles round obstacles instead of wedging against them, and the
- * APC puts its squad on the ground while it's still alive.
+ * Movement: vehicles get where they are going, and the APC puts its squad on
+ * the ground while it is still alive.
  *
- * Samples unit positions through spectator matches and counts 3-second windows
- * in which a vehicle went nowhere (net travel < 6px). A "zero velocity" check
- * would miss the real failure — a wedged tank jitters in place — so this looks
- * at net displacement over a window instead. Before the movement overhaul the
- * fleet spent 22% of its windows wedged (worst single wedge: 16.5s).
+ * Plays computer-against-computer battles through __ewDebug.fastForward and
+ * counts windows of 880 ticks (about 12 s of battle) in which a vehicle went
+ * nowhere (net travel under 6 px). Velocity would not do: a wedged vehicle
+ * jitters on the spot. Seeds are fixed, so the same code always gives the same
+ * number. It used to watch unseeded battles in real time, and read 0% or 14%
+ * on the same build depending on the ground it was dealt.
  *
- * ARTILLERY and MORTAR are excluded: they stop to fire by design.
+ * The four grounds are the worst twelve were searched for in December 2026:
+ * 6.6% of windows wedged, from squads shoving their own jeep against the edge
+ * of the map and vehicles treading on the spot at a river bank. 0.3% after.
+ *
+ * ARTILLERY and MORTAR are excluded (they stop to fire by design), and so are
+ * vehicles that were ordered back and stand at their own edge.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
-const MAPS = ['COUNTRYSIDE', 'URBAN'];
-const SECONDS = 45;
-const VEHICLES = new Set(['TANK', 'APC', 'ANTI_AIR', 'TESLA', 'JEEP', 'TRANSPORT']);
-const WINDOW = 6;         // samples of 500ms = a 3s window
-const MIN_TRAVEL = 6;     // px of net travel expected in that window
-const MAX_WEDGED_PCT = 12; // healthy is 1-7% depending on machine load; the old code sat at 22%
-const MAX_DWELL_SEC = 6;   // no vehicle should be pinned this long
+const GROUNDS = [['COUNTRYSIDE', 3], ['WINTER', 2], ['DESERT', 2], ['URBAN', 3]];
+const VEHICLES = ['TANK', 'APC', 'ANTI_AIR', 'TESLA', 'JEEP', 'TRANSPORT'];
+const STEP = 40, STEPS = 220;  // 8800 ticks, about two minutes of battle
+const WINDOW = 22;             // steps
+const MIN_TRAVEL = 6, MAX_WEDGED_PCT = 4;
 
 (async () => {
-  const b = await puppeteer.launch({
-    executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  });
+  const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const errors = [], fail = [];
+  let windows = 0, wedged = 0, apcs = 0, deployed = 0, diedLoaded = 0;
 
-  let windows = 0, wedged = 0, worstDwell = 0;
-  let apcsSeen = 0, apcsDeployed = 0, apcsDiedLoaded = 0;
-  const errors = [];
-
-  for (const map of MAPS) {
+  for (const [map, seed] of GROUNDS) {
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
-    await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-    await p.goto(`http://localhost:3000/east-vs-west-game/?spectate&map=${map}&speed=4`,
-      { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 });
-
-    const hist = new Map();  // unit id -> recent samples
-    const apcs = new Map();  // apc id -> last seen state
-    const end = Date.now() + SECONDS * 1000;
-    while (Date.now() < end) {
-      await new Promise(r => setTimeout(r, 500));
-      const units = await p.evaluate(() => (window.__ewDebug.unitList || []).map(u => ({
-        id: u.id, type: u.type, x: u.position.x, y: u.position.y, deployed: !!u.deployed,
-      })));
-
-      const live = new Set(units.map(u => u.id));
-      for (const u of units) {
-        if (u.type === 'APC') apcs.set(u.id, { ...(apcs.get(u.id) || {}), ...u, gone: false });
-        if (!VEHICLES.has(u.type)) continue;
-        const h = hist.get(u.id) || { s: [], dwell: 0 };
-        h.s.push({ x: u.x, y: u.y });
-        if (h.s.length > WINDOW) h.s.shift();
-        hist.set(u.id, h);
+    await p.setRequestInterception(true);
+    p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
+    await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'low'));
+    await p.goto(BASE + `?spectate&map=${map}&seed=${seed}&speed=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p.waitForFunction('window.__ewDebug?.roster', { timeout: 60000 });
+    const r = await p.evaluate(async (VEHICLES, STEP, STEPS, WINDOW, MIN_TRAVEL) => {
+      const tracks = {}, apcs = {}, out = { windows: 0, wedged: 0, who: {} };
+      for (let n = 0; n < STEPS; n++) {
+        const s = __ewDebug.fastForward(STEP), field = __ewDebug.roster();
+        for (const u of field) {
+          if (u.type === 'APC') apcs[u.id] = { deployed: u.deployed, at: n };
+          if (VEHICLES.includes(u.type)) (tracks[u.id] ??= { type: u.type, west: u.team === 'WEST', s: [] }).s.push([u.x, u.y]);
+        }
+        if (s.decided) break;
+        if (n % 20 === 0) await new Promise(r => setTimeout(r, 0));
       }
-
-      // Travel over the window, per vehicle with a full window of samples.
-      const ready = [...hist.entries()].filter(([id, h]) => h.s.length === WINDOW && live.has(id));
-      const travel = ready.map(([, h]) => Math.hypot(h.s[WINDOW - 1].x - h.s[0].x, h.s[WINDOW - 1].y - h.s[0].y));
-      // A loaded machine can starve the simulation, which looks exactly like
-      // every vehicle being stuck. Only judge a window when the army as a whole
-      // is moving — a real wedge is one unit going nowhere while the rest advance.
-      const median = travel.length ? [...travel].sort((a, b) => a - b)[Math.floor(travel.length / 2)] : 0;
-      if (travel.length >= 3 && median < MIN_TRAVEL) continue; // sim stalled, not the units
-
-      ready.forEach(([, h], i) => {
-        windows++;
-        if (travel[i] < MIN_TRAVEL) {
-          wedged++;
-          h.dwell += 0.5;
-          worstDwell = Math.max(worstDwell, h.dwell);
-        } else h.dwell = 0;
-      });
-      for (const [id, a] of apcs) {
-        if (!live.has(id) && !a.gone) { a.gone = true; if (!a.deployed) apcsDiedLoaded++; }
+      for (const t of Object.values(tracks)) for (let i = WINDOW; i < t.s.length; i++) {
+        const [x, y] = t.s[i], [x0, y0] = t.s[i - WINDOW];
+        if (t.west ? x < 20 : x > 780) continue; // back at his own edge, as ordered
+        out.windows++;
+        if (Math.hypot(x - x0, y - y0) < MIN_TRAVEL) { out.wedged++; out.who[t.type] = (out.who[t.type] ?? 0) + 1; }
       }
-    }
+      const live = new Set(__ewDebug.roster().map(u => u.id));
+      const all = Object.entries(apcs);
+      return { ...out, apcs: all.length, deployed: all.filter(([, a]) => a.deployed).length, diedLoaded: all.filter(([id, a]) => !a.deployed && !live.has(id)).length };
+    }, VEHICLES, STEP, STEPS, WINDOW, MIN_TRAVEL);
+    console.log(`${map.padEnd(12)} seed ${seed}: ${r.wedged}/${r.windows} wedged ${JSON.stringify(r.who)}, APCs ${r.deployed}/${r.apcs} deployed`);
+    windows += r.windows; wedged += r.wedged; apcs += r.apcs; deployed += r.deployed; diedLoaded += r.diedLoaded;
     await p.close();
-    for (const [, a] of apcs) { apcsSeen++; if (a.deployed) apcsDeployed++; }
   }
   await b.close();
 
-  const pct = windows ? (100 * wedged / windows) : 0;
-  console.log(`wedged ${wedged}/${windows} vehicle-windows (${pct.toFixed(1)}%), worst dwell ${worstDwell.toFixed(1)}s`);
-  console.log(`APCs: seen ${apcsSeen}, deployed while alive ${apcsDeployed}, died with squad aboard ${apcsDiedLoaded}`);
-  if (errors.length) console.log('page errors:', errors.slice(0, 3));
-
-  const fail = [];
-  if (!windows) fail.push('no vehicle movement sampled — did the match start?');
-  if (pct > MAX_WEDGED_PCT) fail.push(`${pct.toFixed(1)}% of windows wedged (max ${MAX_WEDGED_PCT}%) — units are getting stuck on terrain`);
-  if (worstDwell > MAX_DWELL_SEC) fail.push(`a vehicle was pinned for ${worstDwell.toFixed(1)}s (max ${MAX_DWELL_SEC}s)`);
-  if (apcsSeen && apcsDeployed === 0) fail.push('no APC deployed its squad while alive');
-  if (apcsDiedLoaded > apcsDeployed) fail.push(`${apcsDiedLoaded} APCs died with the squad still aboard (vs ${apcsDeployed} deployed)`);
-  if (errors.length) fail.push(`page errors: ${errors[0]}`);
-
+  const pct = windows ? 100 * wedged / windows : 0;
+  console.log(`all: ${pct.toFixed(1)}% of ${windows} windows`);
+  if (windows < 300) fail.push(`only ${windows} windows sampled: did the battles start?`);
+  if (pct > MAX_WEDGED_PCT) fail.push(`${pct.toFixed(1)}% of windows wedged (max ${MAX_WEDGED_PCT}%): vehicles get stuck`);
+  if (!deployed) fail.push('no APC put its squad down while alive');
+  if (diedLoaded > deployed) fail.push(`${diedLoaded} APCs died with the squad aboard, against ${deployed} that put it down`);
+  if (errors.length) fail.push('page errors: ' + errors.join(' | '));
   if (fail.length) { console.log('FAIL\n- ' + fail.join('\n- ')); process.exit(1); }
   console.log('PASS');
-})().catch(e => { console.error('RUN FAILED:', e.message); process.exit(1); });
+})().catch(e => { console.log('FAIL', e.message); process.exit(1); });

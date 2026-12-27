@@ -1,5 +1,12 @@
 # Changelog
 
+## Traffic (December 2026)
+
+- **Fixed: squads shoved their own vehicles about.** Three men around a jeep pushed it at eight times its speed and held it against the edge of the map; on some battlefields one vehicle in seven stood still for ten seconds and more. Men step aside for a vehicle now.
+- **Fixed: vehicles treading on the spot at a river bank** instead of driving along it to the bridge.
+- Battles are shorter for it: 8 minutes instead of 11 on average, over 40 computer battles on the same grounds before and after. They are as close as they were.
+- An APC holds its own against special forces since then, so its card no longer warns of them.
+
 ## Headquarters (December 2026)
 
 - **Each side has a headquarters behind its edge**, with a radio mast, a turning dish, fuel tanks and its flag over the roof. That is what the points are about: at 25, 50 and 75 points against you a piece of it goes up, and it keeps burning.
