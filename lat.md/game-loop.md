@@ -67,6 +67,10 @@ three of the eight bring [[game-loop#The bosses]]. State is `opRef`; local play
 only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
 `OrderPanel` in `components/BattleHud.tsx`. Covered by smoke53.
 
+`endless.ts` builds one without a last wave for the same director: a wave is a
+function of the seed and its number, a boss comes every fifth, and every third
+deals the player a hand of [[game-loop#War Cards]]. Covered by smoke54.
+
 ## The bosses
 
 Two units nobody can buy: a land battleship and an airship. They break down in

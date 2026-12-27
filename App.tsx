@@ -12,7 +12,8 @@ import { UnitCatalogue } from './components/UnitCards';
 import { DebriefCard, ServiceCard } from './components/ServiceRecord';
 import { DailyCard, DailyResult } from './components/DailyOperation';
 import { BootCamp } from './components/BootCamp';
-import { OperationResult, OperationsBoard, OperationsCard } from './components/Operations';
+import { EndlessResult, OperationResult, OperationsBoard, OperationsCard } from './components/Operations';
+import { endless, fileEndless, findOperation, loadEndless, saveEndless } from './endless';
 import { OPERATIONS, fileOp, loadOps, notHere, saveOps, type Operation } from './operations';
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
 import { COUNTER_STEP, COUNTER_MIN_GAP, ESCALATION_TEXT } from './counterOffensive';
@@ -60,6 +61,7 @@ if (typeof window !== 'undefined') (window as any).__ewDaily = dailyOp;
 // (scripts/op-harness.cjs measures the missions that way)
 const PARAM_OP = URL_PARAMS.get('op');
 const AUTO = PARAM_OP ? (['easy', 'normal', 'hard'] as const).find(l => l === URL_PARAMS.get('auto')) : undefined;
+const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
 const FIRST_OP = PARAM_OP ?? (REMATCH?.startsWith('op:') ? REMATCH.slice(3) : null);
 const PARAM_MAP = (URL_PARAMS.get('map') || '').toUpperCase();
 // ?seed=12345 pins the deterministic match seed (terrain, weather, combat
@@ -180,11 +182,13 @@ const App: React.FC = () => {
   // The special operation being fought (operations.ts), what has been won of
   // them, and how the one just fought went
   const [mission, setMission] = useState<Operation | null>(() => {
-    const op = OPERATIONS.find(o => o.id === FIRST_OP) ?? null, crowd = AUTO && Number(URL_PARAMS.get('crowd'));
+    const op = findOperation(FIRST_OP, PARAM_SEED ?? newSeed()), crowd = AUTO && Number(URL_PARAMS.get('crowd'));
     return op && crowd ? { ...op, crowd } : op;
   });
   const [opLog, setOpLog] = useState(loadOps);
   const [opResult, setOpResult] = useState({ stars: 0, why: '' });
+  const [endlessLog, setEndlessLog] = useState(loadEndless);
+  const [stood, setStood] = useState({ wave: 0, before: 0 }); // how far the endless one just fought got
   const [opsOpen, setOpsOpen] = useState(false);
   // Recent battle results, written by GameCanvas at game over
   const [history] = useState<{ when: number, map: string, mode: string, winner: string, w: number, e: number, dur: number, spectate?: boolean }[]>(() => {
@@ -683,14 +687,19 @@ const App: React.FC = () => {
         setDailyLog(next);
         setDailyStars(stars);
       }
-      if (mission && report.op) {
+      if (mission?.endless && report.op) {
+        const wave = report.op.wave ?? 0, r = fileEndless(loadEndless(), mission.map, wave, report.durSec);
+        saveEndless(r.log);
+        setEndlessLog(r.log);
+        setStood({ wave, before: r.before });
+      } else if (mission && report.op) {
         const next = fileOp(loadOps(), mission.id, report.op.stars, report.durSec);
         saveOps(next);
         setOpLog(next);
         setOpResult(report.op);
         report.op.all = OPERATIONS.every(o => next[o.id]?.stars);
       }
-      const d = fileReport(loadCareer(), report, mission?.level === 1 ? 'easy' : foe, firstDailyWin, mission?.name); // from storage: another tab may have fought too
+      const d = fileReport(loadCareer(), report, mission?.level === 1 ? 'easy' : foe, firstDailyWin, mission ? mission.endless || report.won ? mission.name : `${mission.name}, not carried out` : undefined); // from storage: another tab may have fought too
       saveCareer(d.after);
       setCareer(d.after);
       setDebrief(d);
@@ -1352,7 +1361,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? false : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!mission.endless : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1595,7 +1604,7 @@ const App: React.FC = () => {
 
       </div>}
 
-      {opsOpen && <OperationsBoard log={opLog} compact={compact} onStart={startOperation} onClose={() => setOpsOpen(false)} />}
+      {opsOpen && <OperationsBoard log={opLog} endless={endlessLog} compact={compact} onStart={startOperation} onEndless={map => startOperation(endless(map, newSeed()))} onClose={() => setOpsOpen(false)} />}
       {/* ── Grand Campaign board ─────────────────────────────────────────── */}
       {campaignOpen && campaign && (() => {
         const s = campaign;

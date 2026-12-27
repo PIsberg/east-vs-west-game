@@ -47,6 +47,14 @@ Eight battles with an order of their own, on the menu beside the Grand Campaign.
 
 There are no nukes, war cards or gold trains in them, except where the order is about a train. All eight won earns a medal.
 
+#### Endless
+Under the eight operations is one without a last wave, on any of the six battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
+- Every wave is dearer than the one before. From the fifteenth on they compound, so every run ends.
+- Every fifth wave is a boss: a Zeppelin, then a Leviathan, then both. After it, 4 points of the headquarters are repaired.
+- After every third wave you are dealt a hand of **War Cards**, for as long as there are cards left. Every third hand is legends.
+- You are paid by the wave ($74 with the second, $14 more with each after it), so clearing the field quickly costs you nothing.
+- Your best wave is kept for each battlefield. A run counts for XP, and does not break a row of wins.
+
 ### Bosses
 Two machines nobody can buy. A headline announces them, a health bar under the scoreboard shows what is left, and at two thirds and one third of it something breaks: guns fall silent, fires start.
 
@@ -55,7 +63,7 @@ Two machines nobody can buy. A headline announces them, a health bar under the s
 | **Leviathan** (3200 HP, 25 points if it gets through) | Shells whatever stands thickest, rakes the rest with machine guns, shoots at aircraft and drives over everything in its way. On fire, it speeds up | A line of tanks on **Hold**, shooting together. Hits from behind do 2.8 times what they do in front |
 | **Zeppelin** (4800 HP, 15 points) | Drifts over your troops and bombs them. Only what flies or shoots at aircraft can reach it | Anti-air, fighters, helicopters. Keep everybody else spread out, and out from under it once it burns |
 
-Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card and in three of the Special Operations.
+Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations and in Endless.
 
 ### Forces of Nature
 From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.

@@ -1083,7 +1083,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         heroKills: heroRef.current[human]?.kills ?? 0,
         wheelKills: wheelKillsRef.current[human],
         foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
-        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen' } } : {}),
+        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen', ...(opRef.current.op.endless ? { wave: opRef.current.run.wave } : {}) } } : {}),
       };
     }
     onGameOver?.(gameOver, fought, report);
@@ -1749,7 +1749,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const m = opRef.current;
     if (!m) return undefined;
     const { op, standing } = m;
-    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next };
+    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next, wave: op.endless ? m.run.wave : undefined };
   };
   const lookAtOp = () => {
     const m = opRef.current!, op = m.op, sec = simNow() / 1000;
@@ -1773,9 +1773,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       field(d.send.send);
       if (d.send.weather) { weatherRef.current = d.send.weather[0]; weatherTimerRef.current = simNow() + d.send.weather[1] * 1000; }
       if (d.send.pay) moneyRef.current[Team.WEST] += d.send.pay;
+      if (d.send.mend) baseHPRef.current[Team.WEST] = Math.min(op.line, baseHPRef.current[Team.WEST] + d.send.mend);
+      if (d.send.hand && cardsOnRef.current) dealHands([Team.WEST]);
       // A boss brings its own headline
       if (!d.send.send.some(g => isBoss(g.type))) { callout(3, d.send.say, d.send.sub ?? '', Team.EAST); soundService.playRallySound(); }
-      pushEvent('command', `${d.send.say}${d.send.sub ? `: ${d.send.sub.toLowerCase()}` : ''}`, Team.EAST);
+      pushEvent('command', d.send.sub ? `${d.send.say}. ${d.send.sub}` : d.send.say, Team.EAST);
     }
     if (d.standing.over) {
       m.over = d.standing.over;
@@ -1845,24 +1847,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     return best ? { ...best.position } : null;
   };
 
+  const dealHands = (teams: Team[]) => {
+    const stage = cardStageRef.current++, now = tickCountRef.current;
+    cardDealTickRef.current = now;
+    for (const team of teams) {
+      const hand = cardsRef.current[team];
+      if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
+      const ids = dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]);
+      if (ids.length) hand.offer = { stage, ids, at: simNow(), tick: now };
+    }
+    soundService.playCardSound(false);
+  };
   // The War Cards part of a tick: open a deal that has come due, let computer
   // sides choose, run the legends that repeat.
   const tickCards = () => {
     const now = tickCountRef.current;
     const stage = cardStageRef.current;
-    if (stage < DEALS && now - cardDealTickRef.current > 600) {
+    if (!opRef.current && stage < DEALS && now - cardDealTickRef.current > 600) {
       const progress = gameModeRef.current === 'ctf' ? now / CTF_DURATION_TICKS
         : Math.max(winProgress(Team.WEST), winProgress(Team.EAST));
-      if (dealDue(stage, progress, now)) {
-        cardStageRef.current = stage + 1;
-        cardDealTickRef.current = now;
-        for (const team of [Team.WEST, Team.EAST]) {
-          const hand = cardsRef.current[team];
-          if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
-          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: simNow(), tick: now };
-        }
-        soundService.playCardSound(false);
-      }
+      if (dealDue(stage, progress, now)) dealHands([Team.WEST, Team.EAST]);
     }
     for (const team of cpuRef.current.teams) {
       const offer = cardsRef.current[team].offer;
@@ -7447,12 +7451,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               <h2 className={`${compact ? 'text-2xl' : 'text-6xl'} font-display font-bold uppercase tracking-[0.25em] hud-title leading-none`}>
                 {/* Online and vs-CPU both have a defined "you" — speak to them.
                     Hotseat/spectate keep the neutral banner. */}
-                {localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
+                {operation?.endless ? `Wave ${opRef.current!.run.wave}`
+                  : localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
                   : cpuTeams.length === 1 ? (gameOver !== cpuTeams[0] ? 'VICTORY' : 'DEFEAT')
                   : (gameOver === Team.WEST ? 'WEST WINS' : 'EAST WINS')}
               </h2>
               <div className={`${compact ? 'text-sm' : 'text-xl'} font-display font-bold uppercase tracking-[0.15em] ${gameOver === Team.WEST ? 'text-blue-300' : 'text-red-300'}`}>
-                {gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!
+                {operation ? operation.endless ? 'The headquarters has fallen' : operation.name : `${gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!`}
               </div>
             </div>
 

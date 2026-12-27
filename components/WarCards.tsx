@@ -85,7 +85,7 @@ export const CardsInPlay: React.FC<{ gs: GameState; team: Team; compact: boolean
   const owned = gs.cards?.[team].owned ?? [];
   if (!owned.length) return null;
   return (
-    <div data-testid={`cards-${team}`} className={`flex gap-1 ${team === Team.WEST ? '' : 'flex-row-reverse'}`}>
+    <div data-testid={`cards-${team}`} className={`flex flex-wrap content-start gap-1 max-w-[30%] ${team === Team.WEST ? '' : 'flex-row-reverse'}`}>
       {owned.map(id => {
         const c = WAR_CARDS[id as WarCardId];
         return (

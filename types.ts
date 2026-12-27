@@ -276,7 +276,7 @@ export interface GameState {
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
-  op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; left: number | null; next: number | null }; // the special operation being fought (operations.ts)
+  op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
   bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)

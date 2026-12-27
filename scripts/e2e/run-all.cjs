@@ -49,7 +49,7 @@
  * the weather one sees and hears (smoke49), the Volcano's lava, which nobody
  * fords and whoever falls into it burns (smoke50),
  * the forces of nature (smoke51), the two bosses (smoke52), the special
- * operations (smoke53),
+ * operations (smoke53), the endless battle (smoke54),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

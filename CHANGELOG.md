@@ -1,5 +1,12 @@
 # Changelog
 
+## Endless (December 2026)
+
+- **A battle without a last wave**, on any battlefield, under the Special Operations. Infantry, raiders, armor, aircraft, siege guns, commandos and all of it together, in a new order every time and dearer with every wave.
+- **The panel says what comes next.** Every fifth wave is a boss; both at once from the fifteenth.
+- After every third wave you are dealt a hand of War Cards, and unlike in a match they keep coming.
+- The end screen says how far you got, and the menu keeps your best wave for each battlefield.
+
 ## Special Operations (December 2026)
 
 - **Eight battles with an order of their own.** Hold a road against seven waves, rob the gold trains against the clock, bring trucks past a sandworm, stop a Leviathan before it crosses the middle, shoot down four airships, hold one flag, silence the guns in the caldera, and at the end survive both bosses at once. Three stars each, 24 in all; every one you win opens another.

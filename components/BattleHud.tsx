@@ -71,7 +71,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
       <div className={`flex flex-col items-center self-start mx-auto ${compact ? 'gap-0.5' : 'gap-1'}`}>
-      {gs.op && <div data-testid="op-note" title={gs.op.goal} className={`font-display font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded bg-black/70 text-amber-200 ${compact ? 'text-[8px] px-1.5' : 'text-[11px] px-2.5 py-0.5'}`}>{gs.op.note}</div>}
+      {gs.op && <div data-testid="op-note" title={gs.op.wave === undefined ? gs.op.goal : 'What the next wave brings'} className={`font-display font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded bg-black/70 text-amber-200 ${compact ? 'text-[8px] px-1.5' : 'text-[11px] px-2.5 py-0.5'}`}>{gs.op.note}</div>}
       {gs.bosses?.slice(0, 2).map(b => (
         <div key={b.id} data-testid="boss-bar" data-team={b.team} title={BOSSES[b.type].coming} className={`flex flex-col items-center rounded border border-white/20 bg-black/70 ${compact ? 'px-1.5 pb-0.5 w-32' : 'px-2.5 py-1 w-64'}`}>
           <div className={`flex w-full justify-between font-display font-bold uppercase tracking-[0.16em] whitespace-nowrap ${teamText(b.team, cb)} ${compact ? 'text-[8px]' : 'text-[11px]'}`}>
@@ -144,8 +144,9 @@ const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; co
         <span data-testid="op-clock" className={`font-mono score-num font-bold ${low ? 'text-red-400' : 'text-stone-200'} ${compact ? 'text-[10px]' : 'text-sm'}`}>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
         {!compact && <span className="font-display uppercase tracking-[0.18em] text-[9px] mt-0.5 whitespace-nowrap text-stone-400">{op.next !== null && op.next <= 12 ? `next in ${op.next}s` : op.left !== null ? 'left' : ' '}</span>}
       </div>
-      {bar('op-done-bar', op.done, 'linear-gradient(180deg, #fde68a 0%, #f59e0b 45%, #b45309 100%)', true, false, '')}
-      <span className={`${big} text-amber-300`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{Math.floor(op.done * 100)}<span className={compact ? 'text-[9px]' : 'text-sm'}>%</span></span>
+      {/* Endless: the bar fills towards the next boss */}
+      {bar('op-done-bar', op.wave ? Math.max(0.04, op.done) : op.done, 'linear-gradient(180deg, #fde68a 0%, #f59e0b 45%, #b45309 100%)', true, false, '')}
+      <span className={`${big} text-amber-300`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{op.wave === undefined ? <>{Math.floor(op.done * 100)}<span className={compact ? 'text-[9px]' : 'text-sm'}>%</span></> : <span key={op.wave} data-testid="op-wave" title="The wave you are in" className="score-pop inline-block">{op.wave}</span>}</span>
     </div>
   );
 };

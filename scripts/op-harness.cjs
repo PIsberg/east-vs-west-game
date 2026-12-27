@@ -3,7 +3,7 @@
  * of them from the player's side, at the level asked for, through
  * `__ewDebug.fastForward`.
  *
- *   node scripts/op-harness.cjs [--ops=line,convoy] [--levels=normal,hard]
+ *   node scripts/op-harness.cjs [--ops=line,convoy,endless:DESERT] [--levels=normal,hard]
  *                               [--seeds=0,1,2] [--crowd=1,1.5,2] [--jobs=4] [--url=http://localhost:3000/east-vs-west-game/]
  *
  * Seed 0 is the mission's own ground, the only one a player gets; the others say
@@ -51,9 +51,10 @@ const LEVELS = String(args.levels || 'normal,hard').split(','), SEEDS = String(a
       console.log(`${j.op.padEnd(10)} ${j.crowd && 'x' + j.crowd.padEnd(4)}${j.level.padEnd(7)} seed ${j.seed}  ${r.won ? 'WON ' + '*'.repeat(r.stars).padEnd(3) : 'lost   '}  ${String(r.sec ?? '').padStart(4)}s  line ${r.line}  wave ${r.wave}  ${r.why}  (${r.note})`);
     }
   }));
-  console.log('\noperation        ' + LEVELS.map(l => l.padEnd(22)).join(''));
-  for (const op of OPS) for (const crowd of CROWDS) console.log((op + (crowd && ' x' + crowd)).padEnd(17) + LEVELS.map(l => {
+  console.log('\noperation             ' + LEVELS.map(l => l.padEnd(22)).join(''));
+  for (const op of OPS) for (const crowd of CROWDS) console.log((op + (crowd && ' x' + crowd)).padEnd(22) + LEVELS.map(l => {
     const r = done.filter(d => d.op === op && d.crowd === crowd && d.level === l), won = r.filter(d => d.won);
+    if (op.startsWith('endless')) return `wave ${(r.reduce((n, d) => n + (d.wave ?? 0), 0) / r.length).toFixed(1)}, ${Math.round(r.reduce((n, d) => n + (d.sec ?? 0), 0) / r.length)} s`.padEnd(22);
     return `${won.length}/${r.length} won, ${won.length ? (won.reduce((n, d) => n + d.stars, 0) / won.length).toFixed(1) : '-'} stars`.padEnd(22);
   }).join(''));
 })().catch(e => { console.error(e); process.exit(1); });

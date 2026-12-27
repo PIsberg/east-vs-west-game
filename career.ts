@@ -18,7 +18,9 @@ export interface BattleReport {
   heroKills: number;   // kills of the side's best single unit
   wheelKills?: number; // enemies destroyed from the driver's seat
   foeProgress: number; // how far the foe got, as a fraction of a win
-  op?: { stars: number; why: string; all?: boolean }; // a special operation, how it went, and whether that was the last of them
+  // A special operation, how it went, and whether that was the last of them; an
+  // endless battle has the wave it got to instead
+  op?: { stars: number; why: string; all?: boolean; wave?: number };
 }
 
 export interface Career {
@@ -90,12 +92,13 @@ export function rankOf(xp: number) {
 export interface Debriefing { before: Career; after: Career; gains: { label: string; xp: number }[]; medals: Medal[] }
 
 /** File one battle: the new record, what it paid and why, and any medals */
-export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDailyWin = false, operation?: string): Debriefing {
+export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDailyWin = false, title?: string): Debriefing {
+  const endless = r.op?.wave !== undefined; // ends when you fall, so it is neither won nor lost
   const after: Career = {
     ...before,
     battles: before.battles + 1,
     wins: before.wins + (r.won ? 1 : 0),
-    streak: r.won ? before.streak + 1 : 0,
+    streak: r.won ? before.streak + 1 : endless ? before.streak : 0,
     kills: before.kills + r.kills,
     dailies: before.dailies + (firstDailyWin ? 1 : 0),
     mapsWon: r.won && !before.mapsWon.includes(r.map) ? [...before.mapsWon, r.map] : before.mapsWon,
@@ -104,9 +107,10 @@ export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDaily
   const medals = MEDAL_RULES.filter(m => !before.medals.includes(m.id) && m.earned(r, after, foe));
   after.medals = [...before.medals, ...medals.map(m => m.id)];
   const gains = [
-    { label: operation ? `${operation}${r.won ? '' : ', not carried out'}` : `${r.won ? 'Victory' : 'Battle fought'} vs ${foe === 'human' ? 'a human' : foe}`, xp: Math.round((r.won ? 100 : 40) * FOE_MULT[foe]) },
+    { label: title ?? `${r.won ? 'Victory' : 'Battle fought'} vs ${foe === 'human' ? 'a human' : foe}`, xp: Math.round((r.won ? 100 : 40) * FOE_MULT[foe]) },
+    { label: `Wave ${r.op?.wave ?? 0}`, xp: endless ? Math.min(150, r.op!.wave! * 10) : 0 },
     { label: `${r.kills} kills`, xp: Math.min(60, r.kills) },
-    { label: `${after.streak} wins in a row`, xp: Math.min(50, Math.max(0, after.streak - 1) * 10) },
+    { label: `${after.streak} wins in a row`, xp: r.won ? Math.min(50, Math.max(0, after.streak - 1) * 10) : 0 },
     { label: 'Daily Operation', xp: firstDailyWin ? DAILY_XP : 0 },
     ...medals.map(m => ({ label: m.name, xp: MEDAL_XP })),
   ].filter(g => g.xp > 0);

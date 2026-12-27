@@ -33,6 +33,8 @@ export interface Wave {
   firm?: boolean;                  // comes on its time, not sooner because the field is clear
   weather?: ['rain' | 'snow' | 'fog' | 'storm', number];
   pay?: number;                    // a bonus for you when it comes
+  hand?: boolean;                  // and a hand of War Cards
+  mend?: number;                   // and this much of the headquarters repaired
 }
 
 export interface Man { type: UnitType; team: Team; x: number; y: number; tag?: string }
@@ -76,6 +78,7 @@ export interface Operation {
   shells?: number;                 // how far from their edge the barrage before a wave reaches (OUTPOST); 0 where you have to go there
   wave: (n: number, rnd: Rng) => Wave | null; // the n-th, from 0; null: that was the last
   waves?: number;                  // how many there are, for the counter
+  endless?: boolean;               // no last wave (endless.ts): War Cards, and the wave is the score
   judge: (s: Sight, run: Run, op: Operation) => Standing;
 }
 

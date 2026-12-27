@@ -122,7 +122,8 @@ export const dealCards = (seed: number, team: Team, stage: number, owned: WarCar
     }
     return a;
   };
-  if (stage < DEALS - 1) return shuffled(COMMON).slice(0, 3);
+  // Three deals a match. An endless one goes on dealing: every third hand is legends again
+  if (stage % DEALS !== DEALS - 1) return [...shuffled(COMMON), ...(stage < DEALS ? [] : shuffled(LEGENDS))].slice(0, 3);
   // Last deal: the legends, topped up from the common deck if one is locked
   return [...shuffled(LEGENDS), ...shuffled(COMMON)].slice(0, 3);
 };
