@@ -7,6 +7,7 @@ import { CANVAS_WIDTH, CANVAS_HEIGHT, HQ_OUT, HQ_Y } from '../constants';
 import { HILL_HEIGHT, Relief } from '../utils/relief';
 import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
+import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
 
@@ -50,6 +51,41 @@ export const worldUV = (geo: THREE.BufferGeometry, ox = 0, oz = 0) => {
     return geo;
 };
 
+// Rain on the land: it darkens, and where it is level the water stands in
+// puddles with the sky in them and rings on them. Dry land skips all of it.
+const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, plain: boolean) => {
+    s.uniforms.uWet = WET.uWet;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;');
+    if (plain) {
+        s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - 0.25 * uWet;');
+        return;
+    }
+    s.uniforms.uPool = WET.uPool; s.uniforms.uRainT = WET.uRainT;
+    s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSoak;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSoak = vec3((modelMatrix * vec4(position, 1.0)).xz, smoothstep(0.985, 0.998, normalize(mat3(modelMatrix) * normal).y));');
+    s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', `#include <common>
+            uniform vec3 uPool; uniform float uRainT; varying vec3 vSoak;
+            float wh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+            float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+            float pool = 0.0;
+            if (uWet > 0.0) {
+                float low = 0.66 * wn(vSoak.xy * vec2(0.026, 0.045)) + 0.34 * wn(vSoak.xy * vec2(0.09, 0.14));
+                pool = smoothstep(0.985 - 0.33 * uWet, 1.02 - 0.33 * uWet, low) * vSoak.z;
+                diffuseColor.rgb *= 1.0 - 0.18 * uWet - 0.2 * smoothstep(0.07, 0.0, abs(low - 0.985 + 0.33 * uWet)) * vSoak.z * uWet;
+                vec2 cell = floor(vSoak.xy / 9.0), at = fract(vSoak.xy / 9.0) - 0.5;
+                float beat = uRainT * 1.4 + wh(cell) * 7.0, age = fract(beat);
+                at -= 0.5 * (vec2(wh(cell + floor(beat)), wh(cell - floor(beat))) - 0.5);
+                float ring = smoothstep(0.05, 0.0, abs(length(at) - age * 0.3)) * (1.0 - age);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uPool * (0.8 + 0.5 * ring), pool * 0.7);
+            }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.18, pool);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, pool));');
+};
+
 const LAND_MATS = new Map<string, THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>();
 // Low graphics: the land fills the screen, so it is lit per pixel with neither
 // bumps nor a highlight. Set in the GameScene body, like CB_MODE; the Canvas
@@ -69,17 +105,19 @@ export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMa
         // Snow is the one ground that should catch a little light
         roughness: map === MapType.WINTER ? 0.82 : 1,
     });
-    if (tinted) {
-        m.onBeforeCompile = s => {
+    const plain = PLAIN;
+    m.onBeforeCompile = s => {
+        if (tinted) {
             s.vertexShader = s.vertexShader
                 .replace('#include <common>', '#include <common>\nattribute vec4 aTint; varying vec4 vTint;')
                 .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint;');
             s.fragmentShader = s.fragmentShader
                 .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
                 .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint.rgb * (0.55 + 0.45 * smoothstep(0.0, 0.5, dot(diffuseColor.rgb, vec3(0.6)))), vTint.a);');
-        };
-        m.customProgramCacheKey = () => 'land-tint';
-    }
+        }
+        soak(s, plain);
+    };
+    m.customProgramCacheKey = () => `land-${tinted}-${plain}`;
     LAND_MATS.set(key, m);
     return m;
 };

@@ -1,7 +1,7 @@
 
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
-import { Canvas, extend, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations, shaderMaterial } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations } from '@react-three/drei';
 import { SkeletonUtils, mergeBufferGeometries } from 'three-stdlib';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
@@ -15,6 +15,7 @@ import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
+import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherKind } from './Weather';
 import { railX, type GoldTrain } from '../goldTrain';
 import { RiverRenderer } from './River';
 import { Relief, reliefOf } from '../utils/relief';
@@ -46,7 +47,7 @@ interface GameSceneProps {
     onMarquee?: (m: Marquee) => void;
     onDragStart?: () => void;
     targetingInfo: { team: Team, type: UnitType } | null;
-    weather: 'clear' | 'rain' | 'snow' | 'fog' | 'storm';
+    weather: WeatherKind;
     fx?: 'high' | 'low'; // low: no shadows/bloom/clouds, dpr 1 — for weak GPUs
     cb?: boolean; // colorblind-assist: East identity color becomes amber
     mapType: MapType;
@@ -64,16 +65,6 @@ interface GameSceneProps {
     // against Date.now() breaks under pause/speed and reads garbage online.
     simNow?: number;
 }
-
-// Day cycle WITHOUT the night: brightness breathes between full noon (1) and
-// a bright late afternoon (0.65) every 4 minutes. Real night made the
-// battlefield too dark to read, so the factor never drops below 0.65 —
-// night-only touches (building windows light up under 0.35) stay dormant.
-const DAY_CYCLE_MS = 240000;
-const getDayFactor = () => {
-    const t = (Date.now() % DAY_CYCLE_MS) / DAY_CYCLE_MS;
-    return 0.825 + 0.175 * Math.sin(t * Math.PI * 2 + Math.PI / 2);
-};
 
 // Mid-map capture point: flag + capture-progress ring
 // A goldmine dig site: rock mound with glinting ore, a timber portal, and the
@@ -302,109 +293,6 @@ const FogOverlay = ({ grid }: { grid: Uint8Array }) => {
             <planeGeometry args={[CANVAS_WIDTH, CANVAS_HEIGHT]} />
             <meshBasicMaterial map={tex} transparent depthWrite={false} toneMapped={false} />
         </mesh>
-    );
-};
-
-const RainEffect = ({ storm = false }: { storm?: boolean }) => {
-    // Create 1000 rain drops
-    const count = 1500;
-    const positions = useMemo(() => {
-        const pos = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
-            pos[i * 3] = (Math.random() - 0.5) * 1600 + 400; // X: Centered at 400, spread +/- 800
-            pos[i * 3 + 1] = Math.random() * 400 + 200;      // Y: Start high
-            pos[i * 3 + 2] = (Math.random() - 0.5) * 1200 + 400; // Z: Centered at 400, spread +/- 600
-        }
-        return pos;
-    }, []);
-
-    // Each drop is a short streak (two vertices) rather than a dot: rain at
-    // this speed reads as lines, and a storm leans them with the wind.
-    const segs = useMemo(() => new Float32Array(count * 6), []);
-    const rainRef = useRef<THREE.LineSegments>(null!);
-    const lean = storm ? 0.35 : 0.12;
-    const len = storm ? 16 : 11;
-
-    useFrame((state, delta) => {
-        if (!rainRef.current) return;
-        const speed = (storm ? 620 : 450) * delta;
-        const drift = speed * lean;
-        for (let i = 0; i < count; i++) {
-            positions[i * 3] += drift;
-            positions[i * 3 + 1] -= speed;
-            if (positions[i * 3 + 1] < 0) {
-                positions[i * 3 + 1] = 400 + Math.random() * 200; // Reset to top with variation
-                positions[i * 3] = (Math.random() - 0.5) * 1600 + 400;
-            }
-            const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
-            segs[i * 6] = x; segs[i * 6 + 1] = y; segs[i * 6 + 2] = z;
-            segs[i * 6 + 3] = x - len * lean; segs[i * 6 + 4] = y + len; segs[i * 6 + 5] = z;
-        }
-        rainRef.current.geometry.attributes.position.needsUpdate = true;
-    });
-
-    return (
-        <lineSegments ref={rainRef} frustumCulled={false}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[segs, 3]} />
-            </bufferGeometry>
-            <lineBasicMaterial color="#bfe3f5" transparent opacity={storm ? 0.5 : 0.42} depthWrite={false} />
-        </lineSegments>
-    );
-};
-
-// Soft round dot for snowflakes (PointsMaterial draws hard squares otherwise)
-let DOT_TEX: THREE.CanvasTexture | null | undefined;
-const softDotTexture = (): THREE.CanvasTexture | null => {
-    if (DOT_TEX !== undefined) return DOT_TEX;
-    DOT_TEX = null;
-    if (typeof document !== 'undefined') {
-        const cv = document.createElement('canvas');
-        cv.width = 32; cv.height = 32;
-        const ctx = cv.getContext('2d');
-        if (ctx) {
-            const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-            g.addColorStop(0, 'rgba(255,255,255,1)');
-            g.addColorStop(0.5, 'rgba(255,255,255,0.7)');
-            g.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = g;
-            ctx.fillRect(0, 0, 32, 32);
-            DOT_TEX = new THREE.CanvasTexture(cv);
-        }
-    }
-    return DOT_TEX;
-};
-
-const SnowEffect = () => {
-    const count = 900;
-    const positions = useMemo(() => {
-        const pos = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
-            pos[i * 3]     = (Math.random() - 0.5) * 1600 + 400;
-            pos[i * 3 + 1] = Math.random() * 500;
-            pos[i * 3 + 2] = (Math.random() - 0.5) * 1200 + 400;
-        }
-        return pos;
-    }, []);
-    const snowRef = useRef<THREE.Points>(null!);
-    useFrame((_, delta) => {
-        if (!snowRef.current) return;
-        const p = snowRef.current.geometry.attributes.position.array as Float32Array;
-        const speed = 55 * delta;
-        for (let i = 0; i < count; i++) {
-            p[i * 3]     += Math.sin(Date.now() * 0.001 + i) * 0.15;
-            p[i * 3 + 1] -= speed;
-            if (p[i * 3 + 1] < 0) p[i * 3 + 1] = 480 + Math.random() * 80;
-        }
-        snowRef.current.geometry.attributes.position.needsUpdate = true;
-    });
-    return (
-        <points ref={snowRef}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-            </bufferGeometry>
-            <pointsMaterial color="#eef2f6" size={4.5} transparent opacity={0.8} sizeAttenuation={false} map={softDotTexture()} depthWrite={false} />
-        </points>
     );
 };
 
@@ -3857,160 +3745,6 @@ const Missile3D = ({ m }: { m: any }) => {
     );
 }
 
-// -- Sky --
-// A gradient dome replaces the flat clear colour: haze at the horizon, deeper
-// blue overhead, plus a soft sun glow on the light's side. One draw call, no
-// texture. It follows the camera so the gradient is a pure view direction, and
-// it runs through the same tone mapping as the lit scene so the fogged horizon
-// (which IS tone mapped) meets the sky without a seam. Weather/map/day colours
-// are uniforms updated in place — no material churn.
-const SkyMaterial = shaderMaterial(
-    {
-        uHorizon: new THREE.Color('#87CEEB'),
-        uZenith: new THREE.Color('#3b82c4'),
-        uSunColor: new THREE.Color('#fff4d6'),
-        uSunDir: new THREE.Vector3(0.35, 0.87, 0.35), // matches the directional light's bearing
-        uSunStrength: 1.0,
-    },
-    `
-    varying vec3 vDir;
-    void main() {
-      vDir = normalize(position);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-    `
-    uniform vec3 uHorizon;
-    uniform vec3 uZenith;
-    uniform vec3 uSunColor;
-    uniform vec3 uSunDir;
-    uniform float uSunStrength;
-    varying vec3 vDir;
-    void main() {
-      vec3 d = normalize(vDir);
-      float h = clamp(d.y, 0.0, 1.0);
-      // Haze hugs the horizon, the zenith colour takes over fast overhead
-      vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
-      // Below the horizon (only seen when the camera tilts low): darken gently
-      col = mix(col, uHorizon * 0.82, smoothstep(0.0, -0.25, d.y));
-      float s = max(dot(d, uSunDir), 0.0);
-      // Disc + wide corona. Kept modest so bloom doesn't run away with it.
-      col += uSunColor * uSunStrength * (pow(s, 600.0) * 0.9 + pow(s, 18.0) * 0.22 + pow(s, 3.0) * 0.06);
-      gl_FragColor = vec4(col, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }
-  `
-);
-extend({ SkyMaterial });
-declare module '@react-three/fiber' {
-    interface ThreeElements {
-        skyMaterial: any;
-    }
-}
-
-const SKY_RADIUS = 2600; // camera far must exceed this — see the Canvas props
-const SkyDome = ({ horizon, zenith, sun, sunStrength }: { horizon: number, zenith: number, sun: number, sunStrength: number }) => {
-    const meshRef = useRef<THREE.Mesh>(null!);
-    const matRef = useRef<any>(null);
-    const { camera } = useThree();
-    useFrame(() => {
-        if (meshRef.current) meshRef.current.position.copy(camera.position);
-        const m = matRef.current;
-        if (!m) return;
-        m.uHorizon.set(horizon);
-        m.uZenith.set(zenith);
-        m.uSunColor.set(sun);
-        m.uSunStrength = sunStrength;
-    });
-    return (
-        // Drawn LAST in the opaque pass, with the depth test on: the dome is
-        // the farthest thing in the scene, so every pixel already covered by
-        // ground, terrain or units fails the test and is never shaded. Drawing
-        // it first (renderOrder -10) shaded the entire screen and then threw
-        // most of it away — pure waste on a fill-bound integrated GPU.
-        <mesh ref={meshRef} frustumCulled={false} renderOrder={999}>
-            <sphereGeometry args={[SKY_RADIUS, 32, 18]} />
-            <skyMaterial ref={matRef} side={THREE.BackSide} depthWrite={false} depthTest={true} fog={false} />
-        </mesh>
-    );
-};
-
-// Soft clouds: camera-facing sprites with a procedurally painted puff texture,
-// parked high and far beyond the backdrop so they frame the battlefield instead
-// of floating through the middle of the view. Drift is wall-clock (pure
-// decoration, not sim state). Tinted by weather; hidden in fog where the haze
-// already owns the sky.
-const makeCloudTexture = (): THREE.CanvasTexture | null => {
-    if (typeof document === 'undefined') return null;
-    const W = 256, H = 128;
-    const cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return null;
-    const rnd = (i: number, s: number) => { const v = Math.sin(i * 91.3 + s * 17.7) * 43758.5453; return v - Math.floor(v); };
-    // A flat-bottomed heap of soft discs — cumulus reads from the silhouette
-    for (let i = 0; i < 18; i++) {
-        const x = 40 + rnd(i, 1) * (W - 80);
-        const y = H * 0.62 - rnd(i, 2) * H * 0.36 * (1 - Math.abs(x - W / 2) / (W / 2) * 0.6);
-        const r = 22 + rnd(i, 3) * 30;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, 'rgba(255,255,255,0.55)');
-        g.addColorStop(0.55, 'rgba(255,255,255,0.28)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    // Shaded underside: a faint grey wash on the lower third
-    const sh = ctx.createLinearGradient(0, H * 0.5, 0, H);
-    sh.addColorStop(0, 'rgba(150,160,175,0)');
-    sh.addColorStop(1, 'rgba(150,160,175,0.25)');
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = sh;
-    ctx.fillRect(0, 0, W, H);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-};
-let CLOUD_TEX: THREE.CanvasTexture | null | undefined;
-const cloudTexture = () => (CLOUD_TEX === undefined ? (CLOUD_TEX = makeCloudTexture()) : CLOUD_TEX);
-
-const CLOUD_DEFS = Array.from({ length: 9 }, (_, i) => {
-    const r = (s: number) => { const v = Math.sin(i * 53.7 + s * 29.1) * 43758.5453; return v - Math.floor(v); };
-    return {
-        base: r(1) * 2400,
-        y: 330 + r(2) * 140,
-        z: -260 - r(3) * 640,
-        speed: 0.003 + r(4) * 0.004,
-        w: 300 + r(5) * 260,
-        op: 0.55 + r(6) * 0.3,
-    };
-});
-
-const Clouds = ({ tint, opacity = 1 }: { tint: string, opacity?: number }) => {
-    const tex = cloudTexture();
-    const refs = useRef<(THREE.Sprite | null)[]>([]);
-    useFrame(() => {
-        const t = Date.now();
-        for (let i = 0; i < CLOUD_DEFS.length; i++) {
-            const s = refs.current[i];
-            if (!s) continue;
-            const c = CLOUD_DEFS[i];
-            s.position.x = ((c.base + t * c.speed) % 2400) - 800;
-        }
-    });
-    if (!tex) return null;
-    return (
-        <group>
-            {CLOUD_DEFS.map((c, i) => (
-                <sprite key={i} ref={el => { refs.current[i] = el; }} position={[0, c.y, c.z]} scale={[c.w, c.w * 0.5, 1]} frustumCulled={false}>
-                    <spriteMaterial map={tex} color={tint} transparent opacity={c.op * opacity} depthWrite={false} />
-                </sprite>
-            ))}
-        </group>
-    );
-};
-
 // Urban street furniture: faded dashed lane lines splitting the field into the
 // three spawn lanes, so the bare asphalt reads as a city street grid.
 const UrbanRoadMarkings = React.memo(({ mapType }: { mapType: MapType }) => {
@@ -4228,13 +3962,6 @@ const GroundPlane = React.memo(({ onCanvasClick, targetingInfo, mapType }: { onC
 
 // -- Main Scene Component --
 
-// Reusable color temps for the day/night blend (avoid per-frame allocation)
-const TMP_SKY_COLOR = new THREE.Color();
-const TMP_ZENITH_COLOR = new THREE.Color();
-const TMP_SUN_COLOR = new THREE.Color();
-const NIGHT_SKY_COLOR = new THREE.Color('#0b1026');
-const SUNSET_COLOR = new THREE.Color('#ffc98a');
-
 // ── Home framing ────────────────────────────────────────────────────────────
 // The view a battle opens on, and the one "reset" returns to. It used to be one
 // fixed point 735 units up and out, which on a wide screen left a third of the
@@ -4424,7 +4151,6 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     // Shell-shock post effects — one set per mount, uniforms driven by ShockDriver
     const shockFx = useMemo(makeShockFx, []);
     // The sun's aim point (a DirectionalLight shines at its target object)
-    const sunTarget = useMemo(() => new THREE.Object3D(), []);
 
     useEffect(() => {
         const api = {
@@ -4496,56 +4222,6 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
         (window as any).__ewCam = api;
     }, [onCameraApi]);
 
-    // Day/night factor blended on top of the weather palette.
-    const dayFactor = getDayFactor();
-
-    // Clear-weather sky carries each map's identity (fog inherits it, so the
-    // desert reads as dust haze and the city as smog); weather overrides it.
-    // Horizon = the haze/fog colour; zenith = the deeper colour overhead that
-    // the sky dome grades into.
-    const clearSky =
-        mapType === MapType.DESERT      ? '#dfc08f' :
-        mapType === MapType.URBAN       ? '#9fb2c0' :
-        mapType === MapType.ARCHIPELAGO ? '#6fd0e8' :
-        mapType === MapType.WINTER      ? '#b9cfdd' : '#87CEEB';
-    const clearZenith =
-        mapType === MapType.DESERT      ? '#6f9fd2' :
-        mapType === MapType.URBAN       ? '#5a7a9c' :
-        mapType === MapType.ARCHIPELAGO ? '#2a7fc4' :
-        mapType === MapType.WINTER      ? '#6d8fb4' : '#3a7fc6';
-    const weatherSky =
-        weather === 'rain'  ? '#334155' :
-        weather === 'snow'  ? '#cbd5e1' :
-        weather === 'fog'   ? '#94a3b8' :
-        weather === 'storm' ? '#1e293b' : clearSky;
-    const weatherZenith =
-        weather === 'rain'  ? '#1f2937' :
-        weather === 'snow'  ? '#8d9db0' :
-        weather === 'fog'   ? '#8391a5' :
-        weather === 'storm' ? '#0b1220' : clearZenith;
-    const skyColor = TMP_SKY_COLOR.set(weatherSky).lerp(NIGHT_SKY_COLOR, 1 - dayFactor).getHex();
-    const zenithColor = TMP_ZENITH_COLOR.set(weatherZenith).lerp(NIGHT_SKY_COLOR, 1 - dayFactor).getHex();
-    // Sun: warm white at noon, sliding toward a late-afternoon amber as the day
-    // factor drops (the old pure-white light read flat and clinical)
-    const sunColor = TMP_SUN_COLOR.set('#fff3df').lerp(SUNSET_COLOR, 1 - dayFactor).getHex();
-    const overcast = weather === 'rain' || weather === 'storm' || weather === 'fog';
-    const cloudTint =
-        weather === 'rain'  ? '#aab4c2' :
-        weather === 'storm' ? '#7c8797' :
-        weather === 'snow'  ? '#e8edf2' : '#ffffff';
-
-    const baseAmbient =
-        weather === 'rain' || weather === 'fog' ? 0.3 :
-        weather === 'storm' ? 0.15 :
-        weather === 'snow'  ? 0.5 : 0.6;
-    // Hemisphere fill: sky-tinted from above, earth-tinted from below. Replaces
-    // part of the flat ambient so shaded faces pick up colour instead of grey.
-    const groundTint =
-        mapType === MapType.URBAN       ? '#3b4048' :
-        mapType === MapType.DESERT      ? '#8a5a2a' :
-        mapType === MapType.ARCHIPELAGO ? '#2b5a3a' :
-        mapType === MapType.WINTER      ? '#9aa8b4' : '#3a4a1e';
-
     // shadows='percentage' (PCFShadowMap), NOT the boolean: three r185
     // deprecated PCFSoftShadowMap and warns on EVERY assignment — R3F
     // re-applies the prop each render, and in dev Vite forwards that
@@ -4554,55 +4230,16 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     // internally anyway, so the render output is identical.
     return (
         <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: FOV, near: 1, far: 6000 }} gl={{ toneMappingExposure: 1.12 }} onCreated={(s) => { (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
-            {/* Fallback clear colour behind the dome (near/far widened for it:
-                near 1 also buys depth precision for the ground decals) */}
-            <color attach="background" args={[skyColor]} />
+            {/* Before everything that reads the weather: it sets the light of this frame */}
+            <Atmosphere weather={weather} mapType={mapType} particles={particles} />
             {/* Framing extras are the first thing to go on a weak GPU: the dome
-                is a full-screen shaded pass and the treeline is 300 more
-                instances. Low falls back to the flat clear colour above. */}
-            {fx !== 'low' && <SkyDome horizon={skyColor} zenith={zenithColor} sun={sunColor} sunStrength={overcast ? 0 : weather === 'snow' ? 0.3 : 1} />}
-            {/* Default camera sits ~735 units out and the far edge of the field
-                ~890. Clear-weather haze starts beyond the playfield so the
-                battlefield itself stays saturated and readable (it used to be
-                ~40% hazed at the far edge) and only the backdrop softens; fog
-                weather pulls it in to a heavy haze, never a total whiteout. */}
-            <fog attach="fog" args={[
-                skyColor,
-                weather === 'fog' ? 380 : overcast ? 650 : 880,
-                weather === 'fog' ? 1250 : overcast ? 1700 : 2300
-            ]} />
-
-            {weather === 'rain'  && <RainEffect />}
-            {weather === 'snow'  && <SnowEffect />}
-            {weather === 'storm' && <RainEffect storm />}
-
-            <ambientLight intensity={baseAmbient * 0.75 * (0.3 + 0.7 * dayFactor)} />
-            <hemisphereLight args={[skyColor, groundTint, baseAmbient * 0.9 * (0.3 + 0.7 * dayFactor)]} />
-            {/* Sun aimed at the field centre (same bearing as before — it used
-                to aim at the world origin, so the shadow box missed the far
-                corners of the field). The map stays 1024: at this camera
-                distance a 2048 map is indistinguishable once shadow-radius
-                softens the edge, and it doubles the shadow pass on a software
-                rasterizer, where it measurably delays the splash handover. */}
-            <directionalLight
-                position={[CANVAS_WIDTH / 2 + 200, 500, CANVAS_HEIGHT / 2 + 200]}
-                target={sunTarget}
-                intensity={1.55 * (0.18 + 0.82 * dayFactor)}
-                color={sunColor}
-                castShadow
-                shadow-mapSize={[1024, 1024]}
-                shadow-camera-left={-560}
-                shadow-camera-right={560}
-                shadow-camera-top={560}
-                shadow-camera-bottom={-560}
-                shadow-bias={-0.0002}
-                shadow-radius={1.7}
-            />
-            <primitive object={sunTarget} position={[CANVAS_WIDTH / 2, 0, CANVAS_HEIGHT / 2]} />
+                is a full-screen shaded pass. Low has the flat clear colour. */}
+            {fx !== 'low' && <SkyDome />}
+            <Precipitation lift={groundAt} fx={fx} />
 
             {/* Backdrop and clouds sit outside the shake rig — the horizon shouldn't rattle */}
             <Country mapType={mapType} terrain={terrain} fx={fx} />
-            {fx !== 'low' && weather !== 'fog' && <Clouds tint={cloudTint} opacity={weather === 'clear' ? 1 : 0.8} />}
+            {fx !== 'low' && <Clouds />}
 
             <ShakeRig shake={shake}>
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />

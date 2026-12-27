@@ -306,6 +306,64 @@ class SoundService {
     }
   }
 
+  // ── Rain: one loop, let in and out slowly ────────────────────────────────
+  private rain: { src: AudioBufferSourceNode; gain: GainNode; level: number } | null = null;
+
+  /** How hard it rains, 0..1 */
+  public setRain(level: number) {
+    if (!this.ctx || !this.dest) return;
+    if (!this.rain) {
+      if (level <= 0) return;
+      this.ensureContext();
+      // Hiss with single drops in it. The end runs into the beginning, or the loop would click
+      const rate = this.ctx.sampleRate, n = Math.floor(rate * 4), lap = Math.floor(rate * 0.3);
+      const raw = new Float32Array(n + lap);
+      for (let i = 0; i < raw.length; i++) raw[i] = (Math.random() * 2 - 1) * 0.5;
+      for (let k = 0; k < 420; k++) {
+        const at = Math.floor(Math.random() * (raw.length - 400)), loud = 0.4 + Math.random() * 0.9;
+        for (let i = 0; i < 400; i++) raw[at + i] += (Math.random() * 2 - 1) * loud * Math.exp(-i / 70);
+      }
+      const buf = this.ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = i < lap ? raw[i] * (i / lap) + raw[n + i] * (1 - i / lap) : raw[i];
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+      const gain = this.ctx.createGain(); gain.gain.value = 0;
+      src.connect(hp); hp.connect(lp); lp.connect(gain); gain.connect(this.dest);
+      src.start();
+      this.rain = { src, gain, level: 0 };
+    }
+    if (level === this.rain.level) return;
+    this.rain.level = level;
+    this.rain.gain.gain.setTargetAtTime(0.075 * level, this.ctx.currentTime, level > 0 ? 1.4 : 0.8);
+    if (level <= 0) {
+      const { src } = this.rain;
+      this.rain = null;
+      src.stop(this.ctx.currentTime + 5);
+    }
+  }
+
+  /** A strike on the field cracks at once; far off (`near` well below 1) it only rolls, and late */
+  public playThunder(x?: number, near = 1, delay = 0) {
+    if (!this.ctx || !this.canPlay('thunder', 700)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x), t = this.ctx.currentTime + delay, dur = 2.4 + (1 - near) * 1.4;
+    // Rolls: a few swells of low noise, one into the other
+    const swells = Array.from({ length: 5 }, (_, i) => ({ at: i === 0 ? 0 : Math.random() * 0.6, w: 0.05 + Math.random() * 0.12, g: 0.4 + Math.random() * 0.6 }));
+    const buf = this.noise(dur, (i, n) => {
+      const p = i / n;
+      return Math.min(1, i / 300) * (1 - p) ** 1.5 * swells.reduce((s, w) => s + (p < w.at ? 0 : w.g * Math.exp(-(p - w.at) / w.w)), 0.25);
+    });
+    if (!buf) return;
+    const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = buf;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(near > 0.7 ? 2600 : 260, t); f.frequency.exponentialRampToValueAtTime(90, t + dur * 0.7);
+    g.gain.value = 0.8 * near * a;
+    src.connect(f); f.connect(g); g.connect(o);
+    src.start(t);
+  }
+
   // Mortar launch — hollow tube "thoonk", much lighter than the artillery boom
   public playMortarThunk(x?: number) {
     if (!this.ctx || !this.canPlay('mortar', 200)) return;

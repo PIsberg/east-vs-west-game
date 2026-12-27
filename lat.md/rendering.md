@@ -50,6 +50,10 @@ gives back the exact framing it took over from.
 `FinaleCam` takes it last, when a battle is decided: it shows the losing side's
 headquarters (`components/Headquarters.tsx`) going up before the end screen.
 
+Sky, light and rain live in `components/Weather.tsx`: `Atmosphere` eases the
+lights from one kind of weather to the next and leaves the result in `MOOD`,
+which the dome, the clouds, the river and the land shader read.
+
 The animals (`components/Wildlife.tsx`) are renderer-only as well: they flee from
 fireballs and from visible units, and nothing in the simulation knows of them.
 

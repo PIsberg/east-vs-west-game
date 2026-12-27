@@ -1004,6 +1004,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   useEffect(() => {
     if (!gameOver) return;
     soundService.setRotorLoop(false);
+    soundService.setRain(0);
     // Close the timeline with the final standings (CTF charts flag tallies)
     const hp = gameModeRef.current === 'basehp';
     const stand = (t: Team) => gameModeRef.current === 'ctf'
@@ -1097,8 +1098,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const heliUp = !gameOverRef.current && !speedRef.current.paused &&
         unitsRef.current.some(u => u.type === UnitType.HELICOPTER && !u.boarded);
       soundService.setRotorLoop(heliUp);
+      const w = gameOverRef.current || heldRef.current || speedRef.current.paused ? 'clear' : weatherRef.current;
+      soundService.setRain(w === 'storm' ? 1 : w === 'rain' ? 0.6 : 0);
     }, 1000);
-    return () => { window.clearInterval(id); soundService.setRotorLoop(false); };
+    return () => { window.clearInterval(id); soundService.setRotorLoop(false); soundService.setRain(0); };
   }, []);
   // Latest selection callback for use inside the stale tick closure (debug hook)
   const onSelectUnitsRef = useRef(onSelectUnits);
@@ -1171,26 +1174,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [humanTeam]);
-
-  // Debug Keys
-  useEffect(() => {
-    // Weather is SIM state: a local-only mutation desyncs a lockstep match on
-    // the next checksum. Debug toggle stays local-play-only, and never steals
-    // keystrokes from a text field (the room-code alphabet contains R).
-    if (lockstep) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      if (e.key.toLowerCase() === 'r') {
-        weatherRef.current = weatherRef.current === 'clear' ? 'rain' : 'clear';
-        weatherTimerRef.current = simNow() + 20000; // Lock state for 20s
-        nextWeatherRef.current = 'clear';
-        console.log("Debug: Weather toggled to", weatherRef.current);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lockstep]);
 
   useEffect(() => {
     // Terrain must be identical on both lockstep clients: layout AND ids come
@@ -3570,6 +3553,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       for (let k = 0; k < 10; k++) {
         particlesRef.current.push({ id: generateId(), position: { x: lx + (Math.random() - 0.5) * 30, y: ly + (Math.random() - 0.5) * 20 }, life: 10, color: '#fde68a', size: 5 + Math.random() * 4 });
       }
+      soundService.playThunder(lx);
       // Visible sky-to-ground bolt
       particlesRef.current.push({ id: generateId(), position: { x: lx, y: ly }, life: 12, color: '#e0f2fe', size: 3, isBolt: true });
     }
@@ -6573,6 +6557,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Test hook: set a side's score (points mode) so the match-point
         // threshold can be crossed without staging 85 breakthroughs.
         setScore: (t: 'WEST' | 'EAST', n: number) => { scoreRef.current[t === 'WEST' ? Team.WEST : Team.EAST] = n; },
+        // Test hook: this weather, for so many seconds. Weather is sim state, so not online.
+        setWeather: (w: typeof weatherRef.current, sec = 30) => { if (lockstep) return; weatherRef.current = w; weatherTimerRef.current = simNow() + sec * 1000; },
         // Test hook: set a team's army stance. Balance probes need a target that
         // holds still — a strike aimed at a walking formation measures the lead,
         // not the ordnance.

@@ -4,6 +4,7 @@ import { shaderMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
+import { MOOD } from './Weather';
 
 // ── Channels ────────────────────────────────────────────────────────────────
 // The engine lays a river as a column of segments a little longer than the
@@ -198,11 +199,19 @@ const banks = (ch: Channel, color: string, reach: number, from?: number, to?: nu
     ], new THREE.Color(color), from, to);
 };
 
+const GREY_WATER = new THREE.Color('#4a5b66');
 const AnimatedWater = ({ geo, color, foam }: { geo: THREE.BufferGeometry, color: string, foam: string }) => {
     const ref = useRef<any>(null);
     const uColor = useMemo(() => new THREE.Color(color), [color]);
     const uFoam = useMemo(() => new THREE.Color(foam), [foam]);
-    useFrame(({ clock }) => { if (ref.current) ref.current.uTime = clock.getElapsedTime(); });
+    useFrame(({ clock }) => {
+        const m = ref.current;
+        if (!m) return;
+        m.uTime = clock.getElapsedTime();
+        // The water is unlit, so it has to be told that the sky is grey
+        m.uColor.set(color).lerp(GREY_WATER, 0.8 * MOOD.gloom).lerp(MOOD.horizon, 0.3 * MOOD.flash);
+        m.uFoamColor.set(foam).multiplyScalar(1 - 0.3 * MOOD.gloom);
+    });
     return (
         <mesh geometry={geo} renderOrder={-1}>
             <riverMaterial ref={ref} transparent depthWrite={false} side={THREE.DoubleSide} uColor={uColor} uFoamColor={uFoam} />

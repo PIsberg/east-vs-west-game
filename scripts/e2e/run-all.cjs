@@ -46,6 +46,7 @@
  * soldiers that face and do what they are doing, and the dead (smoke45),
  * driving a unit by hand (smoke46), headquarters and the closing shot (smoke47),
  * the animals, which run from the war and are no part of it (smoke48),
+ * the weather one sees and hears (smoke49),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

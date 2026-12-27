@@ -1,5 +1,12 @@
 # Changelog
 
+## Weather you can feel (December 2026)
+
+- **Rain is rain now.** It used to be the sunny picture turned dark. Clouds pull up over a few seconds, the shadows go soft, the river turns grey, drops ring on the ground and the water, and puddles stand in the hollows with the sky in them. They take their time to dry.
+- **Storms have thunder and lightning.** A strike lights up the whole field and cracks where it hits; in between it flickers and rolls in the distance. With "reduce motion" on it glows instead of flickering.
+- You can hear it rain.
+- Pressing **R** in a local battle no longer switches the rain on. That was a leftover from development, and it worked for everyone.
+
 ## Wildlife (December 2026)
 
 - **Somebody lived here before the war.** Sheep graze on the Countryside, deer in the snow, camels in the desert and pigs on the islands, and every map has its birds: crows, gulls, a square full of pigeons, and vultures that circle over the newest wreck.
