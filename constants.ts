@@ -112,7 +112,7 @@ export const TARGETED_TYPES = new Set<UnitType>([
 // May `team` buy this, there? The HUD asks so a bad click does nothing; the sim
 // asks again because its answer is the one both lockstep peers agree on.
 export const canPlace = (team: Team, type: UnitType, pos?: { x: number; y: number }): boolean => {
-  if (type === UnitType.NAPALM) return false; // the airstrike's canister, not for sale
+  if (type === UnitType.NAPALM || type === UnitType.LEVIATHAN || type === UnitType.ZEPPELIN) return false; // the airstrike's canister and the bosses: not for sale
   if (TARGETED_TYPES.has(type) !== !!pos) return false;
   const ownHalf = !pos || (team === Team.WEST ? pos.x <= 400 : pos.x >= 400);
   if (type === UnitType.BUNKER) return ownHalf;
@@ -255,6 +255,34 @@ export const UNIT_CONFIG = {
     height: 0,
     colorWest: '#9ca3af',
     colorEast: '#9ca3af',
+  },
+  // The bosses (bosses.ts). Not for sale: the cost is what the computer reckons
+  // they are worth on the field.
+  [UnitType.LEVIATHAN]: {
+    cost: 900,
+    health: 3200,
+    damage: 110,
+    explosionRadius: 55,
+    speed: 0.12,
+    range: 215,
+    attackSpeed: 230,
+    width: 74,
+    height: 46,
+    colorWest: '#1e3a8a',
+    colorEast: '#7f1d1d',
+  },
+  [UnitType.ZEPPELIN]: {
+    cost: 900,
+    health: 4800,
+    damage: 62,
+    speed: 0.2,
+    range: 150,
+    attackSpeed: 44,
+    width: 78,
+    height: 40,
+    colorWest: '#1e3a8a',
+    colorEast: '#7f1d1d',
+    isFlying: true,
   },
   [UnitType.MISSILE_STRIKE]: {
     cost: 125,
@@ -596,6 +624,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // Heavy bores: the shot is an event
   [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5 },
   [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4 },
+  [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
   [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3 },
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },
   [UnitType.BUNKER]:    { flash: 2.2, smoke: 2, dust: 1, brass: 2, sparks: 2, shake: 0.7, recoil: 1.5 },
@@ -739,6 +768,7 @@ export const FALLEN_MAX = 20;    // each is a whole animated model
 const SPREAD_AT_MAX: Partial<Record<UnitType, number>> = {
   [UnitType.SNIPER]: 0.02,          // he has a 30% flat miss already; the rifle itself is exact
   [UnitType.TANK]: 0.05,
+  [UnitType.LEVIATHAN]: 0.05,
   [UnitType.BUNKER]: 0.05,          // braced, on a mount
   [UnitType.GUNBOAT]: 0.06,
   [UnitType.ANTI_AIR]: 0.06,
@@ -813,6 +843,7 @@ export const MOVE_CLASS: Partial<Record<UnitType, MoveClass>> = {
   [UnitType.APC]: 'tracked',
   [UnitType.ARTILLERY]: 'tracked',
   [UnitType.TESLA]: 'tracked',
+  [UnitType.LEVIATHAN]: 'tracked',
   [UnitType.JEEP]: 'wheeled',
   [UnitType.TRANSPORT]: 'wheeled',
   [UnitType.ANTI_AIR]: 'wheeled',
@@ -831,6 +862,8 @@ const VISION_OVERRIDES: Partial<Record<UnitType, number>> = {
   [UnitType.SPECIAL_FORCES]: 150,
   [UnitType.BUNKER]: 170,
   [UnitType.GUNBOAT]: 170,
+  [UnitType.LEVIATHAN]: 240,
+  [UnitType.ZEPPELIN]: 260,
 };
 export const getVision = (t: UnitType): number =>
   VISION_OVERRIDES[t] ?? (getMoveClass(t) === 'foot' ? 110 : 140);
@@ -852,6 +885,10 @@ export const CLASS_PROFILE: Record<MoveClass, {
 // (no bridge detour) at this speed multiplier. Quicker than fording open water,
 // slower than a road march; the crossing is where infantry is caught in the open.
 export const ICE_CROSS_MULT = 0.8;
+// Lava (Volcano): what a tick in it costs, as a share of full health (a second
+// or so to live), and how slowly anybody wades out of it
+export const LAVA_BURN = 0.012;
+export const LAVA_DRAG = 0.15;
 
 // ── Game tempo ───────────────────────────────────────────────────────────────
 // Uniform sim-rate multiplier: the loop runs this many ticks per rAF frame

@@ -46,7 +46,10 @@
  * soldiers that face and do what they are doing, and the dead (smoke45),
  * driving a unit by hand (smoke46), headquarters and the closing shot (smoke47),
  * the animals, which run from the war and are no part of it (smoke48),
- * the weather one sees and hears (smoke49),
+ * the weather one sees and hears (smoke49), the Volcano's lava, which nobody
+ * fords and whoever falls into it burns (smoke50),
+ * the forces of nature (smoke51), the two bosses (smoke52), the special
+ * operations (smoke53), the endless battle (smoke54),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

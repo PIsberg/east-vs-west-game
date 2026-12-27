@@ -23,6 +23,8 @@
  * assertion would flake. At speed 1 the cap can never bite.
  */
 const puppeteer = require('puppeteer-core');
+// Of 20. With the lead 14 or 15 of 15 come down, without it none (measured with one gun at y 280 and at 330).
+const SKY_LIMIT = 12;
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
@@ -89,42 +91,46 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const lock1 = locks[locks.length - 1];
   const counted = locks.some((v, i) => i > 0 && v < locks[i - 1]);
 
-  // 3. Interception: an AA picket line under the flight path of an incoming
-  //    EAST strike. AA damage (60) one-shots a plane (40 HP) — with a correct
-  //    lead, three guns practically guarantee the kill before the drop.
-  const aa = await p.evaluate(() => {
-    const ok1 = __ewDebug.spawn('WEST', 'ANTI_AIR', 520, 150);
-    const ok2 = __ewDebug.spawn('WEST', 'ANTI_AIR', 600, 170);
-    const ok3 = __ewDebug.spawn('WEST', 'ANTI_AIR', 680, 150);
-    return { ok1, ok2, ok3 };
+  // 3. Interception: twenty strikes past one gun on a bare plain, nobody else on
+  //    the field, ticked through fastForward. The gun stands 245 off the line of
+  //    flight: nearer to it a plane flies into rounds aimed at where it is, and
+  //    three guns under it bring down 56 of 60 with no lead at all. It used to be
+  //    three guns in the battle of the two computers, often dead before the plane
+  //    came (red without a bug), or with planes enough for a lucky hit (green
+  //    without the lead, 4 runs of 5).
+  const plain = await b.newPage();
+  plain.on('pageerror', e => errors.push(String(e).slice(0, 200)));
+  await plain.setRequestInterception(true);
+  plain.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
+  await plain.evaluateOnNewDocument(() => {
+    localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-forces', '0');
+    localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE', cpuPersona: 'balanced' }));
   });
-  // Launch an EAST strike over the picket. The EAST CPU shares that clock and
-  // may hold it when we ask (spectate at speed 4 runs the sim ~4x wall time),
-  // so wait for a free window and retry — the clock frees every ~5.5s of wall
-  // time here, and any CPU plane the picket downs in the meantime counts too.
-  // The feed only holds 8 entries — poll for the shoot-down DURING the retry
-  // window too, or a busy feed can scroll the evidence away before we look.
-  const sawShotDown = () => p.evaluate(() =>
-    (__ewDebug.lastEvents ?? []).some(t => /shot down|INTERCEPTED/i.test(t)));
-  let strike = false, shotDown = false;
-  for (let i = 0; i < 30 && !strike; i++) {
-    strike = await p.evaluate(() =>
-      __ewDebug.airOps.EAST === 0 ? __ewDebug.spawn('EAST', 'MISSILE_STRIKE', 200, 300) : false);
-    shotDown = shotDown || await sawShotDown();
-    if (!strike) await new Promise(r => setTimeout(r, 700));
-  }
-  for (let i = 0; i < 20 && !shotDown; i++) {
-    await new Promise(r => setTimeout(r, 1000));
-    shotDown = await sawShotDown();
-  }
+  await plain.goto(BASE + '?seed=1', { waitUntil: 'load', timeout: 60000 });
+  await (await plain.waitForFunction(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 })).evaluate(x => x.click());
+  await plain.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
+  const sky = await plain.evaluate(async () => {
+    const go = n => __ewDebug.fastForward(n);
+    __ewDebug.flatten(); go(5);
+    let sent = 0;
+    for (let k = 0; k < 20; k++) {
+      __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(3);
+      __ewDebug.stance('WEST', 'hold');
+      __ewDebug.spawn('WEST', 'ANTI_AIR', 300, 300);
+      go(60);
+      for (let i = 0; i < 200; i++) { if (__ewDebug.spawn('EAST', 'AIRSTRIKE', 300, 260)) { sent++; break; } go(15); } // the rearm clock
+      go(600); await new Promise(r => setTimeout(r, 5));
+    }
+    await new Promise(r => setTimeout(r, 400)); go(10); // the counters follow the clock on the wall
+    return { sent, down: __ewDebug.fxStats.planesDown };
+  });
   await b.close();
 
   console.log(`sim rate              : ${Math.round(tickRate)} ticks/s (expect ~75 = 60 x tempo 1.25 at speed 1)`);
   console.log(`first strike accepted : ${cd.first}`);
   console.log(`second strike vetoed  : ${cd.second === false}`);
   console.log(`rearm ticks after use : ${locks.join(' -> ')} (must start >0 and fall at least once)`);
-  console.log(`AA spawned ${[aa.ok1, aa.ok2, aa.ok3].filter(Boolean).length}/3, strike launched: ${strike}`);
-  console.log(`plane shot down       : ${shotDown}`);
+  console.log(`planes shot down      : ${sky.down} of ${sky.sent}`);
 
   const fail = [];
   if (tickRate < 68 || tickRate > 83) fail.push(`sim rate ${Math.round(tickRate)} ticks/s outside 68-83 — GAME_TEMPO or its tick carry is off (60 = tempo lost entirely)`);
@@ -132,8 +138,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   if (cd.second !== false) fail.push('second strike accepted immediately — the shared rearm veto is dead');
   if (!(lock0 > 0)) fail.push('airOps ticks not set after a launch');
   if (!counted) fail.push('airOps ticks never counted down across 5 samples');
-  if (!strike) fail.push('EAST strike never launched — no free clock window found in ~21s (clock stuck?)');
-  if (!shotDown) fail.push('no aircraft was ever shot down over a 3-gun AA picket — interception/lead is not connecting');
+  if (sky.sent < 20) fail.push(`only ${sky.sent} of 20 strikes took off`);
+  if (sky.down < SKY_LIMIT) fail.push(`${sky.down} of ${sky.sent} strikes shot down by a gun off their line of flight — interception/lead is not connecting`);
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
 
   if (fail.length) { console.error('FAIL\n - ' + fail.join('\n - ')); process.exit(1); }

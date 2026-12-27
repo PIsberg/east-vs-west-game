@@ -8,11 +8,17 @@ import type { BattleReport } from '../career';
 import type { CommanderId, Cue, CueKey } from '../commanders';
 import { Verdict } from './Commander';
 import { Fireworks } from './Fireworks';
-import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, type Rng } from '../utils/rng';
+import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, DOMAIN_FORCE, type Rng } from '../utils/rng';
 import {
   type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
   SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
 } from '../goldTrain';
+import { LOOK_TICKS, OUTPOST, WAVE_SURGE_MS, direct, muster, newRun, type Operation, type Run, type Sight, type Standing, type Verdict as OpVerdict } from '../operations';
+import {
+  BOMB, BOSSES, CARD_ZEPPELIN_HP, CRUSH_FOOT, CRUSH_MACHINE, LEVIATHAN_CRUSH, MAIN_GUN_TIRED, THROES_POP, THROES_TICKS, ZEPPELIN_ALT, ZEPPELIN_BURN, ZEPPELIN_LINGER,
+  bossStage, gunsOf, isBoss, plateMult, zeppelinDrift, type BossType, type Gun, type Throes,
+} from '../bosses';
+import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
@@ -65,6 +71,7 @@ import {
   getMoveClass,
   CLASS_PROFILE,
   ICE_CROSS_MULT,
+  LAVA_BURN, LAVA_DRAG,
   WRECK_LIFE_TICKS,
   FALLEN_LIFE,
   FALLEN_MAX,
@@ -243,7 +250,7 @@ export const CPU_PERSONALITY: Record<CpuPersonaId, {
 // Tactical minimap: a Canvas-2D overview drawn straight from the engine refs at
 // ~7fps. Terrain (river, bridges, hills, buildings), smoke, the capture point and
 // every fielded unit as a team-colored dot; air units render as a small cross.
-const AIR_TYPES = new Set([UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.GUNSHIP]);
+const AIR_TYPES = new Set([UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.GUNSHIP, UnitType.ZEPPELIN]);
 // Air-delivered ordnance governed by the shared Air Command readiness clock
 const AIR_OPS_TYPES = new Set([UnitType.AIRSTRIKE, UnitType.AIRBORNE, UnitType.MISSILE_STRIKE,
   UnitType.CRUISE, UnitType.NUKE, UnitType.GUNSHIP]);
@@ -265,6 +272,7 @@ const MiniMap: React.FC<{
   terrainRef: React.MutableRefObject<TerrainObject[]>;
   smokesRef: React.MutableRefObject<SmokeZone[]>;
   trainRef: React.MutableRefObject<GoldTrain | null>;
+  forceRef: React.MutableRefObject<Force | null>;
   captureRef: React.MutableRefObject<CapturePoint>;
   flankCapsRef: React.MutableRefObject<CapturePoint[]>;
   goldMinesRef: React.MutableRefObject<CapturePoint[]>;
@@ -278,7 +286,7 @@ const MiniMap: React.FC<{
   fogViewer?: Team | null;
   fogOnRef?: React.MutableRefObject<boolean>;
   mapType?: MapType;
-}> = ({ unitsRef, terrainRef, smokesRef, trainRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
+}> = ({ unitsRef, terrainRef, smokesRef, trainRef, forceRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
   const cvRef = useRef<HTMLCanvasElement>(null);
   const W = compact ? 104 : 150;
   const H = compact ? 48 : 68;
@@ -303,17 +311,19 @@ const MiniMap: React.FC<{
         mapType === MapType.DESERT      ? 'rgba(72, 50, 26, 0.92)' :
         mapType === MapType.ARCHIPELAGO ? 'rgba(20, 48, 32, 0.92)' :
         mapType === MapType.WINTER      ? 'rgba(78, 88, 97, 0.92)' :
+        mapType === MapType.VOLCANO     ? 'rgba(38, 31, 30, 0.92)' :
                                           'rgba(28, 37, 26, 0.92)';
       ctx.fillRect(0, 0, W, H);
 
       for (const t of terrainRef.current) {
         if (t.type === 'river') {
-          ctx.fillStyle = t.frozen ? '#a9c8dc' : '#27546b';
+          ctx.fillStyle = t.frozen ? '#a9c8dc' : t.lava ? '#f0641e' : '#27546b';
           ctx.fillRect(mx(t.x - (t.width ?? 40) / 2), my(t.y - (t.height ?? 22) / 2),
             Math.max(1.5, (t.width ?? 40) * sx), Math.max(1.5, (t.height ?? 22) * sy));
         } else if (t.type === 'hill') {
           ctx.fillStyle = mapType === MapType.WINTER ? 'rgba(226, 234, 240, 0.45)'
             : mapType === MapType.DESERT ? 'rgba(190, 140, 78, 0.45)'
+            : mapType === MapType.VOLCANO ? 'rgba(130, 112, 104, 0.45)'
             : 'rgba(120, 150, 70, 0.45)';
           ctx.beginPath();
           ctx.arc(mx(t.x), my(t.y), Math.max(1.5, t.size * sx * 0.55), 0, Math.PI * 2);
@@ -345,6 +355,14 @@ const MiniMap: React.FC<{
           ctx.fillStyle = CARS[i].kind === 'gold' ? '#fcd34d' : '#e7e5e4';
           ctx.fillRect(mx(c.x) - 1.5, my(c.y) - 1.8, 3, 3.6);
         });
+      }
+      const f = forceRef.current;
+      if (f) {
+        const mark = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.arc(mx(x), my(y), Math.max(2, r * sx), 0, Math.PI * 2); ctx.stroke(); };
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.4;
+        if (f.kind === 'avalanche') ctx.strokeRect(mx(f.a - SNOW_HALF), 0.7, SNOW_HALF * 2 * sx, H - 1.4);
+        else if (f.kind === 'gas' || f.kind === 'eruption') f.spots.forEach(s => mark(s.x, s.y, 30));
+        else mark(f.x, f.y, f.kind === 'twister' ? 44 : 30);
       }
       for (const s of smokesRef.current) {
         ctx.fillStyle = 'rgba(203, 213, 225, 0.3)';
@@ -382,7 +400,11 @@ const MiniMap: React.FC<{
         if (fogOn && u.team !== fogViewer && cellAt(u.position.x, u.position.y) !== 2) continue;
         const x = mx(u.position.x), y = my(u.position.y);
         ctx.fillStyle = u.team === Team.WEST ? '#60a5fa' : eastUi;
-        if (AIR_TYPES.has(u.type)) {
+        if (isBoss(u.type)) {
+          ctx.fillRect(x - 4, y - 1.7, 8, 3.4);
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.8;
+          ctx.strokeRect(x - 4, y - 1.7, 8, 3.4);
+        } else if (AIR_TYPES.has(u.type)) {
           ctx.fillRect(x - 1.8, y - 0.6, 3.6, 1.2);
           ctx.fillRect(x - 0.6, y - 1.8, 1.2, 3.6);
         } else {
@@ -493,6 +515,7 @@ interface GameCanvasProps {
   onGameOver?: (winner: Team, durSec: number, report: BattleReport | null) => void; // report: null when no single human fought it
   startCards?: WarCardId[]; // war gear both sides open with (Daily Operation)
   briefing?: { title: string; sub: string }; // headline as the battle opens
+  operation?: Operation; // a script commands the East and says when it is over (operations.ts)
   rematchAs?: string; // what the Rematch button leaves for App to read after the reload
   debrief?: React.ReactNode; // App's half of the end screen (service record)
   moneyMultByTeam?: Partial<Record<Team, number>>; // opening-funds handicap per side (overrides startMoneyMult)
@@ -550,6 +573,8 @@ interface GameCanvasProps {
   counterRules?: boolean;
   /** The gold train (goldTrain.ts). Off in challenges; CTF never runs it. */
   goldTrain?: boolean;
+  /** The forces of nature (forces.ts). Off in challenges and boot camp. */
+  forces?: boolean;
   cardQueue?: { team: Team; stage: number; index: number }[];
   clearCardQueue?: () => void;
 }
@@ -562,6 +587,7 @@ interface GameCanvasProps {
 // the draw must come from the seeded stream (or a derived one at mount).
 const rollNextWeather = (map: MapType, r: number): 'clear' | 'rain' | 'snow' | 'fog' | 'storm' => {
   if (map === MapType.WINTER) return r < 0.48 ? 'snow' : r < 0.60 ? 'fog' : r < 0.68 ? 'storm' : 'clear';
+  if (map === MapType.VOLCANO) return r < 0.28 ? 'fog' : r < 0.46 ? 'storm' : 'clear'; // fog is an ash cloud here, and nothing falls that is wet
   if (map === MapType.DESERT) return r < 0.14 ? 'rain' : r < 0.40 ? 'fog' : r < 0.52 ? 'storm' : 'clear';
   return r < 0.28 ? 'rain' : r < 0.44 ? 'snow' : r < 0.56 ? 'fog' : r < 0.65 ? 'storm' : 'clear';
 };
@@ -581,6 +607,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   onEnded,
   startCards,
   briefing,
+  operation,
   rematchAs,
   debrief,
   moneyMultByTeam,
@@ -615,6 +642,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   warCards,
   counterRules = true,
   goldTrain = true,
+  forces = false,
   cardQueue,
   clearCardQueue,
 }) => {
@@ -699,7 +727,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   trainOnRef.current = goldTrain && gameMode !== 'ctf';
   const trainRef = useRef<GoldTrain | null>(null);
   const nextTrainRef = useRef(TRAIN_FIRST_TICKS);
+  // The forces of nature (forces.ts): sim state too, on a stream of their own
+  const forcesOnRef = useRef(forces);
+  forcesOnRef.current = forces;
+  const forceRef = useRef<Force | null>(null);
+  const nextForceRef = useRef(FORCE_FIRST);
+  const forceRngRef = useRef<Rng | null>(null);
+  if (forceRngRef.current === null) forceRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FORCE));
+  const forceStatsRef = useRef({ came: 0, blows: 0, hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
+  const throesRef = useRef<Throes[]>([]); // bosses that are done for (bosses.ts)
   const railRef = useRef<Rail | null>(null);
+  // The lava river, segment by segment (one every 20 px from y -400, as addChannel lays them)
+  const lavaRef = useRef<TerrainObject[]>([]);
+  const inLava = (x: number, y: number) => {
+    const s = lavaRef.current[Math.round((y + 400) / 20)];
+    return !!s && Math.abs(s.x - x) < s.width! / 2 && !terrainRef.current.some(b => b.type === 'bridge' && b.state !== 'broken' &&
+      Math.abs(y - b.y) < (b.height || 40) / 2 && Math.abs(x - b.x) < (b.width || 60) / 2 + 10);
+  };
   const trainStatsRef = useRef({ runs: 0, derailed: 0, crushed: 0, robbed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // Armed C4 satchels in the field (engineer ability) — fuse counts down in ticks
   const c4Ref = useRef<{ id: string, team: Team, x: number, y: number, fuse: number, ownerId: string }[]>([]);
@@ -889,7 +933,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const playedSec = () => Math.round(tickCountRef.current / (60 * GAME_TEMPO));
   // Score-over-time samples for the victory-screen timeline (one every ~5s)
   const scoreHistoryRef = useRef<{ t: number, w: number, e: number }[]>([]);
-  const baseHPRef = useRef({ [Team.WEST]: BASE_HP, [Team.EAST]: BASE_HP });
+  // A special operation: the script's own state, and what it last said. Local
+  // play only, so not in the checksum.
+  const opRef = useRef<{ op: Operation, run: Run, gone: Sight['gone'], seen: number, standing: Standing, next: number | null, over: OpVerdict | null } | null>(
+    operation ? { op: operation, run: newRun(), gone: [], seen: 0, standing: { done: 0, note: operation.goal }, next: null, over: null } : null);
+  const wholeBase = operation?.line ?? BASE_HP; // what the player's headquarters starts with
+  const baseHPRef = useRef({ [Team.WEST]: wholeBase, [Team.EAST]: BASE_HP });
   const gameModeRef = useRef<GameMode>(gameMode);
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const stancesRef = useRef<Record<Team, Stance>>(stances);
@@ -1023,17 +1072,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (human) {
       const foe = human === Team.WEST ? Team.EAST : Team.WEST;
       const mode = gameModeRef.current;
-      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? BASE_HP : WIN_SCORE;
+      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? wholeBase : WIN_SCORE;
       report = {
         won: gameOver === human, map: mapType, mode,
         durSec: fought,
-        shutout: mode === 'basehp' ? baseHPRef.current[human] >= BASE_HP : scoreRef.current[foe] === 0,
-        worstDeficit: Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
+        shutout: mode === 'basehp' ? baseHPRef.current[human] >= wholeBase : scoreRef.current[foe] === 0,
+        worstDeficit: opRef.current ? 0 : Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
         kills: Object.values(typeStatsRef.current[human].kills).reduce((n, k) => n + k, 0),
         bestStreak: streakRef.current[human].best,
         heroKills: heroRef.current[human]?.kills ?? 0,
         wheelKills: wheelKillsRef.current[human],
         foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
+        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen', ...(opRef.current.op.endless ? { wave: opRef.current.run.wave } : {}) } } : {}),
       };
     }
     onGameOver?.(gameOver, fought, report);
@@ -1048,6 +1098,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         e: stand(Team.EAST),
         dur: fought,
         spectate: cpuRef.current.teams.length === 2,
+        ...(operation ? { op: operation.name, how: operation.endless ? `wave ${opRef.current!.run.wave}` : gameOver === Team.WEST ? 'won' : 'lost' } : {}),
       };
       const hist = JSON.parse(localStorage.getItem('ewv-history') || '[]');
       hist.unshift(rec);
@@ -1059,9 +1110,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // end screen come. The sim has stopped by now, so this loop is all that moves
   // the particles. Any key or click skips it.
   const [ended, setEnded] = useState(false);
+  // Did whoever sits at this screen lose? In hotseat and spectate there is nobody to ask
+  const iLost = !!gameOver && (localTeam ? gameOver !== localTeam : cpuTeams.length === 1 && gameOver === cpuTeams[0]);
+  // An order that failed on time or on trucks leaves the headquarters standing: nothing to blow up
+  const stillStands = !!gameOver && !!operation && gameOver === Team.EAST && baseHPRef.current[Team.WEST] > 0;
   useEffect(() => {
     if (!gameOver || ended) return;
     const lost = gameOver === Team.WEST ? Team.EAST : Team.WEST;
+    if (stillStands) { setEnded(true); return; }
     if (document.hidden) { hqRef.current[lost] = 4; setEnded(true); return; }
     for (const u of unitsRef.current) u.vel = { x: 0, y: 0 }; // nobody runs on the spot
     const blasts = [[350, 1], [750, 1], [1200, 4], [1600, 2], [2050, 1], [2600, 1]];
@@ -1087,8 +1143,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [gameOver, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!ended) return;
-    if (!cpuRef.current.teams.includes(gameOver!) || cpuRef.current.teams.length === 2) soundService.playVictorySound();
-    else soundService.playDefeatSound();
+    if (iLost) soundService.playDefeatSound();
+    else soundService.playVictorySound();
     onEnded?.(gameOver!);
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1214,6 +1270,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
     const offRail = (x: number, y: number, room: number) => !railRef.current || Math.abs(railX(railRef.current, y) - x) > room;
     railRef.current = null;
+    lavaRef.current = [];
 
     // Helper: try placing a terrain object with rejection sampling
     const avoidCheck = (x: number, y: number, size: number, riverSegs: TerrainObject[], rBuf: number) => {
@@ -1346,6 +1403,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       placeHills(5, 90, CANVAS_WIDTH - 90, rSegs);
       placeTrees(20, 55, CANVAS_WIDTH - 55, rSegs);
       placeRocks(18, 40, CANVAS_WIDTH - 40, rSegs);
+
+    } else if (mapType === MapType.VOLCANO) {
+      // A river nobody fords, so the crossings are the battle. Two of the three
+      // can be shot from under a column; the one in the middle grew there and
+      // stays, so there is always a way over and always somebody holding it.
+      const cx = CANVAS_WIDTH / 2 + (trand() - 0.5) * 120;
+      const rSegs = addChannel(cx, 24 + trand() * 26, 0.006 + trand() * 0.004, trand() * Math.PI * 2, 46);
+      rSegs.forEach(s => { s.lava = true; });
+      lavaRef.current = rSegs;
+      const span = CANVAS_HEIGHT - HORIZON_Y - 100;
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.14 + (trand() - 0.5) * 18, 78);
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.52 + (trand() - 0.5) * 24, 82);
+      t[t.length - 1].natural = true;
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.90 + (trand() - 0.5) * 18, 78);
+      placeHills(6, 85, CANVAS_WIDTH - 85, rSegs);
+      placeTrees(9, 55, CANVAS_WIDTH - 55, rSegs);
+      placeRocks(34, 35, CANVAS_WIDTH - 35, rSegs);
     }
 
     // Along the river bank where there is one river, round the flag where there
@@ -1563,13 +1637,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const matchPointRef = useRef<Record<Team, number | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   // 0..1 progress toward winning, comparable across points and base-HP modes
   const winProgress = (team: Team) => gameModeRef.current === 'basehp'
-    ? 1 - baseHPRef.current[team === Team.WEST ? Team.EAST : Team.WEST] / BASE_HP
+    ? 1 - baseHPRef.current[team === Team.WEST ? Team.EAST : Team.WEST] / (team === Team.EAST ? wholeBase : BASE_HP)
     : scoreRef.current[team] / WIN_SCORE;
   // The rule the tick ends a match by, read straight from sim state. `gameOver`
   // is React state and only catches up on the next render, which is too late for
   // a caller that runs many ticks in one go.
   const matchDecided = () => {
-    if (gameOverRef.current) return true;
+    if (gameOverRef.current || opRef.current?.over) return true;
     if (gameModeRef.current === 'ctf') {
       const held = (t: Team) => ctfFlagsRef.current.filter(f => f.owner === t).length;
       return tickCountRef.current >= CTF_DURATION_TICKS && held(Team.WEST) !== held(Team.EAST);
@@ -1621,13 +1695,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // The reserves go in: shells on whoever stands in our half, then a battle
   // group that arrives together, with the rally surge on top.
-  const counterAttack = (team: Team) => {
+  // Shells on whoever of the enemy stands within `reach` of the team's own edge
+  const barrage = (team: Team, reach: number): Vector2D[] => {
     const foe = team === Team.WEST ? Team.EAST : Team.WEST;
     const depth = (x: number) => team === Team.WEST ? x : CANVAS_WIDTH - x;
     const B = COUNTER_BARRAGE;
     const marks: Vector2D[] = [];
     unitsRef.current
-      .filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && depth(u.position.x) < B.reach)
+      .filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && depth(u.position.x) < reach)
       .sort((a, b) => depth(a.position.x) - depth(b.position.x))
       .forEach(u => {
         if (marks.length < B.shells && marks.every(m => Math.hypot(m.x - u.position.x, m.y - u.position.y) > 30)) marks.push({ ...u.position });
@@ -1641,6 +1716,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         customDamage: B.damage, customRadius: B.radius, sparesWorks: true,
       });
     });
+    if (marks.length) soundService.playRocketSound(marks[0].x);
+    return marks;
+  };
+  const counterAttack = (team: Team) => {
+    barrage(team, COUNTER_BARRAGE.reach);
     const edge = team === Team.WEST ? 30 : CANVAS_WIDTH - 30;
     for (const type of COUNTER_FORCE) {
       if (!factionAllowed(team, type, asymOnRef.current) || bannedRef.current?.[team]?.includes(type)) continue;
@@ -1657,8 +1737,58 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     cue('counter', team);
     pushEvent('command', `${teamName(team)} launches a counter-offensive`, team);
     soundService.playRallySound();
-    if (marks.length) soundService.playRocketSound(marks[0].x);
     particlesRef.current.push({ id: generateId(), position: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 }, life: 24, color: team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171', size: 150, isShockwave: true });
+  };
+
+  const field = (groups: Parameters<typeof muster>[0]) => {
+    const squads = new Map<number, string>();
+    for (const a of muster(groups, srand, opRef.current?.op.crowd)) {
+      if (a.squad !== null && !squads.has(a.squad)) squads.set(a.squad, simId());
+      spawnUnit(a.team, a.type, { absolutePos: { x: a.x, y: a.y }, squadId: a.squad === null ? undefined : squads.get(a.squad), free: true, hp: a.hp });
+      const u = unitsRef.current[unitsRef.current.length - 1];
+      u.tag = a.tag;
+      if (a.hold) u.orders = 'hold';
+      if (u.type === UnitType.BUNKER) { u.buildUntil = undefined; u.health = u.maxHealth; } // it has been there for years
+    }
+  };
+  const opState = (): GameState['op'] => {
+    const m = opRef.current;
+    if (!m) return undefined;
+    const { op, standing } = m;
+    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next, wave: op.endless ? m.run.wave : undefined };
+  };
+  const lookAtOp = () => {
+    const m = opRef.current!, op = m.op, sec = simNow() / 1000;
+    if (tickCountRef.current === 1 && op.field) field(op.field);
+    const sight: Sight = {
+      sec, flag: captureRef.current.owner, robbed: trainStatsRef.current.robbed[Team.WEST], line: baseHPRef.current[Team.WEST], gone: m.gone,
+      // Whoever sits in a house is off the field's list, and still here
+      men: [...unitsRef.current, ...terrainRef.current.flatMap(b => (b.garrisonUnits ?? []).map(u => ({ ...u, position: { x: b.x, y: b.y } })))]
+        .filter(u => u.health > 0).map(u => ({ type: u.type, team: u.team, x: u.position.x, y: u.position.y, tag: u.tag })),
+      bosses: throesRef.current.length + unitsRef.current.filter(u => u.team === Team.EAST && u.health > 0 && isBoss(u.type)).length,
+    };
+    m.seen = sight.men.filter(u => u.team === Team.EAST).length;
+    const d = direct(op, m.run, sight, srand);
+    m.run = d.run; m.standing = d.standing; m.next = d.next;
+    if (op.trains !== undefined && !trainRef.current) nextTrainRef.current = Math.min(nextTrainRef.current, tickCountRef.current + op.trains * 60 * GAME_TEMPO);
+    if (d.send) {
+      // Nobody waits for them at their own edge: the guns behind it see to that
+      if (barrage(Team.EAST, op.shells ?? OUTPOST).length) pushEvent('command', 'Their artillery covers the next wave', Team.EAST);
+      const surge = rallyRef.current[Team.EAST];
+      surge.until = Math.max(surge.until, simNow() + WAVE_SURGE_MS);
+      field(d.send.send);
+      if (d.send.weather) { weatherRef.current = d.send.weather[0]; weatherTimerRef.current = simNow() + d.send.weather[1] * 1000; }
+      if (d.send.pay) moneyRef.current[Team.WEST] += d.send.pay;
+      if (d.send.mend) baseHPRef.current[Team.WEST] = Math.min(op.line, baseHPRef.current[Team.WEST] + d.send.mend);
+      if (d.send.hand && cardsOnRef.current) dealHands([Team.WEST]);
+      // A boss brings its own headline
+      if (!d.send.send.some(g => isBoss(g.type))) { callout(3, d.send.say, d.send.sub ?? '', Team.EAST); soundService.playRallySound(); }
+      pushEvent('command', d.send.sub ? `${d.send.say}. ${d.send.sub}` : d.send.say, Team.EAST);
+    }
+    if (d.standing.over) {
+      m.over = d.standing.over;
+      setGameOver(m.over.won ? Team.WEST : Team.EAST);
+    }
   };
 
   // Put a card into play. Runs inside the tick only (input pipeline, the CPU's
@@ -1700,6 +1830,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       shakeRef.current = Math.max(shakeRef.current, 6);
     }
+    if (id === 'airship') spawnUnit(team, UnitType.ZEPPELIN, { absolutePos: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 }, hp: CARD_ZEPPELIN_HP });
     if (id === 'fortress') cardClockRef.current[team].fortress = now + 150;
     if (id === 'steelrain') cardClockRef.current[team].rain = now + 150;
     const card = WAR_CARDS[id];
@@ -1722,24 +1853,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     return best ? { ...best.position } : null;
   };
 
+  const dealHands = (teams: Team[]) => {
+    const stage = cardStageRef.current++, now = tickCountRef.current;
+    cardDealTickRef.current = now;
+    for (const team of teams) {
+      const hand = cardsRef.current[team];
+      if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
+      const ids = dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]);
+      if (ids.length) hand.offer = { stage, ids, at: simNow(), tick: now };
+    }
+    soundService.playCardSound(false);
+  };
   // The War Cards part of a tick: open a deal that has come due, let computer
   // sides choose, run the legends that repeat.
   const tickCards = () => {
     const now = tickCountRef.current;
     const stage = cardStageRef.current;
-    if (stage < DEALS && now - cardDealTickRef.current > 600) {
+    if (!opRef.current && stage < DEALS && now - cardDealTickRef.current > 600) {
       const progress = gameModeRef.current === 'ctf' ? now / CTF_DURATION_TICKS
         : Math.max(winProgress(Team.WEST), winProgress(Team.EAST));
-      if (dealDue(stage, progress, now)) {
-        cardStageRef.current = stage + 1;
-        cardDealTickRef.current = now;
-        for (const team of [Team.WEST, Team.EAST]) {
-          const hand = cardsRef.current[team];
-          if (hand.offer) playCard(team, hand.offer.ids[0]); // never answered: the first one is yours
-          hand.offer = { stage, ids: dealCards(simSeedRef.current, team, stage, hand.owned, bannedRef.current?.[team]), at: simNow(), tick: now };
-        }
-        soundService.playCardSound(false);
-      }
+      if (dealDue(stage, progress, now)) dealHands([Team.WEST, Team.EAST]);
     }
     for (const team of cpuRef.current.teams) {
       const offer = cardsRef.current[team].offer;
@@ -1773,7 +1906,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   };
 
-  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane, free?: boolean }) => {
+  const spawnUnit = useCallback((team: Team, type: UnitType, options?: { offset?: { x: number, y: number }, absolutePos?: { x: number, y: number }, squadId?: string, lane?: SpawnLane, free?: boolean, hp?: number }) => {
     const config = UNIT_CONFIG[type] as any;
     const cards = cardModsRef.current[team];
 
@@ -1876,7 +2009,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (type === UnitType.GUNBOAT && options?.absolutePos) {
       const p = options.absolutePos;
       // (and Urban's "river" is the city wall)
-      const onWater = mapTypeRef.current !== MapType.URBAN && terrainRef.current.some(t => t.type === 'river' && !t.frozen &&
+      const onWater = mapTypeRef.current !== MapType.URBAN && terrainRef.current.some(t => t.type === 'river' && !t.frozen && !t.lava &&
         Math.abs(p.x - t.x) < (t.width ?? 40) / 2 + 16 &&
         Math.abs(p.y - t.y) < (t.height ?? 22) / 2 + 16);
       if (!onWater) {
@@ -1885,6 +2018,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
+    if (type === UnitType.BUNKER && options?.absolutePos && inLava(options.absolutePos.x, options.absolutePos.y)) {
+      pushEvent('command', `${teamName(team)}: nobody pours concrete into lava`, team);
+      return false;
+    }
     if (type === UnitType.BUNKER && options?.absolutePos && railRef.current &&
         Math.abs(railX(railRef.current, options.absolutePos.y) - options.absolutePos.x) < 28) {
       pushEvent('command', `${teamName(team)}: no bunkers on the railway line`, team);
@@ -1937,7 +2074,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // baked in; damage/reload/speed ride the unit as multipliers applied at
     // the same commit points as veterancy and the rally surge.
     const mods = asymOnRef.current ? FACTION_MODS[team][type] : undefined;
-    const hpMult = (mods?.hp ?? 1) * (isMechanical(type) ? cards.machineHp : 1);
+    const hpMult = (mods?.hp ?? 1) * (isMechanical(type) ? cards.machineHp : 1) * (options?.hp ?? 1);
     const baseHp = config.health * hpMult;
 
     const newUnit: Unit = {
@@ -1959,6 +2096,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     if (!isBunker) commission(newUnit);
     unitsRef.current.push(newUnit);
+    if (isBoss(type)) {
+      const boss = BOSSES[type];
+      callout(3, boss.name, boss.coming, team);
+      pushEvent('boss', `${teamName(team)} sends in a ${boss.name}`, team);
+      cue('boss', team);
+      soundService.playHorn(newUnit.position.x);
+      shakeRef.current = Math.max(shakeRef.current, 5);
+    }
     if (type !== UnitType.NAPALM && type !== UnitType.MINE_PERSONAL && type !== UnitType.MINE_TANK) {
       soundService.playSpawnSound(team === Team.EAST, newUnit.position.x);
       statsRef.current[team].built++;
@@ -1995,7 +2140,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (d < best) { best = d; bx = x; by = y; }
               };
               for (const b of terrainRef.current) {
-                if (b.type === 'bridge' && b.state !== 'broken' && foeHalf(b.x)) consider(b.x, b.y);
+                if (b.type === 'bridge' && b.state !== 'broken' && !b.natural && foeHalf(b.x)) consider(b.x, b.y);
                 else if (b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE) consider(b.x, b.y);
               }
               for (const e of unitsRef.current) {
@@ -2185,7 +2330,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // FX telemetry: particles ALIVE decays every tick, so sampling it cannot tell
   // you how big one shot was. These are monotonic counts of what was created.
-  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0 });
+  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
 
   // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
   // the radius of the burning ball in world units. Cosmetic, never sim state.
@@ -2300,6 +2445,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       mixS(h.id); mix(h.mx); mix(h.my); mix(h.aim); mix(h.reach); mix(h.fire ? 1 : 0); mixF(h.hp);
     }
     mix(nextTrainRef.current);
+    mix(nextForceRef.current);
+    for (const t of throesRef.current) { mixS(t.id); mixF(t.x); mixF(t.y); mix(t.at); }
+    const fc = forceRef.current;
+    if (fc) { mixS(fc.kind); mixF(fc.x); mixF(fc.y); mix(fc.end); mix(fc.done); mix(fc.spots.length); mixF(fc.hp); }
     if (trainRef.current) { mixF(trainRef.current.y); mixF(trainRef.current.hp); trainRef.current.sacks.forEach(mix); }
     for (const c4 of c4Ref.current) { mixS(c4.id); mixF(c4.x); mixF(c4.y); mix(c4.fuse); }
     for (const L of lasersRef.current) { mixS(L.id); mixF(L.x); mixF(L.y); mixF(L.life); }
@@ -2358,6 +2507,33 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // Break a battlefield prop: crates splinter, barrels cook off with a small
     // neutral blast (damages both teams, never chains into other barrels).
+    // A tree comes down: debris, no longer cover or a solid, swept like a broken prop
+    const fellTree = (t: TerrainObject) => {
+      t.state = 'broken';
+      t.health = 720; // ~12s
+      soundService.playCrackSound(t.x);
+      // Splintered wood + a flurry of leaves off the falling crown
+      for (let k = 0; k < 10; k++) {
+        const leafy = t.type === 'bush' || k % 2 === 0;
+        particlesRef.current.push({
+          id: generateId(),
+          position: { x: t.x + (Math.random() - 0.5) * 16, y: t.y + (Math.random() - 0.5) * 12 },
+          velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.6 },
+          drag: 0.92,
+          life: 20 + Math.random() * 25,
+          color: leafy ? (Math.random() < 0.5 ? '#16a34a' : '#365314') : (Math.random() < 0.5 ? '#713f12' : '#92400e'),
+          size: 2.5 + Math.random() * 4,
+          alt: 4 + Math.random() * 10, altVel: leafy ? 0.15 : -0.2,
+        });
+      }
+      // Anyone sheltering behind it is suddenly in the open
+      unitsRef.current.forEach(o => {
+        if (o.isInCover && Math.hypot(o.position.x - t.x, o.position.y - t.y) < 30) {
+          o.isInCover = false;
+          o.coverEnterTime = undefined;
+        }
+      });
+    };
     const breakProp = (p: TerrainObject) => {
       if (p.state === 'broken') return;
       p.state = 'broken';
@@ -2598,7 +2774,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // `levelsBuildings` (air-delivered ordnance — airstrikes, missile strikes,
     // nukes, cruise) flattens ANY house in the blast, empty or manned; ground
     // splash only chews a house that's actually garrisoned.
-    const damageBridges = (x: number, y: number, radius: number, dmg: number, levelsBuildings = false) => {
+    const damageBridges = (x: number, y: number, radius: number, dmg: number, levelsBuildings = false, natural = false) => {
+      const kr = forceRef.current;
+      if (!natural && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && Math.hypot(kr.x - x, kr.y - y) < radius + 14) kr.hp -= dmg;
       if (trainRef.current?.cars.some(c => Math.hypot(c.x - x, c.y - y) < radius + 14)) hitTrain(dmg);
       // Props caught in any blast break too
       terrainRef.current.forEach(p => {
@@ -2613,13 +2791,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (Math.abs(b.x - x) < radius + bw && Math.abs(b.y - y) < radius + bh) damageBuilding(b, dmg, b.x, b.y);
       });
       terrainRef.current.forEach(b => {
-        if (b.type !== 'bridge' || b.state === 'broken') return;
+        if (b.type !== 'bridge' || b.state === 'broken' || b.natural) return;
         if (Math.abs(b.x - x) < radius + (b.width || 60) / 2 && Math.abs(b.y - y) < radius + (b.height || 40) / 2) {
           b.health = (b.health ?? BRIDGE_HP) - dmg;
           if (b.health <= 0) {
+            const aboard = lavaRef.current.length ? unitsRef.current.filter(u => !u.boarded && !(UNIT_CONFIG[u.type] as any).isFlying &&
+              Math.abs(u.position.x - b.x) < (b.width || 60) / 2 && Math.abs(u.position.y - b.y) < (b.height || 40) / 2).length : 0;
             b.state = 'broken';
             b.health = 0;
-            pushEvent('bridge', 'Bridge destroyed — vehicles blocked!');
+            pushEvent('bridge', aboard ? `Bridge destroyed, and ${aboard} went into the lava with it` : lavaRef.current.length ? 'Bridge destroyed — nobody crosses there!' : 'Bridge destroyed — vehicles blocked!');
             soundService.playLargeExplosion(b.x);
             shakeRef.current = Math.max(shakeRef.current, 7);
             for (let k = 0; k < 14; k++) {
@@ -2763,6 +2943,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
     };
+    // The round just fired is drawn going from one height to another over its flight
+    const climb = (dist: number, from: number, to: number) => {
+      const p = projectilesRef.current[projectilesRef.current.length - 1];
+      p.flightDist = dist; p.altFrom = from; p.altTo = to;
+    };
     // Any shot breaks a sniper's camouflage and locks it out briefly
     const showYourself = (unit: Unit) => {
       if (unit.type !== UnitType.SNIPER) return;
@@ -2870,7 +3055,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (cardsOnRef.current && !gameOverRef.current) tickCards();
 
     for (const t of [Team.WEST, Team.EAST]) {
-      moneyRef.current[t] += MONEY_PER_TICK * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
+      moneyRef.current[t] += MONEY_PER_TICK * (opRef.current?.op.income ?? 1) * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
     }
 
     // Rally status computed once per tick, read in the unit loop
@@ -2883,7 +3068,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // 1. Score/base deficit (+1% income per point behind, cap +40%)
     // 2. Standing-army value deficit (up to +60%) — reacts to a wiped army long
     //    before the score reflects it, which is where snowballs actually start.
-    {
+    if (!opRef.current) {
       const lead = gameModeRef.current === 'basehp'
         ? baseHPRef.current[Team.WEST] - baseHPRef.current[Team.EAST]
         : scoreRef.current[Team.WEST] - scoreRef.current[Team.EAST];
@@ -3015,9 +3200,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (arrived) {
         const isNuke = !!(m as any).isNuke;
         if (isNuke) soundService.playNukeSound(); else soundService.playExplosionSound(m.current.x);
-        shakeRef.current = Math.max(shakeRef.current, isNuke ? 30 : m.isCruise ? 14 : 8);
-        shockCam(m.current.x, isNuke ? 1 : m.isCruise ? 0.8 : 0.6);
-        gougeCrater(m.current.x, m.current.y, isNuke ? 52 : m.isCruise ? 30 : 24);
+        shakeRef.current = Math.max(shakeRef.current, isNuke ? 30 : m.isCruise ? 14 : m.bomb ? 2.5 : 8);
+        shockCam(m.current.x, isNuke ? 1 : m.isCruise ? 0.8 : m.bomb ? 0.2 : 0.6);
+        if (!m.bomb || srand() < 0.25) gougeCrater(m.current.x, m.current.y, isNuke ? 52 : m.isCruise ? 30 : m.bomb ? 17 : 24);
         const config = UNIT_CONFIG[UnitType.MISSILE_STRIKE] as any; // Default
         const damage = m.customDamage ?? (isNuke ? UNIT_CONFIG[UnitType.NUKE].damage : config.damage);
         const radius = m.customRadius ?? (isNuke ? UNIT_CONFIG[UnitType.NUKE].radius : config.radius);
@@ -3277,6 +3462,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
             continue;
           }
+          if (passing && u.type === UnitType.LEVIATHAN && off < CRUSH_HALF + 20) { derail(u.team); break; }
           if (passing && off < CRUSH_HALF + 3) {
             u.health = 0;
             u.lastHitTime = simNow();
@@ -3322,6 +3508,146 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               velocity: { x: side * 0.9, y: 0 }, drag: 0.92, life: 26, color: '#f5f5f4', size: 4 + Math.random() * 3, alt: 4, altVel: 0.12,
             });
           }
+        }
+      }
+    }
+
+    // @lat: [[lat.md/game-loop#Game loop#The forces of nature]]
+    // ── The forces of nature (forces.ts) ────────────────────────────────────
+    if (forcesOnRef.current) {
+      const tick = tickCountRef.current, rnd = forceRngRef.current!;
+      const outdoors = (u: Unit) => u.health > 0 && !u.boarded && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK &&
+        !(u.type === UnitType.AIRBORNE && simNow() - (u.spawnTime || 0) < 3000);
+      const isFoot = (u: Unit) => getMoveClass(u.type) === 'foot' && !isMechanical(u.type);
+      const flies = (u: Unit) => !!(UNIT_CONFIG[u.type] as any).isFlying;
+      const field = (kind: Force['kind']): Field => {
+        // Firm ground under your feet is what the worm cannot come through
+        const firm = kind === 'worm' ? terrainRef.current.filter(t => t.type === 'hill' || t.type === 'rock') : [];
+        return {
+          marks: unitsRef.current.filter(u => outdoors(u) && !flies(u) && u.position.x > 45 && u.position.x < CANVAS_WIDTH - 45).map(u => ({
+            x: u.position.x, y: u.position.y, vx: u.vel?.x ?? 0, vy: u.vel?.y ?? 0, foot: isFoot(u),
+            moving: !!u.vel && (Math.abs(u.vel.x) > 0.12 || Math.abs(u.vel.y) > 0.3), // more than swaying on the spot
+            safe: firm.some(t => Math.hypot(t.x - u.position.x, t.y - u.position.y) < (t.type === 'hill' ? t.size : 26)),
+          })),
+          bridges: terrainRef.current.filter(b => b.type === 'bridge' && !b.natural).map(b => ({ x: b.x, y: b.y, broken: b.state === 'broken' })),
+          dry: (x, y) => !terrainRef.current.some(t => t.type === 'river' && Math.abs(t.y - y) <= 11 && Math.abs(t.x - x) < (t.width ?? 40) / 2 + 4),
+        };
+      };
+      if (!forceRef.current && tick >= nextForceRef.current) {
+        const kind = FORCE_OF[mapType];
+        forceRef.current = raise(kind, tick, rnd, field(kind));
+        if (forceRef.current) {
+          const text = FORCE_TEXT[kind];
+          forceStatsRef.current.came++;
+          soundService.playRumble(forceRef.current.x, kind === 'twister' ? 'wind' : 'earth', 3.2);
+          cue('nature');
+          callout(2, text.name, text.advice);
+          pushEvent('force', `${text.name}! ${text.advice}`);
+        } else nextForceRef.current = tick + FORCE_GAP;
+      }
+      const f = forceRef.current;
+      if (f) {
+        const hurt = (u: Unit, share: number, from: { x: number; y: number }, blast = true) => {
+          if (share <= 0) return;
+          const was = u.health;
+          u.health -= u.maxHealth * share * (isBoss(u.type) ? 0.2 : 1);
+          u.lastHitTime = simNow();
+          if (blast) { u.blown = { x: from.x, y: from.y, at: simNow() }; forceStatsRef.current.hit++; }
+          if (was > 0 && u.health <= 0) forceStatsRef.current.killed[u.team]++;
+        };
+        const puff = (x: number, y: number, n: number, colors: string[], spread: number, up: number, size = 5) => {
+          for (let k = 0; k < n; k++) {
+            const a = Math.random() * Math.PI * 2, v = Math.random() * spread;
+            particlesRef.current.push({
+              id: generateId(), position: { x: x + Math.cos(a) * 6, y: y + Math.sin(a) * 5 }, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v * 0.7 }, drag: 0.93,
+              life: 28 + Math.random() * 34, color: colors[k % colors.length], size: size * (0.6 + Math.random() * 0.9), alt: 3 + Math.random() * 8, altVel: up * (0.4 + Math.random()),
+            });
+          }
+        };
+        for (const a of step(f, tick, rnd, field(f.kind))) {
+          if (a.act === 'strike') {
+            forceStatsRef.current.blows++;
+            for (const u of unitsRef.current) {
+              const d = Math.hypot(u.position.x - a.x, u.position.y - a.y);
+              if (d < a.r + u.width * 0.3 && outdoors(u) && !flies(u)) hurt(u, (isFoot(u) ? a.foot : a.hull) * (1 - 0.45 * Math.min(1, d / a.r)), a);
+            }
+            for (const t of terrainRef.current) {
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) fellTree(t);
+            }
+            damageBridges(a.x, a.y, a.r * 0.8, a.look === 'slam' ? a.bridge : 45, false, true);
+            shakeRef.current = Math.max(shakeRef.current, a.look === 'bomb' ? 6 : 9);
+            particlesRef.current.push({ id: generateId(), position: { x: a.x, y: a.y }, life: 18, color: a.look === 'slam' ? '#bae6fd' : a.look === 'worm' ? '#fcd9a0' : '#fdba74', size: a.r * 2, isShockwave: true });
+            if (a.look === 'gas' || a.look === 'bomb') {
+              fireball(a.x, a.y, a.look === 'gas' ? 26 : 19, a.look === 'gas' ? 10 : 2);
+              soundService.playLargeExplosion(a.x);
+              shockCam(a.x, 0.35);
+              if (a.look === 'gas') gougeCrater(a.x, a.y, 17);
+              puff(a.x, a.y, 14, ['#57534e', '#f97316', '#292524'], 2.4, 1.1);
+            } else if (a.look === 'worm') {
+              soundService.playRoar(a.x, 0.7);
+              puff(a.x, a.y, 34, ['#e0b070', '#c8955a', '#f0cf98'], 3.4, 1.7, 8);
+            } else {
+              soundService.playRoar(a.x, 1.15);
+              puff(a.x, a.y, 26, ['#e0f2fe', '#bae6fd', '#7dd3fc'], 3, 1.5, 6);
+            }
+          } else if (a.act === 'twist') {
+            for (const u of unitsRef.current) {
+              const dx = u.position.x - a.x, dy = u.position.y - a.y, d = Math.hypot(dx, dy) || 1;
+              if (d > a.r + 14 || !outdoors(u)) continue;
+              const foot = isFoot(u);
+              hurt(u, flies(u) ? 0.012 : foot ? 0.0052 : 0.0018, a, false);
+              // Round and round, and out in the end
+              const v = (flies(u) ? 1.5 : foot ? 1.7 : (UNIT_CONFIG[u.type] as any).speed ? 0.45 : 0) * (1 - 0.5 * d / (a.r + 14));
+              const nx = u.position.x + (-dy / d * v) + dx / d * v * 0.12, ny = u.position.y + (dx / d * v) + dy / d * v * 0.12;
+              if (!inLava(nx, ny)) { u.position.x = nx; u.position.y = ny; if (!flies(u)) keepOnField(u); }
+              u.isInCover = false;
+            }
+            for (const fly of flyoversRef.current) if (Math.abs(fly.currentX - a.x) < a.r) fly.health -= 6;
+            if (tick % 5 === 0) for (const t of terrainRef.current) {
+              const d = Math.hypot(t.x - a.x, t.y - a.y);
+              if (d > a.r + t.size * 0.5) continue;
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
+              else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') t.health = (t.health ?? 0) - 9;
+            }
+            for (let i = smokesRef.current.length - 1; i >= 0; i--) if (Math.hypot(smokesRef.current[i].x - a.x, smokesRef.current[i].y - a.y) < 90) smokesRef.current.splice(i, 1);
+            if (tick % 90 === 0) { soundService.playRumble(a.x, 'wind', 2.2); shakeRef.current = Math.max(shakeRef.current, 2); }
+          } else if (a.act === 'bury') {
+            for (const u of unitsRef.current) {
+              if (u.position.x < a.x0 || u.position.x > a.x1 || u.position.y < a.y0 || u.position.y >= a.y1 || !outdoors(u) || flies(u) || (u.buriedUntil ?? 0) > simNow()) continue;
+              const foot = isFoot(u);
+              hurt(u, foot ? 0.5 : 0.2, { x: u.position.x, y: u.position.y - 12 });
+              u.buriedUntil = simNow() + (foot ? 7000 : 4500);
+              u.position.y += 10; keepOnField(u);
+            }
+            for (const t of terrainRef.current) {
+              if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y >= a.y1) continue;
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
+              else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') damageBuilding(t, 180, t.x, t.y);
+            }
+            shakeRef.current = Math.max(shakeRef.current, 5);
+            if (tick % 3 === 0) puff(a.x0 + Math.random() * (a.x1 - a.x0), a.y1, 5, ['#ffffff', '#e2e8f0', '#f1f5f9'], 1.6, 1, 13);
+            if (tick === f.live) { soundService.playRumble(f.a, 'earth', 4); shockCam(f.a, 0.3); }
+          } else if (a.act === 'scorch') {
+            for (const u of unitsRef.current) if (Math.hypot(u.position.x - a.x, u.position.y - a.y) < a.r && outdoors(u) && !flies(u)) hurt(u, isFoot(u) ? 0.007 : 0.0028, a, false);
+          } else {
+            if (a.team) {
+              moneyRef.current[a.team] += KRAKEN_BOUNTY;
+              callout(2, 'Kraken driven off', `${teamName(a.team)} collects $${KRAKEN_BOUNTY}`, a.team);
+              pushEvent('force', `${teamName(a.team)} drives off the kraken: $${KRAKEN_BOUNTY}`, a.team);
+            } else pushEvent('force', 'The kraken has had enough');
+            soundService.playRoar(f.x, 0.85);
+            puff(f.x, f.y, 30, ['#e0f2fe', '#7dd3fc', '#1e3a5f'], 3, 1.4, 7);
+          }
+        }
+        if (f.kind === 'worm' && tick > f.born + 150 && tick % 4 === 0) puff(f.x, f.y, 2, ['#e0b070', '#c8955a'], 0.9, 0.6, 6);
+        if (f.kind === 'twister' && tick > f.live - 60 && tick % 2 === 0) puff(f.x, f.y, 2, ['#8a7a63', '#a89a84', '#6b5d49'], 3.4, 0.9, 9);
+        if (f.kind === 'kraken' && tick > f.live - 90 && tick % 5 === 0) puff(f.x + (Math.random() - 0.5) * 34, f.y + (Math.random() - 0.5) * 22, 2, ['#e0f2fe', '#bae6fd'], 0.8, 0.5, 5);
+        if (tick >= f.end) {
+          if (!(f.kind === 'kraken' && f.hp <= 0)) pushEvent('force', FORCE_TEXT[f.kind].gone);
+          forceRef.current = null;
+          nextForceRef.current = tick + FORCE_GAP + Math.floor(rnd() * FORCE_GAP_SPREAD);
         }
       }
     }
@@ -3409,8 +3735,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // plane — that unfired ordnance is the whole reason AA screens matter.
         const payloadLost = !fly.dropped || (fly.missileCount || 0) > 0;
         if (fly.type === UnitType.NUKE && payloadLost) {
+          fxStatsRef.current.planesDown++;
           pushEvent('kill', `☢ ${teamName(fly.team)} nuclear strike INTERCEPTED!`, fly.team);
         } else {
+          fxStatsRef.current.planesDown++;
           pushEvent('kill', `${teamName(fly.team)} strike aircraft shot down${payloadLost ? ' — payload lost' : ''}`, fly.team);
         }
         soundService.playLargeExplosion(fly.currentX);
@@ -3652,39 +3980,284 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             Math.abs(u.position.x - t.x) < 20 && Math.abs(u.position.y - t.y) < 20
           );
           if (crusher) {
-            t.state = 'broken';
-            t.health = 720; // debris timer — swept like prop debris (~12s)
-            soundService.playCrackSound(t.x);
-            // Splintered wood + a flurry of leaves off the falling crown
-            for (let k = 0; k < 10; k++) {
-              const leafy = t.type === 'bush' || k % 2 === 0;
-              particlesRef.current.push({
-                id: generateId(),
-                position: { x: t.x + (Math.random() - 0.5) * 16, y: t.y + (Math.random() - 0.5) * 12 },
-                velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.6 },
-                drag: 0.92,
-                life: 20 + Math.random() * 25,
-                color: leafy ? (Math.random() < 0.5 ? '#16a34a' : '#365314') : (Math.random() < 0.5 ? '#713f12' : '#92400e'),
-                size: 2.5 + Math.random() * 4,
-                alt: 4 + Math.random() * 10, altVel: leafy ? 0.15 : -0.2,
-              });
-            }
-            // Anyone sheltering behind it is suddenly in the open
-            unitsRef.current.forEach(o => {
-              if (o.isInCover && Math.hypot(o.position.x - t.x, o.position.y - t.y) < 30) {
-                o.isInCover = false;
-                o.coverEnterTime = undefined;
-              }
-            });
+            fellTree(t);
           }
         }
       }
     });
 
+    // Over the far edge: points, half its price back, and off the field
+    const breakThrough = (unit: Unit) => {
+      if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
+        // Men still riding along were paid for: each scores his own point
+        const breakthroughValue = ((isBoss(unit.type) ? BOSSES[unit.type].points : unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
+          (counterRulesRef.current ? escalationAt(simNow()) : 1);
+        const big = unit.colossus || isBoss(unit.type) || unit.type === UnitType.TANK;
+        // 50% of cost comes back; full refunds let the winning side snowball
+        // Under orders the far edge is often open, and a squad that got the half of its
+        // price for every man of it was a way to print money
+        const share = !opRef.current ? 1 : unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
+        const refund = Math.floor(UNIT_CONFIG[unit.type].cost / share * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        const spared = !!opRef.current && unit.team === Team.WEST; // nothing over there to damage
+        if (gameModeRef.current === 'basehp') {
+          const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
+          if (!spared) baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
+          if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
+        } else {
+          scoreRef.current[unit.team] += breakthroughValue;
+        }
+
+        // Breakthrough burst: a team-colored ring on the line, sparks sprayed
+        // on through it and signal flares climbing off it, so a score lands
+        // as an event instead of a unit quietly vanishing off the edge. A
+        // tank's 3-point run gets the bigger version. Cosmetic only, hence
+        // Math.random like the rest of the FX (particles are not sim state).
+        {
+          const teamHex = unit.team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171';
+          const lineX = unit.team === Team.WEST ? CANVAS_WIDTH - 2 : 2;
+          const dir = unit.team === Team.WEST ? 1 : -1;
+          const at = { x: lineX, y: unit.position.y };
+          const fxBefore = particlesRef.current.length;
+          particlesRef.current.push({ id: generateId(), position: { ...at }, life: 18, color: teamHex, size: big ? 70 : 42, isShockwave: true });
+          for (let k = 0; k < (big ? 18 : 10); k++) {
+            const a = (Math.random() - 0.5) * 1.6;
+            const s = 1.2 + Math.random() * 1.8;
+            particlesRef.current.push({
+              id: generateId(), position: { ...at },
+              velocity: { x: Math.cos(a) * s * dir, y: Math.sin(a) * s },
+              drag: 0.9, life: 22 + Math.random() * 18,
+              color: k % 3 === 0 ? '#fef3c7' : teamHex, size: 3 + Math.random() * 3,
+            });
+          }
+          for (let k = 0; k < (big ? 5 : 3); k++) {
+            particlesRef.current.push({
+              id: generateId(), position: { x: at.x - dir * Math.random() * 10, y: at.y + (Math.random() - 0.5) * 24 },
+              velocity: { x: 0, y: 0 }, life: 50 + Math.random() * 30,
+              color: k === 0 ? '#fef3c7' : teamHex, size: 5 + Math.random() * 3,
+              alt: 6, altVel: 1.1 + Math.random() * 0.9,
+            });
+          }
+          fxStatsRef.current.breakthroughs++;
+          fxStatsRef.current.breakthroughParticles += particlesRef.current.length - fxBefore;
+          if (big) shakeRef.current = Math.max(shakeRef.current, 1.5);
+          soundService.playBreakthroughSound(big, at.x);
+        }
+
+        // Breakthrough feedback: the points it scored + the 50% refund
+        if (!spared) particlesRef.current.push({
+          id: generateId(),
+          position: { x: unit.position.x, y: unit.position.y },
+          velocity: { x: 0, y: 0.55 },
+          life: 100,
+          color: '#fbbf24',
+          size: 9,
+          text: gameModeRef.current === 'basehp' ? `-${breakthroughValue} HP` : `+${breakthroughValue}${breakthroughValue > 1 ? ' ★' : ''}`,
+        });
+        particlesRef.current.push({
+          id: generateId(),
+          position: { x: unit.position.x, y: unit.position.y + 14 },
+          velocity: { x: 0, y: 0.45 },
+          life: 80,
+          color: '#22c55e',
+          size: 6,
+          text: `+$${refund}`,
+        });
+
+        // Win Condition Check (points mode)
+        if (gameModeRef.current === 'points' && scoreRef.current[unit.team] >= WIN_SCORE) {
+          setGameOver(unit.team);
+        }
+
+        moneyRef.current[unit.team] += refund;
+        if (unit.byHand) callout(2, 'Driven home', `${teamName(unit.team)}: ${unit.type.replace(/_/g, ' ').toLowerCase()} through by hand`, unit.team);
+        // Off the field, but not dead: the death pass must not bury it
+        if (unit.tag) opRef.current?.gone.push({ tag: unit.tag, type: unit.type, through: true, x: unit.position.x, sec: simNow() / 1000 });
+        unit.scored = true;
+        unit.health = 0;
+      }
+    };
+
+    // @lat: [[lat.md/game-loop#Game loop#The bosses]]
+    // ── The bosses (bosses.ts) ──────────────────────────────────────────────
+    const isMark = (u: Unit) => u.health > 0 && !u.boarded && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK;
+    const flies = (u: Unit) => !!(UNIT_CONFIG[u.type] as any).isFlying;
+    const driveBoss = (unit: Unit) => {
+      if (!isBoss(unit.type)) return;
+      const type = unit.type, boss = BOSSES[type], config = UNIT_CONFIG[type] as any, tick = tickCountRef.current;
+      const dir = unit.team === Team.WEST ? 1 : -1, FOE = unit.team === Team.WEST ? Team.EAST : Team.WEST;
+      const air = type === UnitType.ZEPPELIN, { x, y } = unit.position;
+      const stage = bossStage(unit.health, unit.maxHealth);
+      if (stage > (unit.bossStage ?? 0)) {
+        unit.bossStage = stage;
+        callout(2, `${boss.name} ${stage === 1 ? 'hit hard' : 'burning'}`, boss.stages[stage - 1], FOE);
+        pushEvent('boss', `${teamName(unit.team)} ${boss.name}: ${boss.stages[stage - 1]}`, FOE);
+        for (let k = 0; k < 3; k++) fireball(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 24, 20 + Math.random() * 12, air ? ZEPPELIN_ALT : 20);
+        soundService.playLargeExplosion(x);
+        shakeRef.current = Math.max(shakeRef.current, 7);
+      }
+      if (air && stage === 2) unit.health -= ZEPPELIN_BURN;
+
+      // Under way. The computer's never stops; a player's obeys
+      const stance = cpuRef.current.teams.includes(unit.team) ? 'advance' : unit.orders ?? stancesRef.current[unit.team];
+      const foes = unitsRef.current.filter(u => u.team === FOE && isMark(u));
+      const buried = !!unit.buriedUntil && simNow() < unit.buriedUntil;
+      const way = buried || stance === 'hold' ? 0 : stance === 'retreat' ? -dir : dir;
+      const over = air && foes.some(u => !flies(u) && Math.hypot(u.position.x - x, u.position.y - y) < BOMB.reach + 12);
+      const pace = config.speed * boss.pace[stage] * (unit.speedMult ?? 1) * (over ? ZEPPELIN_LINGER : 1);
+      const vel = unit.vel ?? (unit.vel = { x: 0, y: 0 });
+      vel.x += (way * pace - vel.x) * 0.03;
+      vel.y += ((air && way ? zeppelinDrift(x, y, dir, foes.filter(u => !flies(u)).map(u => u.position), config.speed * 0.8) : 0) - vel.y) * 0.03;
+      unit.position.x += vel.x; unit.position.y += vel.y;
+      keepOnField(unit);
+      unit.isInCover = false; unit.isOnHill = false;
+
+      // What the battleship meets, it drives over
+      if (!air) {
+        for (const u of foes) {
+          if (flies(u) || Math.abs(u.position.x - x) > LEVIATHAN_CRUSH + 8 || Math.abs(u.position.y - y) > LEVIATHAN_CRUSH - 6) continue;
+          u.health -= getMoveClass(u.type) === 'foot' && !isMechanical(u.type) ? CRUSH_FOOT : CRUSH_MACHINE;
+          u.lastHitTime = simNow(); u.lastAttackerId = unit.id;
+          u.blown = { x, y, at: simNow() };
+        }
+        if (tick % 5 === 0) for (let i = terrainRef.current.length - 1; i >= 0; i--) {
+          const o = terrainRef.current[i];
+          const hw = o.type === 'building' ? (o.width ?? o.size * 2.6) / 2 : 6, hh = o.type === 'building' ? (o.height ?? o.size * 2) / 2 : 6;
+          if (Math.abs(o.x - x) > LEVIATHAN_CRUSH + 10 + hw || Math.abs(o.y - y) > LEVIATHAN_CRUSH - 8 + hh) continue;
+          if ((o.type === 'tree' || o.type === 'bush') && o.state !== 'broken' && o.state !== 'burnt') fellTree(o);
+          else if (o.type === 'crate' || o.type === 'barrel') breakProp(o);
+          else if (o.type === 'rock' || o.type === 'wreck') {
+            terrainRef.current.splice(i, 1);
+            soundService.playHitSound(o.x);
+            for (let k = 0; k < 8; k++) particlesRef.current.push({
+              id: generateId(), position: { x: o.x, y: o.y }, velocity: { x: (Math.random() - 0.5) * 2.4, y: (Math.random() - 0.5) * 2 }, drag: 0.92,
+              life: 26 + Math.random() * 20, color: k % 2 ? '#78716c' : '#57534e', size: 3 + Math.random() * 4, alt: 5, altVel: 0.8 + Math.random() * 0.6,
+            });
+          } else if (o.type === 'building' && o.state !== 'burnt') {
+            if (o.occupiable) damageBuilding(o, 45, o.x, o.y);
+            else { o.state = 'burnt'; fireball(o.x, o.y, 24); soundService.playLargeExplosion(o.x); }
+          }
+        }
+        // Black smoke out of the funnels, dust off the tracks
+        if (tick % 5 === 0) particlesRef.current.push({
+          id: generateId(), position: { x: x - dir * (20 + Math.random() * 6), y: y - 6 + Math.random() * 4 }, velocity: { x: -dir * 0.25, y: 0.05 }, drag: 0.99,
+          life: 60 + Math.random() * 40, color: stage ? '#1c1917' : '#44403c', size: 7 + Math.random() * 6 + stage * 3, alt: 52, altVel: 0.55 + Math.random() * 0.3,
+        });
+        if (way && tick % 4 === 0) particlesRef.current.push({
+          id: generateId(), position: { x: x - dir * (44 + Math.random() * 10), y: y + (Math.random() < 0.5 ? -18 : 18) }, velocity: { x: -dir * 0.3, y: (Math.random() - 0.5) * 0.4 }, drag: 0.95,
+          life: 34 + Math.random() * 24, color: '#a8a29e', size: 5 + Math.random() * 6, alt: 3, altVel: 0.3,
+        });
+      } else if (stage && tick % (stage === 2 ? 2 : 6) === 0) particlesRef.current.push({
+        id: generateId(), position: { x: x + (Math.random() - 0.5) * 80, y: y + (Math.random() - 0.5) * 16 }, velocity: { x: -dir * 0.3, y: 0 }, drag: 0.99,
+        life: 60 + Math.random() * 40, color: stage === 2 && Math.random() < 0.4 ? '#f97316' : '#292524', size: 8 + Math.random() * 8, alt: ZEPPELIN_ALT + 8, altVel: 0.5,
+      });
+
+      if (buried) return;
+      const cards = cardModsRef.current[unit.team];
+      const might = (1 + 0.1 * (unit.veterancy || 0)) * (air ? 1 : cards.machineDamage);
+      const seen = weatherRef.current === 'fog' ? 0.55 : weatherRef.current === 'storm' ? 0.75 : 1;
+      const gap = (u: Unit) => Math.hypot(u.position.x - unit.position.x, u.position.y - unit.position.y);
+      unit.attackCooldown = Math.max(0, unit.attackCooldown - (simNow() < rallyRef.current[unit.team].until ? RALLY_RELOAD_MULT : 1));
+      if (unit.attackCooldown <= 0) {
+        if (air) {
+          // Whoever is under it, or about to be
+          const under = foes.filter(u => !flies(u)).find(u => Math.abs(u.position.x - unit.position.x - dir * 8) < BOMB.reach && Math.abs(u.position.y - unit.position.y) < BOMB.reach);
+          const house = under ? null : terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < BOMB.reach + 14);
+          if (under || house) {
+            const at = under ? { x: under.position.x + (under.vel?.x ?? 0) * BOMB.fall * 0.6 + (srand() - 0.5) * 22, y: under.position.y + (srand() - 0.5) * 22 } : { x: house!.x, y: house!.y };
+            missilesRef.current.push({
+              id: simId(), team: unit.team, target: at, current: { x: at.x - vel.x * BOMB.fall, y: at.y - 10 }, velocity: { x: vel.x, y: 10 / BOMB.fall },
+              customDamage: BOMB.damage * might, customRadius: BOMB.radius, bomb: ZEPPELIN_ALT - 10,
+            });
+            unit.attackCooldown = BOMB.every;
+          }
+        } else {
+          // The big guns go for the thickest of them, or for the house they hold
+          const range = config.range * seen, near = foes.filter(u => !flies(u) && gap(u) < range && !smokeBlocked(unit, u));
+          let best: Vector2D | null = null, most = 0;
+          for (const u of near) {
+            const n = near.reduce((s, o) => s + (Math.hypot(o.position.x - u.position.x, o.position.y - u.position.y) < config.explosionRadius ? 1 : 0), 0) + (isMechanical(u.type) ? 0.5 : 0);
+            if (n > most) { most = n; best = u.position; }
+          }
+          best ??= terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < range) ?? null;
+          if (best) {
+            const d = Math.hypot(best.x - unit.position.x, best.y - unit.position.y);
+            discharge(unit, Math.atan2(best.y - unit.position.y, best.x - unit.position.x) + spreadAtRange(type, d, range, srand()), d, false, range, might, stage === 2 ? MAIN_GUN_TIRED : 1);
+            climb(d, 27, 12);
+          }
+        }
+      }
+      // The small ones look for work of their own
+      gunsOf(type, stage).forEach((gun: Gun, k) => {
+        if ((tick + k * 5) % gun.every) return;
+        let mark: Unit | null = null, best = gun.range * seen;
+        for (const u of foes) {
+          const up = flies(u);
+          if (gun.at === 'air' ? !up : gun.at === 'ground' ? up : false) continue;
+          const d = gap(u);
+          // Two machine guns, one to a side
+          if (d < best && !smokeBlocked(unit, u) && (k > 1 || !foes[1] || (u.position.y > unit.position.y) === (k === 1) || d < 70)) { best = d; mark = u; }
+        }
+        if (!mark) return;
+        const a = Math.atan2(mark.position.y - unit.position.y, mark.position.x - unit.position.x) + (srand() - 0.5) * 2 * gun.spread;
+        const speed = roundSpeed(gun.as), up = flies(mark);
+        projectilesRef.current.push({
+          id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+          damage: gun.damage * might, maxRange: gun.range * 1.1, distanceTraveled: 0, targetType: up ? 'air' : 'ground', sourceType: gun.as, sourceUnitId: unit.id,
+          flightDist: best, altFrom: gun.from, altTo: mark.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : up ? 40 : 10,
+        });
+        if (gun.at === 'air') soundService.playHeavyShot(unit.position.x); else soundService.playRifleShot(unit.position.x);
+      });
+    };
+
+    // Done for, but not done: the battleship goes up piece by piece, the airship
+    // comes down. Whoever is near at the end of it, friend or foe, goes with it.
+    for (let i = throesRef.current.length - 1; i >= 0; i--) {
+      const t = throesRef.current[i], age = tickCountRef.current - t.at, up = t.type === UnitType.ZEPPELIN;
+      t.x = Math.max(20, Math.min(CANVAS_WIDTH - 20, t.x + t.vx)); t.y += t.vy; t.vx *= 0.995;
+      const alt = up ? ZEPPELIN_ALT * (1 - (age / THROES_TICKS) ** 2) : 10;
+      if (age % THROES_POP === 0 && age < THROES_TICKS) {
+        fireball(t.x + (Math.random() - 0.5) * 76, t.y + (Math.random() - 0.5) * 26, 16 + Math.random() * 16, alt + 8);
+        soundService.playExplosionSound(t.x);
+        shakeRef.current = Math.max(shakeRef.current, 3);
+      }
+      if (age < THROES_TICKS) continue;
+      const { damage, radius } = BOSSES[t.type].blast;
+      for (const u of unitsRef.current) {
+        const d = Math.hypot(u.position.x - t.x, u.position.y - t.y);
+        if (!isMark(u) || flies(u) || d > radius) continue;
+        u.health -= damage * (1 - 0.6 * d / radius);
+        u.lastHitTime = simNow(); u.lastAttackerId = undefined;
+        u.blown = { x: t.x, y: t.y, at: simNow() };
+      }
+      damageBridges(t.x, t.y, radius, damage, true);
+      gougeCrater(t.x, t.y, 34);
+      fireball(t.x, t.y, 74, 12);
+      for (let k = 0; k < 5; k++) fireball(t.x + Math.cos(k * 1.26) * 44, t.y + Math.sin(k * 1.26) * 26, 26 + Math.random() * 14, 8);
+      particlesRef.current.push({ id: generateId(), position: { x: t.x, y: t.y }, life: 18, color: '#fde68a', size: radius * 1.7, isShockwave: true });
+      particlesRef.current.push({ id: generateId(), position: { x: t.x, y: t.y }, life: 1500, color: '#1c1917', size: 84, isGroundDecal: true });
+      soundService.playLargeExplosion(t.x);
+      shakeRef.current = Math.max(shakeRef.current, 18);
+      shockCam(t.x, 0.9);
+      // The hulk is cover, but nobody parks one on a bridge or in a river
+      if (!terrainRef.current.some(b => (b.type === 'bridge' || b.type === 'river') && Math.abs(t.x - b.x) < (b.width || 40) / 2 + 26 && Math.abs(t.y - b.y) < (b.type === 'bridge' ? (b.height || 40) / 2 : 12) + 14)) {
+        const wrecks = terrainRef.current.filter(o => o.type === 'wreck');
+        if (wrecks.length >= WRECK_MAX) terrainRef.current.splice(terrainRef.current.indexOf(wrecks.reduce((a, b) => (a.health ?? 0) < (b.health ?? 0) ? a : b)), 1);
+        terrainRef.current.push({ id: simId(), x: t.x, y: t.y, type: 'wreck', size: up ? 24 : 30, wreckOf: t.type, state: 'burning', health: WRECK_LIFE_TICKS, rot: t.rot });
+      }
+      throesRef.current.splice(i, 1);
+    }
+
     // Units Logic
     unitsRef.current.forEach(unit => {
+      if (isBoss(unit.type)) { driveBoss(unit); breakThrough(unit); return; }
       const lifeTime = simNow() - (unit.spawnTime || 0);
       const isDescent = unit.type === UnitType.AIRBORNE && lifeTime < 3000;
+      // Lava burns whoever is in it: the column on a blown bridge, the stick that
+      // was dropped over the river. Nobody walks in (see where the move is committed).
+      if (lavaRef.current.length && !isDescent && unit.type !== UnitType.NAPALM && !(UNIT_CONFIG[unit.type] as any).isFlying && inLava(unit.position.x, unit.position.y)) {
+        unit.health -= unit.maxHealth * LAVA_BURN;
+        if ((tickCountRef.current + unit.id.charCodeAt(0)) % 9 === 0) fireball(unit.position.x, unit.position.y, 6 + unit.width * 0.25);
+      }
       if (unit.type === UnitType.NAPALM) {
         unit.health--;
         // Napalm Damage Logic
@@ -4377,7 +4950,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (!channels.some(c => Math.abs(c.x - seg.x) < 100)) channels.push(seg);
           }
           // Pick the relevant channel (first uncrossed in direction of travel)
-          const river = unit.team === Team.WEST
+          // (nobody wades through lava, so there the way back needs a bridge as well)
+          const dir = channels[0]?.lava ? (moveX < -0.02 ? -1 : 1) : unit.team === Team.WEST ? 1 : -1;
+          const river = channels[0]?.lava ? channels[0] : unit.team === Team.WEST
             ? channels.filter(c => c.x > unit.position.x - c.width! / 2).sort((a, b) => a.x - b.x)[0] ?? null
             : channels.filter(c => c.x < unit.position.x + c.width! / 2).sort((a, b) => b.x - a.x)[0] ?? null;
 
@@ -4395,7 +4970,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 Math.abs(unit.position.x - b.x) < (b.width || 60) / 2 + 10
               );
               if (!onBridge) {
-                const crossNeeded = (unit.team === Team.WEST && unit.position.x < river.x) || (unit.team === Team.EAST && unit.position.x > river.x);
+                const crossNeeded = dir > 0 ? unit.position.x < river.x : unit.position.x > river.x;
                 if (crossNeeded && river.frozen && profile.wade > 0) {
                   // Frozen over (Winter): foot units walk straight across the
                   // ice — no bridge detour, but slowed and caught in the open
@@ -4416,13 +4991,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     if (Math.abs(dy) > 10) {
                       moveX = 0;
                       if (Math.abs(unit.position.x - river.x) < river.width! / 2 + 10)
-                        moveX = (unit.team === Team.WEST ? -1 : 1) * 1.5;
+                        moveX = -dir * 1.5;
                     } else {
-                      moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed;
+                      moveX = dir * config.speed;
                     }
                   } else if (!near(5)) {
                     // Not at the water yet, and no bridge to go to
-                  } else if (profile.wade > 0) {
+                  } else if (profile.wade > 0 && !river.lava) {
                     // Foot units ford the channel — slow, exposed, but they get across
                     moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed * profile.wade;
                   } else {
@@ -4437,8 +5012,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                       const d = Math.abs(unit.position.y - b.y);
                       if (d < stagingDist) { stagingDist = d; staging = b; }
                     });
-                    const back = unit.team === Team.WEST ? -1 : 1;
-                    moveX = back * config.speed * 0.5; // reverse out of the ford
+                    moveX = -dir * config.speed * 0.5; // reverse out of the ford
                     if (staging) {
                       const dy = (staging as TerrainObject).y - unit.position.y;
                       moveY += Math.sign(dy) * Math.min(config.speed, Math.abs(dy) * 0.08);
@@ -4486,6 +5060,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
+        // The computer's units heed a warning, as many of them as its difficulty
+        // has wits. A player's do what they are told.
+        if (forceRef.current && !config.isFlying && !byHand && config.speed > 0 && cpuRef.current.teams.includes(unit.team) && _uid / 1000 < CPU_DIFFICULTY[cpuRef.current.difficulty].counterSmart) {
+          const dir = unit.team === Team.WEST ? 1 : -1, way = heed(forceRef.current, tickCountRef.current, unit.position.x, unit.position.y, dir);
+          if (way === 'stand') { moveX = 0; moveY = 0; toldToStand = true; }
+          else if (way === 'back') moveX = -dir * config.speed * weatherMovePenalty;
+        }
+        // Up to the neck in snow
+        const buried = !!unit.buriedUntil && simNow() < unit.buriedUntil;
+        if (buried) { moveX = 0; moveY = 0; toldToStand = true; if (unit.vel) { unit.vel.x = 0; unit.vel.y = 0; } }
+
         // Inertia: a tank leans into a turn, a soldier just turns. Smoothing the
         // heading also kills the tick-to-tick jitter that let a vehicle vibrate
         // in place against an obstacle instead of driving clear of it.
@@ -4529,6 +5114,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
+        // Nobody walks into lava, whoever pushes them and whoever is at the wheel
+        if (lavaRef.current.length && !config.isFlying) {
+          if (inLava(unit.position.x, unit.position.y)) { moveX *= LAVA_DRAG; moveY *= LAVA_DRAG; }
+          else if (inLava(unit.position.x + moveX, unit.position.y)) { moveX = 0; if (unit.vel) unit.vel.x = 0; }
+          if (!inLava(unit.position.x, unit.position.y) && inLava(unit.position.x + moveX, unit.position.y + moveY)) { moveY = 0; if (unit.vel) unit.vel.y = 0; }
+        }
         unit.position.x += moveX; unit.position.y += moveY;
         keepOnField(unit);
 
@@ -4584,8 +5175,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const side = unit.avoidDir ?? 1; // stable for the whole sample window
             const iX = intentX / intentMag, iY = intentY / intentMag;
             const shove = Math.min(1.2, 0.45 + 0.2 * ((unit.stuckSamples || 0) - STUCK_ESCALATE));
-            unit.position.x += -iY * side * shove;
-            unit.position.y += iX * side * shove;
+            const sx = unit.position.x - iY * side * shove, sy = unit.position.y + iX * side * shove;
+            if (!inLava(sx, sy)) { unit.position.x = sx; unit.position.y = sy; }
             keepOnField(unit);
             if (isVehicle) {
               terrainRef.current.forEach(p => {
@@ -4671,7 +5262,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // A bunker under construction is a building site, not a gun position
-      if (!isDescent && unit.attackCooldown <= 0 && !unit.buildUntil) {
+      if (!isDescent && unit.attackCooldown <= 0 && !unit.buildUntil && !(unit.buriedUntil && simNow() < unit.buriedUntil)) {
         // Water Penalty Check
         // Re-find river (efficient enough as terrain array is small).
         // A frozen channel (Winter) is walked, not waded — no range penalty;
@@ -4710,7 +5301,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // AA targets Drones AND Descending Paratroopers
           let target = unitsRef.current.find(u => {
             if (u.team === unit.team) return false;
-            const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
+            const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
             return isAirTarget && Math.sqrt((u.position.x - unit.position.x) ** 2 + (u.position.y - unit.position.y) ** 2) < range;
           });
 
@@ -4761,6 +5352,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           } else {
             const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
             projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
+            if (target.type === UnitType.ZEPPELIN) climb(Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), 15, ZEPPELIN_ALT);
             unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
           }
         } else {
@@ -5096,6 +5688,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const d = Math.hypot(dx, dy);
                 if (d < bBest) { bBest = d; bx = b.x; by = b.y; found = true; }
               }
+              // Nothing of the enemy's in reach, but there is a kraken
+              const kr = forceRef.current;
+              if (!found && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && Math.hypot(kr.x - unit.position.x, kr.y - unit.position.y) < range) { bx = kr.x; by = kr.y; found = true; }
               if (found) target = { position: { x: bx, y: by }, type: UnitType.SOLDIER } as unknown as Unit;
             }
 
@@ -5131,6 +5726,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
+              if (target.type === UnitType.ZEPPELIN) climb(shotDist, 15, ZEPPELIN_ALT);
             }
           }
         }
@@ -5139,89 +5735,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Rallied units reload faster (cooldown ticks down 45% quicker)
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] ? RALLY_RELOAD_MULT : 1));
 
-      if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
-        // Men still riding along were paid for: each scores his own point
-        const breakthroughValue = ((unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
-          (counterRulesRef.current ? escalationAt(simNow()) : 1);
-        const big = unit.colossus || unit.type === UnitType.TANK;
-        // 50% of cost comes back; full refunds let the winning side snowball
-        const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
-        if (gameModeRef.current === 'basehp') {
-          const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
-          baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
-          if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
-        } else {
-          scoreRef.current[unit.team] += breakthroughValue;
-        }
-
-        // Breakthrough burst: a team-colored ring on the line, sparks sprayed
-        // on through it and signal flares climbing off it, so a score lands
-        // as an event instead of a unit quietly vanishing off the edge. A
-        // tank's 3-point run gets the bigger version. Cosmetic only, hence
-        // Math.random like the rest of the FX (particles are not sim state).
-        {
-          const teamHex = unit.team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171';
-          const lineX = unit.team === Team.WEST ? CANVAS_WIDTH - 2 : 2;
-          const dir = unit.team === Team.WEST ? 1 : -1;
-          const at = { x: lineX, y: unit.position.y };
-          const fxBefore = particlesRef.current.length;
-          particlesRef.current.push({ id: generateId(), position: { ...at }, life: 18, color: teamHex, size: big ? 70 : 42, isShockwave: true });
-          for (let k = 0; k < (big ? 18 : 10); k++) {
-            const a = (Math.random() - 0.5) * 1.6;
-            const s = 1.2 + Math.random() * 1.8;
-            particlesRef.current.push({
-              id: generateId(), position: { ...at },
-              velocity: { x: Math.cos(a) * s * dir, y: Math.sin(a) * s },
-              drag: 0.9, life: 22 + Math.random() * 18,
-              color: k % 3 === 0 ? '#fef3c7' : teamHex, size: 3 + Math.random() * 3,
-            });
-          }
-          for (let k = 0; k < (big ? 5 : 3); k++) {
-            particlesRef.current.push({
-              id: generateId(), position: { x: at.x - dir * Math.random() * 10, y: at.y + (Math.random() - 0.5) * 24 },
-              velocity: { x: 0, y: 0 }, life: 50 + Math.random() * 30,
-              color: k === 0 ? '#fef3c7' : teamHex, size: 5 + Math.random() * 3,
-              alt: 6, altVel: 1.1 + Math.random() * 0.9,
-            });
-          }
-          fxStatsRef.current.breakthroughs++;
-          fxStatsRef.current.breakthroughParticles += particlesRef.current.length - fxBefore;
-          if (big) shakeRef.current = Math.max(shakeRef.current, 1.5);
-          soundService.playBreakthroughSound(big, at.x);
-        }
-
-        // Breakthrough feedback: the points it scored + the 50% refund
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y },
-          velocity: { x: 0, y: 0.55 },
-          life: 100,
-          color: '#fbbf24',
-          size: 9,
-          text: gameModeRef.current === 'basehp' ? `-${breakthroughValue} HP` : `+${breakthroughValue}${breakthroughValue > 1 ? ' ★' : ''}`,
-        });
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y + 14 },
-          velocity: { x: 0, y: 0.45 },
-          life: 80,
-          color: '#22c55e',
-          size: 6,
-          text: `+$${refund}`,
-        });
-
-        // Win Condition Check (points mode)
-        if (gameModeRef.current === 'points' && scoreRef.current[unit.team] >= WIN_SCORE) {
-          setGameOver(unit.team);
-        }
-
-        moneyRef.current[unit.team] += refund;
-        if (byHand) callout(2, 'Driven home', `${teamName(unit.team)}: ${unit.type.replace(/_/g, ' ').toLowerCase()} through by hand`, unit.team);
-        // Off the field, but not dead: the death pass must not bury it
-        unit.scored = true;
-        unit.health = 0;
-      }
+      breakThrough(unit);
     });
+
+    // @lat: [[lat.md/game-loop#Game loop#Special operations]]
+    // ── Special operations (operations.ts) ──────────────────────────────────
+    // The director looks a few times a second; what it answers is put on the field.
+    if (opRef.current && !opRef.current.over && !gameOverRef.current && tickCountRef.current % LOOK_TICKS === 1) lookAtOp();
 
     // @lat: [[lat.md/game-loop#Game loop#Match point]]
     // ── Match point / last stand ─────────────────────────────────────────────
@@ -5590,6 +6110,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
+      // The kraken's hide stops a round, and it counts who sent it
+      const kr = forceRef.current;
+      if (!explode && p.targetType !== 'air' && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && kr.hp > 0 && Math.hypot(kr.x - p.position.x, kr.y - p.position.y) < 20) {
+        hit = true; explode = true;
+        kr.hp -= p.damage; kr.hurt[p.team] += p.damage;
+        impactFx(p.position.x, p.position.y, p.damage, Math.atan2(p.velocity.y, p.velocity.x), false);
+      }
+
       // Check Collision (Simple Circle)
       if (!explode && !p.overhead) {
         const target = unitsRef.current.find(u => {
@@ -5642,7 +6170,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // taken to face the way their team advances.
             const roundDir = Math.atan2(p.velocity.y, p.velocity.x);
             if (isMechanical(target.type) && !(UNIT_CONFIG[target.type] as any).isFlying) {
-              damage *= armorFacingMult(roundDir, facingOf(target));
+              const facing = armorFacingMult(roundDir, facingOf(target));
+              damage *= target.type === UnitType.LEVIATHAN ? plateMult(facing) : facing;
             }
 
             target.health -= damage;
@@ -5820,7 +6349,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
       // Kill Reward: Award 25% of unit cost to enemy (40% snowballed too hard)
-      const reward = u.colossus ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
+      const reward = isBoss(u.type) ? BOSSES[u.type].bounty : u.colossus ? COLOSSUS_BOUNTY : Math.floor(((UNIT_CONFIG[u.type] as any).cost || 0) * 0.25);
       if (u.colossus) {
         callout(2, 'Colossus down', `${teamName(u.team === Team.WEST ? Team.EAST : Team.WEST)} collects $${COLOSSUS_BOUNTY}`, u.team === Team.WEST ? Team.EAST : Team.WEST);
         fireball(u.position.x, u.position.y, 58);
@@ -5844,7 +6373,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
-      if (u.type === UnitType.APC) {
+      if (u.tag) opRef.current?.gone.push({ tag: u.tag, type: u.type, through: false, x: u.position.x, sec: simNow() / 1000 });
+      if (isBoss(u.type)) {
+        const by = u.team === Team.WEST ? Team.EAST : Team.WEST;
+        throesRef.current.push({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, vx: u.vel?.x ?? 0, vy: u.vel?.y ?? 0, rot: facingOf(u), at: tickCountRef.current });
+        callout(3, `${BOSSES[u.type].name} destroyed`, `${teamName(by)} collects $${reward}. Clear the wreck: it is about to blow`, by);
+        cue('bossdown', by);
+        soundService.playRoar(u.position.x, 0.6);
+        shockCam(u.position.x, 0.5);
+        shakeRef.current = Math.max(shakeRef.current, 10);
+      } else if (u.type === UnitType.APC) {
         // Survivors bail out of the wreck — but only if the squad was still
         // aboard; a deployed APC has already put them on the ground.
         soundService.playLargeExplosion(u.position.x);
@@ -5992,7 +6530,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         heroRef.current[killer.team] = { id: killer.id, type: killer.type, kills: killer.kills, veterancy: killer.veterancy || 0, alive: true };
       }
       const newVet = killer.kills >= 12 ? 3 : killer.kills >= 7 ? 2 : killer.kills >= 3 ? 1 : 0;
-      if (newVet > (killer.veterancy || 0)) {
+      if (newVet > (killer.veterancy || 0) && !isBoss(killer.type)) { // a rank also mends its man: a boss would never go down
         killer.veterancy = newVet;
         if (heroRef.current[killer.team]?.id === killer.id) heroRef.current[killer.team]!.veterancy = newVet;
         if (newVet === 3) {
@@ -6089,8 +6627,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // --- Threat analysis ---
         const foeUnits = unitsRef.current.filter(u => u.team === FOE);
-        const airThreats    = foeUnits.filter(u => u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER).length;
-        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length;
+        const airThreats    = foeUnits.filter(u => u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER).length + (foeUnits.some(u => u.type === UnitType.ZEPPELIN) ? 3 : 0);
+        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length + (foeUnits.some(u => u.type === UnitType.LEVIATHAN) ? 3 : 0);
         const infThreats    = foeUnits.filter(u => u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE || u.type === UnitType.FLAMETHROWER).length;
         // Foe front line: their furthest advance toward the CPU's edge
         const foeFrontX     = foeUnits.length > 0
@@ -6123,6 +6661,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Lower difficulties often fail to read the foe's composition and
         // just build from the general pool below.
         if (srand() < DIFF.counterSmart) {
+          if (foeUnits.some(u => u.type === UnitType.ZEPPELIN) && myActive.filter(u => u.type === UnitType.ANTI_AIR).length < 3) add(UnitType.ANTI_AIR, 14);
           if (airThreats >= 2 && !myHasAA)  add(UnitType.ANTI_AIR, 10);
           else if (airThreats >= 1 && !myHasAA) add(UnitType.ANTI_AIR, 5);
           if (airThreats >= 2) add(UnitType.FIGHTER, 4);
@@ -6303,7 +6842,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Naval picket: anchor a gunboat on a river segment to guard crossings
         // (spawnUnit vetoes dry positions, so a failed roll costs nothing)
         if (!specialSpawned && can(UnitType.GUNBOAT) && money > 300 && srand() < 0.08 * DIFF.special * PERS.tactic.gunboat) {
-          const rivers = mapType === MapType.URBAN ? [] : terrainRef.current.filter(t => t.type === 'river' && !t.frozen);
+          const rivers = mapType === MapType.URBAN ? [] : terrainRef.current.filter(t => t.type === 'river' && !t.frozen && !t.lava);
           const myBoats = unitsRef.current.filter(u => u.team === ME && u.type === UnitType.GUNBOAT).length;
           if (rivers.length > 0 && myBoats < 2) {
             const seg = rivers[Math.floor(srand() * rivers.length)];
@@ -6343,7 +6882,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (pool.length === 0) {
               const noAiTypes = new Set([UnitType.AIRSTRIKE, UnitType.NUKE, UnitType.GUNSHIP, UnitType.NAPALM,
                                          UnitType.MISSILE_STRIKE, UnitType.AIRBORNE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
-                                         UnitType.SATELLITE, UnitType.CRUISE, UnitType.BUNKER, UnitType.SMOKE, UnitType.GUNBOAT]);
+                                         UnitType.SATELLITE, UnitType.CRUISE, UnitType.BUNKER, UnitType.SMOKE, UnitType.GUNBOAT, UnitType.LEVIATHAN, UnitType.ZEPPELIN]);
               const affordable = (Object.keys(UNIT_CONFIG) as UnitType[]).filter(t => {
                 const cost = (UNIT_CONFIG[t] as any).cost;
                 return cost > 0 && cost <= money && !noAiTypes.has(t) && factionAllowed(ME, t, asymOnRef.current) &&
@@ -6423,7 +6962,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -6519,10 +7058,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         })),
         // River geometry for movement probes (ice crossings, bridge funnels)
         riverSegs: terrainRef.current.filter(t => t.type === 'river').map(s => ({
-          x: Math.round(s.x), y: Math.round(s.y), w: s.width ?? 40, frozen: !!s.frozen,
+          x: Math.round(s.x), y: Math.round(s.y), w: s.width ?? 40, frozen: !!s.frozen, lava: !!s.lava,
         })),
         bridges: terrainRef.current.filter(t => t.type === 'bridge').map(b => ({
-          x: Math.round(b.x), y: Math.round(b.y), w: b.width ?? 85, h: b.height ?? 40, state: b.state,
+          x: Math.round(b.x), y: Math.round(b.y), w: b.width ?? 85, h: b.height ?? 40, state: b.state, natural: !!b.natural,
         })),
         buildings: terrainRef.current.filter(t => t.type === 'building' && t.occupiable).map(b => ({
           x: Math.round(b.x), y: Math.round(b.y), occupant: b.occupant ?? null,
@@ -6551,6 +7090,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Test hook: a bare plain (the line stays, or the next train has no way
         // to come). What a duel between two units decides on real ground is mostly
         // who had the hill.
+        // Test hook: the bridge nearest to y is about to go
+        weakenBridge: (y: number) => { const b = terrainRef.current.filter(t => t.type === 'bridge').sort((p, q) => Math.abs(p.y - y) - Math.abs(q.y - y))[0]; if (b) b.health = 1; },
+        inLava,
         flatten: () => { terrainRef.current = terrainRef.current.filter(t => t.type === 'rail'); cratersRef.current = []; goldMinesRef.current = []; },
         // Test hook: end the match immediately (drives the real gameOver path)
         winTeam: (t: 'WEST' | 'EAST') => setGameOver(t === 'WEST' ? Team.WEST : Team.EAST),
@@ -6594,7 +7136,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return !!u;
         },
         // Read now, not at the last UI tick: for probes that fast-forward
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, buried: (u.buriedUntil ?? 0) > simNow() })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,
@@ -6628,6 +7170,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         crateList: () => cratesRef.current.map(c => ({ ...c })),
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
+        // The special operation: what the script has done, and how the order stands
+        op: () => opRef.current && { id: opRef.current.op.id, run: { ...opRef.current.run }, standing: { ...opRef.current.standing }, next: opRef.current.next, seen: opRef.current.seen, over: opRef.current.over, gone: [...opRef.current.gone], line: baseHPRef.current[Team.WEST] },
+        // The bosses: what is on the field, and what is on its way down
+        bosses: () => ({ up: unitsRef.current.filter(u => isBoss(u.type)).map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, hp: u.health, max: u.maxHealth, stage: u.bossStage ?? 0, vx: u.vel?.x ?? 0 })), throes: throesRef.current.map(t => ({ ...t })) }),
+        // Forces of nature: the one at work, and callForce sends the next one now
+        force: () => ({ ...forceStatsRef.current, killed: { ...forceStatsRef.current.killed }, next: nextForceRef.current, now: forceRef.current && JSON.parse(JSON.stringify(forceRef.current)) }),
+        callForce: () => { nextForceRef.current = tickCountRef.current; },
         checksums: { ...checksumLogRef.current }, // tick -> hash checkpoints
         checksumInfo: { ...checksumInfoRef.current }, // tick -> compact state journal (desync triage)
         // Schedule a spawn for an exact future tick through the real input
@@ -6776,8 +7325,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         lasers={lasersRef.current}
         crates={cratesRef.current}
         trainRef={trainRef}
+        forceRef={forceRef}
+        throes={throesRef.current}
+        tickRef={tickCountRef}
         hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
-        finale={gameOver ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
+        finale={gameOver && !stillStands ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
         smokes={smokesRef.current}
         selectedIds={selectedIds}
         fx={fx}
@@ -6877,7 +7429,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ))}
       </div>}
 
-      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
+      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} forceRef={forceRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
 
       {paused && !gameOver && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-[2px] pointer-events-none">
@@ -6887,7 +7439,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       {/* The veil covers the whole window and scrolls: boxed to the canvas, the
           heading and both buttons fell outside it on phones. */}
-      {gameOver && !ended && (
+      {gameOver && !ended && !stillStands && (
         <div data-testid="finale" className="absolute inset-0 z-[55] pointer-events-none flex flex-col justify-between">
           <div className="finale-bar h-[11%] bg-black" />
           <div className="finale-bar h-[17%] bg-black flex items-center justify-center font-display font-bold uppercase tracking-[0.25em] text-stone-100 text-center" style={{ fontSize: compact ? 14 : 26 }}>
@@ -6900,19 +7452,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       )}
       {gameOver && ended && (
         <div className="debrief-veil fixed inset-0 z-[60] flex bg-black/80 backdrop-blur-sm overflow-y-auto">
-          {!(cpuTeams.length === 1 && gameOver === cpuTeams[0]) && (!localTeam || gameOver === localTeam) &&
+          {!iLost &&
             <Fireworks colors={gameOver === Team.WEST ? ['#60a5fa', '#93c5fd', '#fbbf24'] : [cb ? '#fbbf24' : '#f87171', '#fca5a5', '#fbbf24']} />}
           <div data-testid="end-screen" className={`relative m-auto flex flex-col items-center hud-panel border-2 border-amber-500/50 rounded-xl ${compact ? 'gap-2 p-3' : 'gap-4 p-6'}`}>
             <div className={`flex items-baseline justify-center ${compact ? 'gap-4' : 'flex-col items-center gap-2'}`}>
               <h2 className={`${compact ? 'text-2xl' : 'text-6xl'} font-display font-bold uppercase tracking-[0.25em] hud-title leading-none`}>
                 {/* Online and vs-CPU both have a defined "you" — speak to them.
                     Hotseat/spectate keep the neutral banner. */}
-                {localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
+                {operation?.endless ? `Wave ${opRef.current!.run.wave}`
+                  : localTeam ? (gameOver === localTeam ? 'VICTORY' : 'DEFEAT')
                   : cpuTeams.length === 1 ? (gameOver !== cpuTeams[0] ? 'VICTORY' : 'DEFEAT')
                   : (gameOver === Team.WEST ? 'WEST WINS' : 'EAST WINS')}
               </h2>
               <div className={`${compact ? 'text-sm' : 'text-xl'} font-display font-bold uppercase tracking-[0.15em] ${gameOver === Team.WEST ? 'text-blue-300' : 'text-red-300'}`}>
-                {gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!
+                {operation ? operation.endless ? 'The headquarters has fallen' : operation.name : `${gameOver === Team.WEST ? 'West Team' : 'East Team'} Wins!`}
               </div>
             </div>
 
@@ -6926,7 +7479,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   <div className="font-bold text-red-400 text-center uppercase">East</div>
                   <div className="text-stone-500 uppercase text-xs pt-0.5">{gameMode === 'basehp' ? 'Base HP' : 'Score'}</div>
                   <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.WEST] : scoreRef.current[Team.WEST]}</div>
-                  <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
+                  <div className="text-center font-mono">{operation ? '—' : gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
                   <div className="text-stone-500 uppercase text-xs pt-0.5">Units Built</div>
                   <div className="text-center font-mono">{statsRef.current[Team.WEST].built}</div>
                   <div className="text-center font-mono">{statsRef.current[Team.EAST].built}</div>
@@ -6966,7 +7519,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               <div className={`flex flex-col items-center ${compact ? 'gap-2 w-64' : 'gap-3 w-80'}`}>
                 {debrief}
                 {/* How the battle unfolded */}
-                {scoreHistoryRef.current.length >= 2 && !(compact && debrief) && (
+                {scoreHistoryRef.current.length >= 2 && !operation && !(compact && debrief) && (
                   <div className="flex flex-col items-center gap-1">
                     <TimelineGraph history={scoreHistoryRef.current} />
                     <div className="text-[9px] uppercase tracking-wider text-stone-500">{gameMode === 'basehp' ? 'Base HP' : 'Score'} over time</div>

@@ -3,7 +3,7 @@ import { MapThumb } from './MapThumb';
 import { CPU_PERSONALITY } from './GameCanvas';
 import { clock, currentRun, shareText, starRow, type DailyLog, type DailyOp } from '../dailyOp';
 
-const MAP_NAME: Record<string, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter' };
+const MAP_NAME: Record<string, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter', VOLCANO: 'Volcano' };
 
 /** The menu's card for today's battle. The whole card starts it. */
 export const DailyCard: React.FC<{ op: DailyOp; log: DailyLog; compact: boolean; onStart: () => void }> = ({ op, log, compact, onStart }) => {

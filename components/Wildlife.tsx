@@ -98,6 +98,7 @@ const FAUNA: Record<MapType, Fauna> = {
     [MapType.WINTER]: { herd: { model: deer, n: 6, size: 1, run: 84 }, birds: { n: 10, make: () => bird('#23232a', '#2c2c36', '#15151a', '#23232a', 11) } },
     [MapType.DESERT]: { herd: { model: camel, n: 4, size: 1, run: 66 }, birds: { n: 5, soar: true, make: () => bird('#3a2c22', '#463528', '#201812', '#d99a86', 26) } },
     [MapType.ARCHIPELAGO]: { herd: { model: pig, n: 6, size: 1, run: 60 }, birds: { n: 14, make: () => bird('#f4f4f2', '#e4e8ec', '#4b5560', '#f4f4f2', 12) } },
+    [MapType.VOLCANO]: { birds: { n: 7, soar: true, make: () => bird('#1f1a1c', '#2a2325', '#120e10', '#8a3a26', 22) } }, // nothing grazes on cinders
     [MapType.URBAN]: { birds: { n: 22, make: () => bird('#8791a1', '#9aa5b5', '#4f5868', '#5b6f80', 8) } },
 };
 

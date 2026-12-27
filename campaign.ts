@@ -53,7 +53,7 @@ export const TERRITORIES: Territory[] = [
   { id: 'mid-city', name: 'Meridian City', terrain: MapType.URBAN, adjacent: ['w-ridge', 'w-oil', 'mid-north', 'mid-air', 'e-silo', 'e-dunes'], bonus: 'income', x: 50, y: 38 },
   { id: 'mid-air', name: 'Skyline Airbase', terrain: MapType.COUNTRYSIDE, adjacent: ['w-oil', 'mid-city', 'e-dunes', 'e-harbor'], bonus: 'airbase', x: 49, y: 68 },
   { id: 'e-silo', name: 'Site Zero Silo', terrain: MapType.DESERT, adjacent: ['mid-north', 'mid-city', 'e-forest', 'e-dunes'], bonus: 'silo', x: 64, y: 18 },
-  { id: 'e-dunes', name: 'Red Dunes', terrain: MapType.DESERT, adjacent: ['mid-city', 'mid-air', 'e-silo', 'e-forest', 'e-fields', 'e-harbor'], x: 65, y: 50 },
+  { id: 'e-dunes', name: 'Ashen Caldera', terrain: MapType.VOLCANO, adjacent: ['mid-city', 'mid-air', 'e-silo', 'e-forest', 'e-fields', 'e-harbor'], x: 65, y: 50 },
   { id: 'e-harbor', name: 'Port Zarya', terrain: MapType.ARCHIPELAGO, adjacent: ['mid-air', 'e-dunes', 'e-fields'], bonus: 'harbor', x: 68, y: 82 },
   { id: 'e-forest', name: 'Taiga Verge', terrain: MapType.WINTER, adjacent: ['e-silo', 'e-dunes', 'e-cap'], x: 80, y: 26 },
   { id: 'e-fields', name: 'Collective Farms', terrain: MapType.COUNTRYSIDE, adjacent: ['e-dunes', 'e-harbor', 'e-cap'], bonus: 'income', x: 82, y: 64 },

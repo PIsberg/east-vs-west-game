@@ -60,6 +60,7 @@ const CLEAR_SKY: Record<MapType, [string, string]> = {
     [MapType.URBAN]:       ['#9fb2c0', '#5a7a9c'],
     [MapType.ARCHIPELAGO]: ['#6fd0e8', '#2a7fc4'],
     [MapType.WINTER]:      ['#b9cfdd', '#6d8fb4'],
+    [MapType.VOLCANO]:     ['#cf9a78', '#5f5670'],
 };
 // Under cloud the light comes from everywhere: less sun, so the shadows go
 // soft, and more fill, so the field stays readable. It used to be the sunny
@@ -71,12 +72,20 @@ const LOOKS: Record<Exclude<WeatherKind, 'clear'>, Look> = {
     snow:  { horizon: '#cbd5e1', zenith: '#8d9db0', cloud: '#e8edf2', sunTint: '#f3f4f8', fill: '#d3deea', sun: 1.1, ambient: 0.42, hemi: 0.62, near: 880, far: 2300, corona: 0.3, clouds: 0.8, gloom: 0.3, rain: 0, snow: 1, wind: 0.05 },
 };
 const EARTH: Record<MapType, string> = {
-    [MapType.COUNTRYSIDE]: '#3a4a1e', [MapType.URBAN]: '#3b4048', [MapType.DESERT]: '#8a5a2a', [MapType.ARCHIPELAGO]: '#2b5a3a', [MapType.WINTER]: '#9aa8b4',
+    [MapType.COUNTRYSIDE]: '#3a4a1e', [MapType.URBAN]: '#3b4048', [MapType.DESERT]: '#8a5a2a', [MapType.ARCHIPELAGO]: '#2b5a3a', [MapType.WINTER]: '#9aa8b4', [MapType.VOLCANO]: '#5a3222',
+};
+// Ash instead of water: over the volcano it drifts down in any weather, and the
+// clouds are brown underneath
+const ASH: Record<WeatherKind, Partial<Look>> = {
+    clear: { snow: 0.3, cloud: '#c9b0a4', corona: 0.6, near: 980, far: 2700 },
+    fog: { snow: 0.9, horizon: '#8f8078', zenith: '#6f6460', cloud: '#a89a92', fill: '#b5a59b', near: 420, far: 1500 },
+    storm: { snow: 0.6, rain: 0, horizon: '#5f4f4c', zenith: '#2b2430', cloud: '#5d4c4a', fill: '#a8998f' },
+    rain: {}, snow: {},
 };
 const lookOf = (weather: WeatherKind, map: MapType): Look => {
-    if (weather !== 'clear') return LOOKS[weather];
     const [horizon, zenith] = CLEAR_SKY[map];
-    return { ...CLEAR, horizon, zenith, fill: horizon };
+    const look = weather !== 'clear' ? LOOKS[weather] : { ...CLEAR, horizon, zenith, fill: horizon };
+    return map === MapType.VOLCANO ? { ...look, ...ASH[weather] } : look;
 };
 
 const NIGHT_SKY = new THREE.Color('#0b1026'), SUNSET = new THREE.Color('#ffc98a'), FLASH = new THREE.Color('#dfe8ff');
@@ -307,7 +316,7 @@ const softDotTexture = (): THREE.CanvasTexture | null => {
 };
 
 const SNOWFLAKES = 1100;
-const Snow = () => {
+const Snow = ({ ash }: { ash: boolean }) => {
     const positions = useMemo(() => Float32Array.from({ length: SNOWFLAKES * 3 }, (_, i) => i % 3 === 0 ? (Math.random() - 0.5) * 1600 + 400 : i % 3 === 1 ? Math.random() * 500 : (Math.random() - 0.5) * 1200 + 400), []);
     const ref = useRef<THREE.Points>(null!);
     useFrame((_, delta) => {
@@ -325,16 +334,16 @@ const Snow = () => {
     return (
         <points ref={ref} frustumCulled={false} visible={false}>
             <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions, 3]} /></bufferGeometry>
-            <pointsMaterial color="#eef2f6" size={4.5} transparent opacity={0} sizeAttenuation={false} map={softDotTexture()} depthWrite={false} />
+            <pointsMaterial color={ash ? '#8d827d' : '#eef2f6'} size={ash ? 3.6 : 4.5} transparent opacity={0} sizeAttenuation={false} map={softDotTexture()} depthWrite={false} />
         </points>
     );
 };
 
-export const Precipitation = ({ lift, fx }: { lift: (x: number, z: number) => number, fx: 'high' | 'low' }) => (
+export const Precipitation = ({ lift, fx, ash = false }: { lift: (x: number, z: number) => number, fx: 'high' | 'low', ash?: boolean }) => (
     <group name="weather" userData={{ mood: MOOD, wet: WET }}>
         <Rain many={fx !== 'low'} />
         <Splashes lift={lift} n={fx === 'low' ? 200 : 800} />
-        <Snow />
+        <Snow ash={ash} />
     </group>
 );
 

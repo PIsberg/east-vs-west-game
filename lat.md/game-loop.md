@@ -54,11 +54,51 @@ The line and the numbers are pure functions in `goldTrain.ts`; the state is
 drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
 smoke38.
 
+## Special operations
+
+Battles with an order of their own. Nobody commands the East: a script sends it
+in waves and says when the order is carried out or lost.
+
+`operations.ts` is pure: `direct` gets one look at the field a few times a
+second and answers with the wave that is due and how the order stands.
+`lookAtOp` in the tick builds that look and puts the answer on the field.
+Waves come behind the same barrage as [[game-loop#Counter-offensives]], and
+three of the eight bring [[game-loop#The bosses]]. State is `opRef`; local play
+only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
+`OrderPanel` in `components/BattleHud.tsx`. Covered by smoke53.
+
+`endless.ts` builds one without a last wave for the same director: a wave is a
+function of the seed and its number, a boss comes every fifth, and every third
+deals the player a hand of [[game-loop#War Cards]]. Covered by smoke54.
+
+## The bosses
+
+Two units nobody can buy: a land battleship and an airship. They break down in
+stages, take two seconds to die and hurt everybody near when they do.
+
+`bosses.ts` is pure: what each stage still fires, how thick the plates are,
+where the airship steers. `driveBoss` in the tick moves and fires them in a
+branch of their own, ahead of everything an ordinary unit goes through.
+What is dying sits in `throesRef`, part of the checksum. They arrive through
+[[game-loop#War Cards]]. Drawn by `components/Bosses.tsx`. Covered by smoke52.
+
+## The forces of nature
+
+One hazard per map, on nobody's side: twister, gas main, sandworm, kraken,
+avalanche, eruption. It warns for eight seconds, then strikes.
+
+`forces.ts` is pure: `raise` starts one where the crowd is, `step` moves it one
+tick and returns what it does to the field (`strike`, `twist`, `bury`, `scorch`,
+`driven`), and `heed` says what a unit that pays attention would do. The tick
+applies those acts and asks `heed` for the computer's units only. State is
+`forceRef` and `nextForceRef`, both in the checksum, on a random stream of its
+own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
+
 ## War Cards
 
 Three times a match both sides are dealt three cards and keep one. The rules
 are pure functions in `warCards.ts`; the tick owns when a deal opens, what a
-pick does, and the two legends that act on a timer.
+pick does, and the legends that act on a timer.
 
 Everything here is lockstep state: hands are drawn from a dedicated seeded
 stream ([[online-play#Determinism foundation]]), a pick travels as a sim command,

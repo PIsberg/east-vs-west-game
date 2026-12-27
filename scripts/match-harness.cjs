@@ -3,7 +3,7 @@
  * went, not how single units did (that is balance-harness.cjs).
  *
  *   node scripts/match-harness.cjs [--seeds=6] [--from=1] [--maps=COUNTRYSIDE,DESERT]
- *                                  [--mode=points|basehp] [--cards] [--jobs=4]
+ *                                  [--mode=points|basehp] [--cards] [--forces] [--jobs=4]
  *                                  [--url=http://localhost:3000/east-vs-west-game/]
  *                                  [--json=out.json] [--query=extra=url&params=1] [--units]
  *
@@ -19,6 +19,8 @@
  *   mp-lost  the side that reached match point first went on to lose
  *   trains   gold trains per match, how many of them were derailed, dollars of
  *            gold taken per match and the winner's share of it
+ *   forces   with --forces: how often a force of nature came, and how many units
+ *            of each side it killed, per match
  *
  * --units adds what every unit type did in all those matches together: how many
  * were bought, and the value it destroyed per dollar it cost (0.5 to 1.5 is
@@ -34,7 +36,7 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 }));
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
-const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER').split(',');
+const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER,VOLCANO').split(',');
 const SEEDS = Number(args.seeds || 6), FROM = Number(args.from || 1); // --seeds=20 --from=15: 15 to 34
 const JOBS = Number(args.jobs || 4);
 const MODE = args.mode || 'points';
@@ -51,7 +53,7 @@ const playMatch = async (map, seed) => {
     await page.setRequestInterception(true);
     page.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
     await page.evaluateOnNewDocument(() => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); });
-    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}${args.query ? '&' + args.query : ''}`, { waitUntil: 'load', timeout: 120000 });
+    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}${args.forces ? '&forces' : ''}${args.query ? '&' + args.query : ''}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 120000 });
     return await page.evaluate(async (limit, basehp) => {
       // Nobody is watching: drawing the battle in software costs more than playing it
@@ -67,12 +69,12 @@ const playMatch = async (map, seed) => {
         }
         await new Promise(r => setTimeout(r, 0));
       } while (!s.decided && s.simSec < limit);
-      return { track, end: s, train: window.__ewDebug.train?.(), types: window.__ewDebug.typeStats };
+      return { track, end: s, train: window.__ewDebug.train?.(), force: window.__ewDebug.force?.(), types: window.__ewDebug.typeStats };
     }, LIMIT_SEC, MODE === 'basehp');
   } finally { await browser.close(); }
 };
 
-const digest = ({ track, end, train }) => {
+const digest = ({ track, end, train, force }) => {
   const last = track[track.length - 1];
   const winner = !end.decided ? null : last.w > last.e ? 'WEST' : 'EAST';
   const sign = winner === 'EAST' ? -1 : 1;
@@ -94,6 +96,7 @@ const digest = ({ track, end, train }) => {
     trains: train?.runs ?? 0, derailed: train?.derailed ?? 0, crushed: train?.crushed ?? 0,
     gold: train ? train.robbed.WEST + train.robbed.EAST : 0,
     winnerGold: train && winner ? train.robbed[winner] : 0,
+    forces: force?.came ?? 0, forceW: force?.killed.WEST ?? 0, forceE: force?.killed.EAST ?? 0,
   };
 };
 
@@ -120,7 +123,8 @@ const digest = ({ track, end, train }) => {
       String(Math.round(mean(r, 'sec'))).padStart(5), mean(r, 'loser').toFixed(0).padStart(6), mean(r, 'leads').toFixed(1).padStart(6),
       mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9),
       mean(r, 'trains').toFixed(1).padStart(8), (100 * mean(r, 'derailed') / Math.max(0.01, mean(r, 'trains'))).toFixed(0).padStart(7) + '%', ('$' + Math.round(mean(r, 'gold'))).padStart(6),
-      (100 * mean(r, 'winnerGold') / Math.max(1, mean(r, 'gold'))).toFixed(0).padStart(6) + '%'].join(' '));
+      (100 * mean(r, 'winnerGold') / Math.max(1, mean(r, 'gold'))).toFixed(0).padStart(6) + '%',
+      ...(args.forces ? [`   ${mean(r, 'forces').toFixed(1)} forces, killed W ${mean(r, 'forceW').toFixed(1)} E ${mean(r, 'forceE').toFixed(1)}`] : [])].join(' '));
   }
   if (args.units) {
     // One purchase puts several men on the field: a squad is 3, a paradrop 4

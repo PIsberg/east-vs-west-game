@@ -9,7 +9,7 @@
  * exactly how it would land in production: as a desynced match.
  *
  * Method: two pages load ?spectate&seed=N (CPU vs CPU exercises combat, the
- * CPU commanders, weather, supply drops, captures, War Cards — everything), plus two
+ * CPU commanders, weather, supply drops, captures, War Cards, forces of nature: everything), plus two
  * spawns scheduled through the tick-stamped input pipeline at fixed ticks to
  * exercise the command path. The engine records a full-state FNV-1a hash
  * every 300 ticks (__ewDebug.checksums); the pages run at whatever wall rate
@@ -52,7 +52,7 @@ const SCHEDULED = [
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-    await p.goto(BASE + `?spectate&cards&seed=${SEED}&map=${MAP}&speed=6`,
+    await p.goto(BASE + `?spectate&cards&forces&seed=${SEED}&map=${MAP}&speed=6`,
       { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 });
     await p.evaluate((sched) => {

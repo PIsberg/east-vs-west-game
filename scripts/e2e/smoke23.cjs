@@ -19,6 +19,8 @@
  *   5. A modified client cannot command the other side or crash it: forged and
  *      malformed commands sent by the guest are dropped before the host's sim, and the sim itself sets prices and
  *      placement, so a unit cannot be had free or delivered to the enemy edge.
+ *   6. The end sounds right on both machines: a fanfare for the winner, a
+ *      lament for the loser (who used to get the fanfare as well).
  *
  * Loopback = BroadcastChannel, so both pages MUST share one browser process;
  * the throttling-disable flags keep the background page's timers honest.
@@ -53,6 +55,11 @@ const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
     p.on('pageerror', e => errors.push(`${role}: ${String(e).slice(0, 200)}`));
     await p.evaluateOnNewDocument((prefs, asym) => {
       localStorage.setItem('ewv-asym', asym);
+      // Every pitch anything is set to, as in smoke53
+      window.__tones = [];
+      const P = AudioParam.prototype, value = Object.getOwnPropertyDescriptor(P, 'value'), at = P.setValueAtTime;
+      Object.defineProperty(P, 'value', { ...value, set(v) { __tones.push(v); value.set.call(this, v); } });
+      P.setValueAtTime = function (v, t) { __tones.push(v); return at.call(this, v, t); };
       // Real matches go through PeerJS's binarypack, which turns an undefined
       // field into null; BroadcastChannel would keep it. Do the same here, or
       // this test passes while every purchase is lost over the internet.
@@ -175,6 +182,17 @@ const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
     took: window.__ewNet.scheduler.trace.filter(t => t.startsWith(`rx:s${step}n`)),
     desync: !!document.querySelector('[data-testid="desync-overlay"]'),
   }), forged.step);
+
+  // West wins. Each page in front in turn: sound needs a hand on the mouse first
+  const heard = {};
+  for (const [name, p] of [['host', host], ['guest', guest]]) {
+    await p.bringToFront();
+    await p.mouse.click(400, 300);
+    await p.evaluate(() => { __tones.length = 0; __ewDebug.winTeam('WEST'); });
+    await p.waitForSelector('[data-testid=end-screen]', { timeout: 60000 });
+    await new Promise(r => setTimeout(r, 400));
+    heard[name] = await p.evaluate(() => ({ fanfare: __tones.some(v => Math.abs(v - 1046.5) < 1), lament: __tones.some(v => Math.abs(v - 261.63) < 1) }));
+  }
   await b.close();
 
   const common = Object.keys(A.checksums).filter(t => t in B.checksums).map(Number).sort((x, y) => x - y);
@@ -183,6 +201,7 @@ const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
   console.log(`seeds            : ${A.seed} / ${B.seed}`);
   console.log(`host sees        : W[${A.west.join(',')}] E[${A.east.join(',')}]`);
   console.log(`guest sees       : W[${B.west.join(',')}] E[${B.east.join(',')}]`);
+  console.log(`the end          : ${JSON.stringify(heard)}`);
   console.log(`checkpoints      : ${common.length} common, ${mismatched.length} mismatched`);
 
   const fail = [];
@@ -203,6 +222,7 @@ const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
   if (after.smuggled.length) fail.push(`the guest fielded what it cannot buy: ${after.smuggled}`);
   if (after.took.length) fail.push(`the host accepted forged commands: ${after.took}`);
   if (after.desync) fail.push('forged commands desynced the match');
+  if (!heard.host.fanfare || heard.host.lament || heard.guest.fanfare || !heard.guest.lament) fail.push(`West won, so the host hears the fanfare and the guest the lament: ${JSON.stringify(heard)}`);
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
 
   if (fail.length) { console.error('FAIL\n - ' + fail.join('\n - ')); process.exit(1); }

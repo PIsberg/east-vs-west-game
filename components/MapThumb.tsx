@@ -22,6 +22,12 @@ const SCENES: Record<MapType, { sky: [string, string]; far: string; ground: stri
     <path d="M8 25 Q15 19 24 25Z M51 23 Q59 17 70 23Z" fill="#4c9a4a" />
     <path d="M28 25 H46" stroke="#8a5a33" strokeWidth="2" />
   </> },
+  [MapType.VOLCANO]: { sky: ['#4a3a4c', '#e59a63'], far: '#4a3c3b', ground: '#332c2a', art: <>
+    <path d="M36 7 Q30 2 38 -2 Q48 -4 52 1 Q58 4 48 8Z" fill="#5b5054" />
+    <path d="M14 24 L34 8 H46 L66 24Z" fill="#2a2221" />
+    <path d="M36 8 H44 L42 13 L45 18 L39 24 Q50 28 44 34 H32 Q38 28 34 24 L40 17 L38 12Z" fill="#ff6a1c" />
+    <path d="M39 9 L41 9 L40 13 L42.5 18 L37 24 Q46 28 40 34 H36 Q42 28 35.5 24 L41 17Z" fill="#ffd05a" />
+  </> },
   [MapType.WINTER]: { sky: ['#9db9d4', '#eef5fb'], far: '#b9cbdc', ground: '#e8f0f7', art: <>
     <path d="M34 15 Q30 20 38 24 T36 34 L46 34 Q48 28 44 23 T39 15Z" fill="#b5d9ee" />
     <path d="M10 27 l4.5 -13 4.5 13Z M57 28 l4.5 -13 4.5 13Z" fill="#2f5d52" />

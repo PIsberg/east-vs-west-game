@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { CARS, GOLD_CARS, SACKS_PER_WAGON, GoldTrain, Rail, railX } from '../goldTrain';
 import { Channel, channelsOf, ribbon } from './River';
-import { countryHeight } from './Landscape';
+import { countryHeight, TUNNEL } from './Landscape';
 import { Kit, type V3 } from './kit';
 import { mergeBufferGeometries } from 'three-stdlib';
 
@@ -188,6 +188,7 @@ const BALLAST: Record<MapType, { stone: string; sleeper: string }> = {
     [MapType.DESERT]: { stone: '#a5835a', sleeper: '#5a4128' },
     [MapType.ARCHIPELAGO]: { stone: '#a59a82', sleeper: '#54402b' },
     [MapType.WINTER]: { stone: '#8e99a6', sleeper: '#41372f' },
+    [MapType.VOLCANO]: { stone: '#7a716c', sleeper: '#2f2722' },
 };
 const GEO_SLEEPER = new THREE.BoxGeometry(14.5, 1, 2.8);
 const GEO_SLEEPER_FLAT = new THREE.PlaneGeometry(14.5, 2.8).rotateX(-Math.PI / 2).translate(0, 0.5, 0);
@@ -204,6 +205,13 @@ const poleGeo = () => new Kit()
 const bentGeo = () => new Kit()
     .box(1.7, 16, 1.7, '#4f3a26', [-6, -7, 0], [0, 0, -0.16]).box(1.7, 16, 1.7, '#4f3a26', [6, -7, 0], [0, 0, 0.16])
     .box(15, 1.6, 2, '#5d4530', [0, 0.1, 0]).box(15, 1, 1, '#5d4530', [0, -2.6, 0.4], [0, 0, 0.2])
+    .done();
+
+// Where the line runs into the volcano: a dressed stone mouth, black inside
+const portalGeo = () => new Kit()
+    .box(5, 30, 10, '#8b827c', [-13, 13, 0]).box(5, 30, 10, '#8b827c', [13, 13, 0]).box(34, 7, 11, '#9a918a', [0, 30, 0])
+    .box(40, 3, 13, '#6f6763', [0, 34.5, 0]).box(22, 27, 1, '#0b0908', [0, 13, -4])
+    .box(9, 14, 8, '#6f6763', [-20, 6, 1], [0, 0.25, 0.1]).box(9, 14, 8, '#6f6763', [20, 6, 1], [0, -0.25, -0.1])
     .done();
 
 export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainObject[], mapType: MapType, fx: 'high' | 'low' }) => {
@@ -228,18 +236,22 @@ export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainO
             return out;
         };
         const wet = (z: number) => sea && countryHeight(mapType, railX(rail, z), z, channels, rail) < -1.5;
+        // The volcano stands on the line: from where the slope is taller than a train it runs in a tunnel
+        let mouth = -20;
+        if (mapType === MapType.VOLCANO) while (mouth > -330 && countryHeight(mapType, railX(rail, mouth), mouth, channels, rail) < TUNNEL - 2) mouth -= 2;
         const jitter = (z: number) => Math.sin(z * 12.9898) * 0.5;
         // Poles on the side away from the river, or from the middle of the field
         const side = Math.sign(railX(rail, 275) - (channels.length === 1 ? channels[0].xAt(275) : 400)) || 1;
         return {
             bed, steel,
-            sleepers: along(7.4, z => z > -760 && z < 700, z => { d.position.y = 1.25; d.rotation.y += jitter(z) * 0.05; }),
-            poles: along(118, z => !wet(z) && (z < 70 || z > 470), (z, x) => { d.position.x = x + side * 21; d.rotation.z = jitter(z) * 0.08; }),
+            sleepers: along(7.4, z => z > (mapType === MapType.VOLCANO ? mouth : -760) && z < 700, z => { d.position.y = 1.25; d.rotation.y += jitter(z) * 0.05; }),
+            poles: along(118, z => !wet(z) && (z < 70 || z > 470) && (mapType !== MapType.VOLCANO || z > mouth + 14), (z, x) => { d.position.x = x + side * 21; d.rotation.z = jitter(z) * 0.08; }),
             bents: along(26, wet, () => {}),
             pole: poleGeo(), bent: bentGeo(),
+            portal: mapType === MapType.VOLCANO ? { geo: portalGeo(), at: [railX(rail, mouth), 0, mouth + 6] as [number, number, number], turn: Math.atan2(railX(rail, mouth + 2) - railX(rail, mouth - 2), 4) } : null,
         };
     }, [rail, channels, mapType, look]);
-    useEffect(() => () => { if (parts) [parts.bed, parts.steel, parts.pole, parts.bent].forEach(p => p.dispose()); }, [parts]);
+    useEffect(() => () => { if (parts) [parts.bed, parts.steel, parts.pole, parts.bent, ...(parts.portal ? [parts.portal.geo] : [])].forEach(p => p.dispose()); }, [parts]);
     if (!parts) return null;
     return (
         <group name="railway">
@@ -252,6 +264,7 @@ export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainO
             </mesh>
             <Many at={parts.poles} geo={parts.pole} shadow />
             <Many at={parts.bents} geo={parts.bent} />
+            {parts.portal && <mesh name="tunnel" geometry={parts.portal.geo} position={parts.portal.at} rotation={[0, parts.portal.turn, 0]} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={1} /></mesh>}
         </group>
     );
 }, (a, b) => a.mapType === b.mapType && a.fx === b.fx && a.terrain.find(t => t.type === 'rail')?.rail === b.terrain.find(t => t.type === 'rail')?.rail);

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
 import { MOOD } from './Weather';
+import { Embers, LavaFlow, LavaGlow } from './Lava';
 
 // ── Channels ────────────────────────────────────────────────────────────────
 // The engine lays a river as a column of segments a little longer than the
@@ -275,10 +276,13 @@ const BANK: Partial<Record<MapType, { color: string; reach: number }>> = {
     [MapType.DESERT]: { color: '#a3773f', reach: 22 },
     [MapType.ARCHIPELAGO]: { color: '#d8bd84', reach: 24 },
     [MapType.WINTER]: { color: '#b4c6d4', reach: 16 },
+    [MapType.VOLCANO]: { color: '#191211', reach: 26 },
 };
 
 // Where the straits of the archipelago open into the sea
 const COAST_NORTH = -20, COAST_SOUTH = 510;
+// and where the volcano's own stream meets the river (Lava.tsx)
+const SPRING = -100;
 
 // Slabs on a continuous footing: it was a row of loose blocks with daylight
 // between them, which from above read as a flight of stairs.
@@ -307,11 +311,15 @@ const CityWall = ({ x, width }: { x: number, width: number }) => {
 export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: TerrainObject[], mapType: MapType }) => {
     const channels = channelsOf(terrain);
     const parts = useMemo(() => {
-        const sea = mapType === MapType.ARCHIPELAGO;
-        const bank = BANK[mapType];
+        const sea = mapType === MapType.ARCHIPELAGO, lava = mapType === MapType.VOLCANO;
+        const bank = BANK[mapType], from = sea ? COAST_NORTH : lava ? SPRING : undefined, to = sea ? COAST_SOUTH : undefined;
         return channels.map(ch => ({
-            water: sheet(ch, sea ? COAST_NORTH : undefined, sea ? COAST_SOUTH : undefined),
-            bank: bank ? banks(ch, bank.color, bank.reach, sea ? COAST_NORTH : undefined, sea ? COAST_SOUTH : undefined) : null,
+            water: sheet(ch, from, to),
+            bank: bank ? banks(ch, bank.color, bank.reach, from, to) : null,
+            glow: lava ? ribbon(ch, [
+                { d: -ch.width / 2 - 62, y: 0.1, a: 0 }, { d: -ch.width / 2 - 18, y: 0.1, a: 0.28 }, { d: -ch.width / 2 + 5, y: 0.1, a: 1 },
+                { d: ch.width / 2 - 5, y: 0.1, a: 1 }, { d: ch.width / 2 + 18, y: 0.1, a: 0.28 }, { d: ch.width / 2 + 62, y: 0.1, a: 0 },
+            ], new THREE.Color('#ff5a14'), -20, to) : null,
         }));
     }, [channels, mapType]);
 
@@ -333,7 +341,9 @@ export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: Terrai
                             <meshStandardMaterial vertexColors transparent depthWrite={false} roughness={1} />
                         </mesh>
                     )}
-                    {mapType === MapType.DESERT ? (
+                    {p.glow ? (
+                        <group name="lava"><LavaGlow geo={p.glow} /><LavaFlow geo={p.water} width={channels[i].width} /><Embers channel={channels[i]} n={150} /></group>
+                    ) : mapType === MapType.DESERT ? (
                         <mesh geometry={p.water} renderOrder={-1} receiveShadow>
                             <meshStandardMaterial map={bedTexture('silt')} roughness={1} />
                         </mesh>
