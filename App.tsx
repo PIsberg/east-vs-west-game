@@ -191,7 +191,7 @@ const App: React.FC = () => {
   const [stood, setStood] = useState({ wave: 0, before: 0 }); // how far the endless one just fought got
   const [opsOpen, setOpsOpen] = useState(false);
   // Recent battle results, written by GameCanvas at game over
-  const [history] = useState<{ when: number, map: string, mode: string, winner: string, w: number, e: number, dur: number, spectate?: boolean }[]>(() => {
+  const [history] = useState<{ when: number, map: string, mode: string, winner: string, w: number, e: number, dur: number, spectate?: boolean, op?: string, how?: string }[]>(() => {
     try { return JSON.parse(localStorage.getItem('ewv-history') || '[]'); } catch { return []; }
   });
   const [fx, setFx] = useState<'high' | 'low'>(() => {
@@ -1146,7 +1146,7 @@ const App: React.FC = () => {
                     const ago = mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
                     return (
                       <span key={i} title={`${Math.floor(h.dur / 60)}m ${h.dur % 60}s${h.spectate ? ', computer against computer' : ''}`} className="flex-1 rounded-md bg-black/40 px-2 py-1 text-center text-stone-300">
-                        <b className={h.winner === 'WEST' ? 'text-blue-400' : cb ? 'text-amber-400' : 'text-red-400'}>{h.winner === 'WEST' ? 'West' : 'East'}</b>{` ${h.w}:${h.e} ${h.map === 'ARCHIPELAGO' ? 'Islands' : h.map[0] + h.map.slice(1).toLowerCase()}, ${ago}`}
+                        <b className={h.winner === 'WEST' ? 'text-blue-400' : cb ? 'text-amber-400' : 'text-red-400'}>{h.op ?? (h.winner === 'WEST' ? 'West' : 'East')}</b>{h.op ? ` ${h.how}, ${ago}` : ` ${h.w}:${h.e} ${h.map === 'ARCHIPELAGO' ? 'Islands' : h.map[0] + h.map.slice(1).toLowerCase()}, ${ago}`}
                       </span>
                     );
                   })}

@@ -1098,6 +1098,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         e: stand(Team.EAST),
         dur: fought,
         spectate: cpuRef.current.teams.length === 2,
+        ...(operation ? { op: operation.name, how: operation.endless ? `wave ${opRef.current!.run.wave}` : gameOver === Team.WEST ? 'won' : 'lost' } : {}),
       };
       const hist = JSON.parse(localStorage.getItem('ewv-history') || '[]');
       hist.unshift(rec);
@@ -1109,9 +1110,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // end screen come. The sim has stopped by now, so this loop is all that moves
   // the particles. Any key or click skips it.
   const [ended, setEnded] = useState(false);
+  // Did whoever sits at this screen lose? In hotseat and spectate there is nobody to ask
+  const iLost = !!gameOver && (localTeam ? gameOver !== localTeam : cpuTeams.length === 1 && gameOver === cpuTeams[0]);
+  // An order that failed on time or on trucks leaves the headquarters standing: nothing to blow up
+  const stillStands = !!gameOver && !!operation && gameOver === Team.EAST && baseHPRef.current[Team.WEST] > 0;
   useEffect(() => {
     if (!gameOver || ended) return;
     const lost = gameOver === Team.WEST ? Team.EAST : Team.WEST;
+    if (stillStands) { setEnded(true); return; }
     if (document.hidden) { hqRef.current[lost] = 4; setEnded(true); return; }
     for (const u of unitsRef.current) u.vel = { x: 0, y: 0 }; // nobody runs on the spot
     const blasts = [[350, 1], [750, 1], [1200, 4], [1600, 2], [2050, 1], [2600, 1]];
@@ -1137,8 +1143,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [gameOver, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!ended) return;
-    if (!cpuRef.current.teams.includes(gameOver!) || cpuRef.current.teams.length === 2) soundService.playVictorySound();
-    else soundService.playDefeatSound();
+    if (iLost) soundService.playDefeatSound();
+    else soundService.playVictorySound();
     onEnded?.(gameOver!);
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -7321,7 +7327,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         throes={throesRef.current}
         tickRef={tickCountRef}
         hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
-        finale={gameOver ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
+        finale={gameOver && !stillStands ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
         smokes={smokesRef.current}
         selectedIds={selectedIds}
         fx={fx}
@@ -7431,7 +7437,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       {/* The veil covers the whole window and scrolls: boxed to the canvas, the
           heading and both buttons fell outside it on phones. */}
-      {gameOver && !ended && (
+      {gameOver && !ended && !stillStands && (
         <div data-testid="finale" className="absolute inset-0 z-[55] pointer-events-none flex flex-col justify-between">
           <div className="finale-bar h-[11%] bg-black" />
           <div className="finale-bar h-[17%] bg-black flex items-center justify-center font-display font-bold uppercase tracking-[0.25em] text-stone-100 text-center" style={{ fontSize: compact ? 14 : 26 }}>
@@ -7444,7 +7450,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       )}
       {gameOver && ended && (
         <div className="debrief-veil fixed inset-0 z-[60] flex bg-black/80 backdrop-blur-sm overflow-y-auto">
-          {!(cpuTeams.length === 1 && gameOver === cpuTeams[0]) && (!localTeam || gameOver === localTeam) &&
+          {!iLost &&
             <Fireworks colors={gameOver === Team.WEST ? ['#60a5fa', '#93c5fd', '#fbbf24'] : [cb ? '#fbbf24' : '#f87171', '#fca5a5', '#fbbf24']} />}
           <div data-testid="end-screen" className={`relative m-auto flex flex-col items-center hud-panel border-2 border-amber-500/50 rounded-xl ${compact ? 'gap-2 p-3' : 'gap-4 p-6'}`}>
             <div className={`flex items-baseline justify-center ${compact ? 'gap-4' : 'flex-col items-center gap-2'}`}>

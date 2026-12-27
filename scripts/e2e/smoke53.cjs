@@ -15,6 +15,7 @@
  *   - A result that is not kept, a try that is not counted, or a mission that
  *     writes over the settings of the menu.
  *   - A medal for a comeback nobody had to make.
+ *   - A fanfare for a defeat, or a headquarters blown up that nobody touched.
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
@@ -32,6 +33,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await p.setRequestInterception(true);
     p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
     await p.evaluateOnNewDocument((prefs, log) => {
+      // Every pitch anything is set to: the fanfare ends on a high C, the lament on the one below middle
+      window.__tones = [];
+      const P = AudioParam.prototype, value = Object.getOwnPropertyDescriptor(P, 'value'), at = P.setValueAtTime;
+      Object.defineProperty(P, 'value', { ...value, set(v) { __tones.push(v); value.set.call(this, v); } });
+      P.setValueAtTime = function (v, t) { __tones.push(v); return at.call(this, v, t); };
+      new MutationObserver(() => { if (document.querySelector('[data-testid=finale]')) window.__finale = true; }).observe(document, { childList: true, subtree: true });
       if (!localStorage.getItem('ewv-prefs')) localStorage.setItem('ewv-prefs', prefs);
       if (log && !localStorage.getItem('ewv-operations')) localStorage.setItem('ewv-operations', log);
       for (const [k, v] of Object.entries({ 'ewv-hint-troopctl': '1', 'ewv-music': '0', 'ewv-fx': 'low' })) localStorage.setItem(k, v);
@@ -93,6 +100,20 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const card = await p.waitForSelector('[data-testid=operation-result]').then(e => e.evaluate(n => n.dataset.stars));
     const log = await p.evaluate(() => JSON.parse(localStorage.getItem('ewv-operations')));
     check(card === '0' && log.line.tries === 1 && log.line.stars === 0, `a lost one: ${card} stars, ${JSON.stringify(log)}`);
+    await done();
+  }
+  // Time up with nobody through: a lament, no fireworks, and a headquarters that still stands
+  for (const won of [false, true]) {
+    const { p, done } = await open('?op=robbery');
+    await ready(p);
+    await p.mouse.click(600, 400); // sound needs a hand on the mouse first
+    await p.evaluate(won => { if (won) __ewDebug.winTeam('WEST'); else while (!op().over && go(0).simSec < 400) { __ewDebug.kill('EAST'); go(75); } __tones.length = 0; }, won);
+    await p.waitForSelector('[data-testid=end-screen]');
+    await new Promise(r => setTimeout(r, 400));
+    const e = await p.evaluate(() => ({ finale: !!window.__finale, high: __tones.some(v => Math.abs(v - 1046.5) < 1), low: __tones.some(v => Math.abs(v - 261.63) < 1), title: document.querySelector('[data-testid=end-screen] h2').textContent.trim(), rec: JSON.parse(localStorage.getItem('ewv-history'))[0] }));
+    out[won ? 'wonEnd' : 'lostEnd'] = e;
+    check(e.finale === won && e.high === won && e.low === !won && e.title === (won ? 'VICTORY' : 'DEFEAT'), `the end of a ${won ? 'won' : 'lost'} mission: ${JSON.stringify(e)}`);
+    check(e.rec.op === 'The Great Train Robbery' && e.rec.how === (won ? 'won' : 'lost'), `in the list of battles: ${JSON.stringify(e.rec)}`);
     await done();
   }
   // One of each kind of order, straight from its address

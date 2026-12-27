@@ -14,6 +14,7 @@
 - In a mission the scoreboard makes room for the order: what is left of the headquarters, how far along you are, the clock and the next wave.
 - The end screen says which stars you got and what they were for, gives a hint after a defeat, and leads to the next one.
 - A sixteenth medal for winning all eight.
+- The loser of an online match no longer hears the victory fanfare.
 
 ## Bosses (December 2026)
 
