@@ -144,6 +144,7 @@ export interface Unit {
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
   scored?: boolean;       // broke through: leaves the field this tick without dying
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
+  tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
@@ -275,6 +276,7 @@ export interface GameState {
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
+  op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; left: number | null; next: number | null }; // the special operation being fought (operations.ts)
   bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)

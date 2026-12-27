@@ -7,7 +7,8 @@
  *     only shows when it is on). At 1200px the West button used to sit off the
  *     left edge, where nothing can scroll to it.
  *   - Deploy lies fully inside the window without scrolling, at every size.
- *   - The four boxes on the right share both edges. They used to have four widths.
+ *   - The four rows on the right share both edges. They used to have four widths.
+ *     The second is two boxes, equally wide, that fill it from end to end.
  *   - A click beside the panels does nothing. It used to start the battle, with
  *     whatever was selected.
  *   - A browser that has never played deploys against a computer opponent. The
@@ -44,12 +45,14 @@ const SIZES = [[1920, 1080], [1400, 860], [1200, 760], [1024, 768], [844, 390]];
     if (cut.length) fails.push(`${w}x${h}, CPU ${cpuLevel}: outside the window: ${cut.join(', ')}`);
     const lay = await p.evaluate(() => {
       const d = Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).getBoundingClientRect();
-      const boxes = ['daily-card', 'campaign-btn', 'challenges', 'online-panel'].map(t => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect());
+      const box = t => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect();
+      const boxes = ['daily-card', 'modes-row', 'challenges', 'online-panel'].map(box), [ops, war] = ['operations-btn', 'campaign-btn'].map(box);
       const spread = k => Math.round(Math.max(...boxes.map(r => r[k])) - Math.min(...boxes.map(r => r[k])));
-      return { deploy: [Math.round(d.top), Math.round(d.bottom)], left: spread('left'), right: spread('right') };
+      return { deploy: [Math.round(d.top), Math.round(d.bottom)], left: spread('left'), right: spread('right'), pair: [ops.left - boxes[1].left, boxes[1].right - war.right, ops.width - war.width, ops.height - war.height].map(Math.round) };
     });
     if (lay.deploy[0] < 0 || lay.deploy[1] > h) fails.push(`${w}x${h}, CPU ${cpuLevel}: Deploy at ${lay.deploy.join('..')} is not in view`);
     if (lay.left > 1 || lay.right > 1) fails.push(`${w}x${h}: the boxes on the right differ by ${lay.left} and ${lay.right} px at their edges`);
+    if (lay.pair.some(d => Math.abs(d) > 1)) fails.push(`${w}x${h}: Operations and Campaign do not share their row evenly: ${lay.pair}`);
     if (w === 1400 && cpuLevel === 'normal') {
       await p.mouse.click(20, h - 20);
       await new Promise(r => setTimeout(r, 1500));

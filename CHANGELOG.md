@@ -1,5 +1,13 @@
 # Changelog
 
+## Special Operations (December 2026)
+
+- **Eight battles with an order of their own.** Hold a road against seven waves, rob the gold trains against the clock, bring trucks past a sandworm, stop a Leviathan before it crosses the middle, shoot down four airships, hold one flag, silence the guns in the caldera, and at the end survive both bosses at once. Three stars each, 24 in all; every one you win opens another.
+- **The enemy follows a script, not a commander.** Waves are announced, come behind a barrage on whoever waits at their edge, and come sooner when the field is clear. What breaks through damages your headquarters.
+- In a mission the scoreboard makes room for the order: what is left of the headquarters, how far along you are, the clock and the next wave.
+- The end screen says which stars you got and what they were for, gives a hint after a defeat, and leads to the next one.
+- A sixteenth medal for winning all eight.
+
 ## Bosses (December 2026)
 
 - **The Zeppelin.** An airship 80 meters long that drifts to wherever your troops stand thickest and drops a bomb on them every half second. Rifles and tanks cannot reach it; anti-air, fighters and helicopters can. Below a third of its gas it burns, and then it comes down on whoever is under it.

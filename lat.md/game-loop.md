@@ -54,6 +54,19 @@ The line and the numbers are pure functions in `goldTrain.ts`; the state is
 drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
 smoke38.
 
+## Special operations
+
+Battles with an order of their own. Nobody commands the East: a script sends it
+in waves and says when the order is carried out or lost.
+
+`operations.ts` is pure: `direct` gets one look at the field a few times a
+second and answers with the wave that is due and how the order stands.
+`lookAtOp` in the tick builds that look and puts the answer on the field.
+Waves come behind the same barrage as [[game-loop#Counter-offensives]], and
+three of the eight bring [[game-loop#The bosses]]. State is `opRef`; local play
+only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
+`OrderPanel` in `components/BattleHud.tsx`. Covered by smoke53.
+
 ## The bosses
 
 Two units nobody can buy: a land battleship and an airship. They break down in

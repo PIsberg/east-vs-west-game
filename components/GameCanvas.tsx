@@ -13,6 +13,7 @@ import {
   type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
   SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
 } from '../goldTrain';
+import { LOOK_TICKS, OUTPOST, WAVE_SURGE_MS, direct, muster, newRun, type Operation, type Run, type Sight, type Standing, type Verdict as OpVerdict } from '../operations';
 import {
   BOMB, BOSSES, CARD_ZEPPELIN_HP, CRUSH_FOOT, CRUSH_MACHINE, LEVIATHAN_CRUSH, MAIN_GUN_TIRED, THROES_POP, THROES_TICKS, ZEPPELIN_ALT, ZEPPELIN_BURN, ZEPPELIN_LINGER,
   bossStage, gunsOf, isBoss, plateMult, zeppelinDrift, type BossType, type Gun, type Throes,
@@ -514,6 +515,7 @@ interface GameCanvasProps {
   onGameOver?: (winner: Team, durSec: number, report: BattleReport | null) => void; // report: null when no single human fought it
   startCards?: WarCardId[]; // war gear both sides open with (Daily Operation)
   briefing?: { title: string; sub: string }; // headline as the battle opens
+  operation?: Operation; // a script commands the East and says when it is over (operations.ts)
   rematchAs?: string; // what the Rematch button leaves for App to read after the reload
   debrief?: React.ReactNode; // App's half of the end screen (service record)
   moneyMultByTeam?: Partial<Record<Team, number>>; // opening-funds handicap per side (overrides startMoneyMult)
@@ -605,6 +607,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   onEnded,
   startCards,
   briefing,
+  operation,
   rematchAs,
   debrief,
   moneyMultByTeam,
@@ -930,7 +933,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const playedSec = () => Math.round(tickCountRef.current / (60 * GAME_TEMPO));
   // Score-over-time samples for the victory-screen timeline (one every ~5s)
   const scoreHistoryRef = useRef<{ t: number, w: number, e: number }[]>([]);
-  const baseHPRef = useRef({ [Team.WEST]: BASE_HP, [Team.EAST]: BASE_HP });
+  // A special operation: the script's own state, and what it last said. Local
+  // play only, so not in the checksum.
+  const opRef = useRef<{ op: Operation, run: Run, gone: Sight['gone'], seen: number, standing: Standing, next: number | null, over: OpVerdict | null } | null>(
+    operation ? { op: operation, run: newRun(), gone: [], seen: 0, standing: { done: 0, note: operation.goal }, next: null, over: null } : null);
+  const wholeBase = operation?.line ?? BASE_HP; // what the player's headquarters starts with
+  const baseHPRef = useRef({ [Team.WEST]: wholeBase, [Team.EAST]: BASE_HP });
   const gameModeRef = useRef<GameMode>(gameMode);
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const stancesRef = useRef<Record<Team, Stance>>(stances);
@@ -1064,17 +1072,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (human) {
       const foe = human === Team.WEST ? Team.EAST : Team.WEST;
       const mode = gameModeRef.current;
-      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? BASE_HP : WIN_SCORE;
+      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? wholeBase : WIN_SCORE;
       report = {
         won: gameOver === human, map: mapType, mode,
         durSec: fought,
-        shutout: mode === 'basehp' ? baseHPRef.current[human] >= BASE_HP : scoreRef.current[foe] === 0,
-        worstDeficit: Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
+        shutout: mode === 'basehp' ? baseHPRef.current[human] >= wholeBase : scoreRef.current[foe] === 0,
+        worstDeficit: opRef.current ? 0 : Math.max(0, ...scoreHistoryRef.current.map(s => (human === Team.WEST ? s.e - s.w : s.w - s.e) / whole)),
         kills: Object.values(typeStatsRef.current[human].kills).reduce((n, k) => n + k, 0),
         bestStreak: streakRef.current[human].best,
         heroKills: heroRef.current[human]?.kills ?? 0,
         wheelKills: wheelKillsRef.current[human],
         foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
+        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen' } } : {}),
       };
     }
     onGameOver?.(gameOver, fought, report);
@@ -1622,13 +1631,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const matchPointRef = useRef<Record<Team, number | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   // 0..1 progress toward winning, comparable across points and base-HP modes
   const winProgress = (team: Team) => gameModeRef.current === 'basehp'
-    ? 1 - baseHPRef.current[team === Team.WEST ? Team.EAST : Team.WEST] / BASE_HP
+    ? 1 - baseHPRef.current[team === Team.WEST ? Team.EAST : Team.WEST] / (team === Team.EAST ? wholeBase : BASE_HP)
     : scoreRef.current[team] / WIN_SCORE;
   // The rule the tick ends a match by, read straight from sim state. `gameOver`
   // is React state and only catches up on the next render, which is too late for
   // a caller that runs many ticks in one go.
   const matchDecided = () => {
-    if (gameOverRef.current) return true;
+    if (gameOverRef.current || opRef.current?.over) return true;
     if (gameModeRef.current === 'ctf') {
       const held = (t: Team) => ctfFlagsRef.current.filter(f => f.owner === t).length;
       return tickCountRef.current >= CTF_DURATION_TICKS && held(Team.WEST) !== held(Team.EAST);
@@ -1680,13 +1689,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // The reserves go in: shells on whoever stands in our half, then a battle
   // group that arrives together, with the rally surge on top.
-  const counterAttack = (team: Team) => {
+  // Shells on whoever of the enemy stands within `reach` of the team's own edge
+  const barrage = (team: Team, reach: number): Vector2D[] => {
     const foe = team === Team.WEST ? Team.EAST : Team.WEST;
     const depth = (x: number) => team === Team.WEST ? x : CANVAS_WIDTH - x;
     const B = COUNTER_BARRAGE;
     const marks: Vector2D[] = [];
     unitsRef.current
-      .filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && depth(u.position.x) < B.reach)
+      .filter(u => u.team === foe && u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && depth(u.position.x) < reach)
       .sort((a, b) => depth(a.position.x) - depth(b.position.x))
       .forEach(u => {
         if (marks.length < B.shells && marks.every(m => Math.hypot(m.x - u.position.x, m.y - u.position.y) > 30)) marks.push({ ...u.position });
@@ -1700,6 +1710,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         customDamage: B.damage, customRadius: B.radius, sparesWorks: true,
       });
     });
+    if (marks.length) soundService.playRocketSound(marks[0].x);
+    return marks;
+  };
+  const counterAttack = (team: Team) => {
+    barrage(team, COUNTER_BARRAGE.reach);
     const edge = team === Team.WEST ? 30 : CANVAS_WIDTH - 30;
     for (const type of COUNTER_FORCE) {
       if (!factionAllowed(team, type, asymOnRef.current) || bannedRef.current?.[team]?.includes(type)) continue;
@@ -1716,8 +1731,56 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     cue('counter', team);
     pushEvent('command', `${teamName(team)} launches a counter-offensive`, team);
     soundService.playRallySound();
-    if (marks.length) soundService.playRocketSound(marks[0].x);
     particlesRef.current.push({ id: generateId(), position: { x: edge, y: (HORIZON_Y + CANVAS_HEIGHT) / 2 }, life: 24, color: team === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171', size: 150, isShockwave: true });
+  };
+
+  const field = (groups: Parameters<typeof muster>[0]) => {
+    const squads = new Map<number, string>();
+    for (const a of muster(groups, srand, opRef.current?.op.crowd)) {
+      if (a.squad !== null && !squads.has(a.squad)) squads.set(a.squad, simId());
+      spawnUnit(a.team, a.type, { absolutePos: { x: a.x, y: a.y }, squadId: a.squad === null ? undefined : squads.get(a.squad), free: true, hp: a.hp });
+      const u = unitsRef.current[unitsRef.current.length - 1];
+      u.tag = a.tag;
+      if (a.hold) u.orders = 'hold';
+      if (u.type === UnitType.BUNKER) { u.buildUntil = undefined; u.health = u.maxHealth; } // it has been there for years
+    }
+  };
+  const opState = (): GameState['op'] => {
+    const m = opRef.current;
+    if (!m) return undefined;
+    const { op, standing } = m;
+    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next };
+  };
+  const lookAtOp = () => {
+    const m = opRef.current!, op = m.op, sec = simNow() / 1000;
+    if (tickCountRef.current === 1 && op.field) field(op.field);
+    const sight: Sight = {
+      sec, flag: captureRef.current.owner, robbed: trainStatsRef.current.robbed[Team.WEST], line: baseHPRef.current[Team.WEST], gone: m.gone,
+      // Whoever sits in a house is off the field's list, and still here
+      men: [...unitsRef.current, ...terrainRef.current.flatMap(b => (b.garrisonUnits ?? []).map(u => ({ ...u, position: { x: b.x, y: b.y } })))]
+        .filter(u => u.health > 0).map(u => ({ type: u.type, team: u.team, x: u.position.x, y: u.position.y, tag: u.tag })),
+      bosses: throesRef.current.length + unitsRef.current.filter(u => u.team === Team.EAST && u.health > 0 && isBoss(u.type)).length,
+    };
+    m.seen = sight.men.filter(u => u.team === Team.EAST).length;
+    const d = direct(op, m.run, sight, srand);
+    m.run = d.run; m.standing = d.standing; m.next = d.next;
+    if (op.trains !== undefined && !trainRef.current) nextTrainRef.current = Math.min(nextTrainRef.current, tickCountRef.current + op.trains * 60 * GAME_TEMPO);
+    if (d.send) {
+      // Nobody waits for them at their own edge: the guns behind it see to that
+      if (barrage(Team.EAST, op.shells ?? OUTPOST).length) pushEvent('command', 'Their artillery covers the next wave', Team.EAST);
+      const surge = rallyRef.current[Team.EAST];
+      surge.until = Math.max(surge.until, simNow() + WAVE_SURGE_MS);
+      field(d.send.send);
+      if (d.send.weather) { weatherRef.current = d.send.weather[0]; weatherTimerRef.current = simNow() + d.send.weather[1] * 1000; }
+      if (d.send.pay) moneyRef.current[Team.WEST] += d.send.pay;
+      // A boss brings its own headline
+      if (!d.send.send.some(g => isBoss(g.type))) { callout(3, d.send.say, d.send.sub ?? '', Team.EAST); soundService.playRallySound(); }
+      pushEvent('command', `${d.send.say}${d.send.sub ? `: ${d.send.sub.toLowerCase()}` : ''}`, Team.EAST);
+    }
+    if (d.standing.over) {
+      m.over = d.standing.over;
+      setGameOver(m.over.won ? Team.WEST : Team.EAST);
+    }
   };
 
   // Put a card into play. Runs inside the tick only (input pipeline, the CPU's
@@ -2982,7 +3045,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (cardsOnRef.current && !gameOverRef.current) tickCards();
 
     for (const t of [Team.WEST, Team.EAST]) {
-      moneyRef.current[t] += MONEY_PER_TICK * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
+      moneyRef.current[t] += MONEY_PER_TICK * (opRef.current?.op.income ?? 1) * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
     }
 
     // Rally status computed once per tick, read in the unit loop
@@ -2995,7 +3058,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // 1. Score/base deficit (+1% income per point behind, cap +40%)
     // 2. Standing-army value deficit (up to +60%) — reacts to a wiped army long
     //    before the score reflects it, which is where snowballs actually start.
-    {
+    if (!opRef.current) {
       const lead = gameModeRef.current === 'basehp'
         ? baseHPRef.current[Team.WEST] - baseHPRef.current[Team.EAST]
         : scoreRef.current[Team.WEST] - scoreRef.current[Team.EAST];
@@ -3919,10 +3982,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           (counterRulesRef.current ? escalationAt(simNow()) : 1);
         const big = unit.colossus || isBoss(unit.type) || unit.type === UnitType.TANK;
         // 50% of cost comes back; full refunds let the winning side snowball
-        const refund = Math.floor(UNIT_CONFIG[unit.type].cost * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        // Under orders the far edge is often open, and a squad that got the half of its
+        // price for every man of it was a way to print money
+        const share = !opRef.current ? 1 : unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
+        const refund = Math.floor(UNIT_CONFIG[unit.type].cost / share * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        const spared = !!opRef.current && unit.team === Team.WEST; // nothing over there to damage
         if (gameModeRef.current === 'basehp') {
           const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
-          baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
+          if (!spared) baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
           if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
         } else {
           scoreRef.current[unit.team] += breakthroughValue;
@@ -3965,7 +4032,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         // Breakthrough feedback: the points it scored + the 50% refund
-        particlesRef.current.push({
+        if (!spared) particlesRef.current.push({
           id: generateId(),
           position: { x: unit.position.x, y: unit.position.y },
           velocity: { x: 0, y: 0.55 },
@@ -3992,6 +4059,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         moneyRef.current[unit.team] += refund;
         if (unit.byHand) callout(2, 'Driven home', `${teamName(unit.team)}: ${unit.type.replace(/_/g, ' ').toLowerCase()} through by hand`, unit.team);
         // Off the field, but not dead: the death pass must not bury it
+        if (unit.tag) opRef.current?.gone.push({ tag: unit.tag, type: unit.type, through: true, x: unit.position.x, sec: simNow() / 1000 });
         unit.scored = true;
         unit.health = 0;
       }
@@ -5658,6 +5726,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       breakThrough(unit);
     });
 
+    // @lat: [[lat.md/game-loop#Game loop#Special operations]]
+    // ── Special operations (operations.ts) ──────────────────────────────────
+    // The director looks a few times a second; what it answers is put on the field.
+    if (opRef.current && !opRef.current.over && !gameOverRef.current && tickCountRef.current % LOOK_TICKS === 1) lookAtOp();
+
     // @lat: [[lat.md/game-loop#Game loop#Match point]]
     // ── Match point / last stand ─────────────────────────────────────────────
     // Runs right after the only place score and base HP move. Sim state only
@@ -6288,6 +6361,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
+      if (u.tag) opRef.current?.gone.push({ tag: u.tag, type: u.type, through: false, x: u.position.x, sec: simNow() / 1000 });
       if (isBoss(u.type)) {
         const by = u.team === Team.WEST ? Team.EAST : Team.WEST;
         throesRef.current.push({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, vx: u.vel?.x ?? 0, vy: u.vel?.y ?? 0, rot: facingOf(u), at: tickCountRef.current });
@@ -6876,7 +6950,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -7084,6 +7158,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         crateList: () => cratesRef.current.map(c => ({ ...c })),
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
+        // The special operation: what the script has done, and how the order stands
+        op: () => opRef.current && { id: opRef.current.op.id, run: { ...opRef.current.run }, standing: { ...opRef.current.standing }, next: opRef.current.next, seen: opRef.current.seen, over: opRef.current.over, gone: [...opRef.current.gone], line: baseHPRef.current[Team.WEST] },
         // The bosses: what is on the field, and what is on its way down
         bosses: () => ({ up: unitsRef.current.filter(u => isBoss(u.type)).map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, hp: u.health, max: u.maxHealth, stage: u.bossStage ?? 0, vx: u.vel?.x ?? 0 })), throes: throesRef.current.map(t => ({ ...t })) }),
         // Forces of nature: the one at work, and callForce sends the next one now
@@ -7390,7 +7466,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   <div className="font-bold text-red-400 text-center uppercase">East</div>
                   <div className="text-stone-500 uppercase text-xs pt-0.5">{gameMode === 'basehp' ? 'Base HP' : 'Score'}</div>
                   <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.WEST] : scoreRef.current[Team.WEST]}</div>
-                  <div className="text-center font-mono">{gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
+                  <div className="text-center font-mono">{operation ? '—' : gameMode === 'basehp' ? baseHPRef.current[Team.EAST] : scoreRef.current[Team.EAST]}</div>
                   <div className="text-stone-500 uppercase text-xs pt-0.5">Units Built</div>
                   <div className="text-center font-mono">{statsRef.current[Team.WEST].built}</div>
                   <div className="text-center font-mono">{statsRef.current[Team.EAST].built}</div>
@@ -7430,7 +7506,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               <div className={`flex flex-col items-center ${compact ? 'gap-2 w-64' : 'gap-3 w-80'}`}>
                 {debrief}
                 {/* How the battle unfolded */}
-                {scoreHistoryRef.current.length >= 2 && !(compact && debrief) && (
+                {scoreHistoryRef.current.length >= 2 && !operation && !(compact && debrief) && (
                   <div className="flex flex-col items-center gap-1">
                     <TimelineGraph history={scoreHistoryRef.current} />
                     <div className="text-[9px] uppercase tracking-wider text-stone-500">{gameMode === 'basehp' ? 'Base HP' : 'Score'} over time</div>

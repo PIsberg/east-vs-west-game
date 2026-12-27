@@ -31,6 +31,22 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - The chips under the scoreboard show what each side has in play. Hover one to read it.
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
+### Special Operations
+Eight battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
+
+| Operation | The order | What makes it hard |
+| --- | --- | --- |
+| **Hold the Line** (Countryside) | Beat back seven waves | They come on every lane, and one of them comes in fog |
+| **The Great Train Robbery** (Winter) | Lift $700 off the trains in five minutes | Only men on foot carry gold, and the trains have guards |
+| **Worm Sign** (Desert) | Bring two of four trucks across | An ambush on the road, raiders from the dunes, and a sandworm that hears trucks |
+| **The Beast of Steel** (Urban) | Destroy the Leviathan | It drives through houses |
+| **Night of the Zeppelins** (Islands) | Bring down four airships | Rain hides them, and the army below needs an answer too |
+| **One Flag, One Hill** (Countryside) | Hold the middle flag for 150 seconds in all | It is the one place they all go |
+| **Into the Caldera** (Volcano) | Silence three heavy guns in seven minutes | Smoke grounds your planes, and only three crossings lead over the lava |
+| **Legends of War** (Winter) | Survive eight waves and both bosses | In the end both come at once |
+
+There are no nukes, war cards or gold trains in them, except where the order is about a train. All eight won earns a medal.
+
 ### Bosses
 Two machines nobody can buy. A headline announces them, a health bar under the scoreboard shows what is left, and at two thirds and one third of it something breaks: guns fall silent, fires start.
 
@@ -39,7 +55,7 @@ Two machines nobody can buy. A headline announces them, a health bar under the s
 | **Leviathan** (3200 HP, 25 points if it gets through) | Shells whatever stands thickest, rakes the rest with machine guns, shoots at aircraft and drives over everything in its way. On fire, it speeds up | A line of tanks on **Hold**, shooting together. Hits from behind do 2.8 times what they do in front |
 | **Zeppelin** (4800 HP, 15 points) | Drifts over your troops and bombs them. Only what flies or shoots at aircraft can reach it | Anti-air, fighters, helicopters. Keep everybody else spread out, and out from under it once it burns |
 
-Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card.
+Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card and in three of the Special Operations.
 
 ### Forces of Nature
 From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.
@@ -88,7 +104,7 @@ Turn them off with **Nature** on the menu. Challenges and Boot Camp are always p
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
 - **Boot Camp** (splash screen): a drill sergeant teaches the game in eight orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, take the wheel, break through. Every order can be skipped. It pays a medal and 75 XP once.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 15 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 16 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.

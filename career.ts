@@ -18,6 +18,7 @@ export interface BattleReport {
   heroKills: number;   // kills of the side's best single unit
   wheelKills?: number; // enemies destroyed from the driver's seat
   foeProgress: number; // how far the foe got, as a fraction of a win
+  op?: { stars: number; why: string; all?: boolean }; // a special operation, how it went, and whether that was the last of them
 }
 
 export interface Career {
@@ -45,8 +46,8 @@ const MAP_COUNT = Object.values(MapType).length;
 const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => boolean })[] = [
   { id: 'boot-camp', name: 'Boot Camp', icon: '🥾', how: 'Pass Boot Camp', earned: () => false }, // see graduate()
   { id: 'first-win', name: 'Baptism of Fire', icon: '🎖️', how: 'Win a battle', earned: r => r.won },
-  { id: 'shutout', name: 'Clean Sheet', icon: '🧹', how: 'Win without the enemy scoring once', earned: r => r.won && r.shutout && r.mode !== 'ctf' },
-  { id: 'lightning', name: 'Lightning War', icon: '⚡', how: 'Win in under 3 minutes', earned: r => r.won && r.durSec < 180 && r.mode !== 'ctf' },
+  { id: 'shutout', name: 'Clean Sheet', icon: '🧹', how: 'Win without the enemy scoring once', earned: r => r.won && r.shutout && r.mode !== 'ctf' && !r.op },
+  { id: 'lightning', name: 'Lightning War', icon: '⚡', how: 'Win in under 3 minutes', earned: r => r.won && r.durSec < 180 && r.mode !== 'ctf' && !r.op },
   { id: 'comeback', name: 'Never Say Die', icon: '🔥', how: 'Win after falling a quarter of the match behind', earned: r => r.won && r.worstDeficit >= 0.25 },
   { id: 'annihilation', name: 'Annihilator', icon: '💀', how: 'Score a 14-kill streak', earned: r => r.bestStreak >= 14 },
   { id: 'ace', name: 'Ace Maker', icon: '⭐', how: 'Raise a single unit to 12 kills', earned: r => r.heroKills >= 12 },
@@ -57,6 +58,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on every battlefield', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },
   { id: 'old-soldier', name: 'Old Soldier', icon: '🪖', how: 'Fight 25 battles', earned: (_r, c) => c.battles >= 25 },
+  { id: 'operative', name: 'Operative', icon: '🎯', how: 'Win all eight Special Operations', earned: r => !!r.op?.all },
   { id: 'dispatch', name: 'Dispatch Rider', icon: '📅', how: 'Win the Daily Operation on three days', earned: (_r, c) => c.dailies >= 3 },
 ];
 export const MEDALS: Medal[] = MEDAL_RULES;
@@ -88,7 +90,7 @@ export function rankOf(xp: number) {
 export interface Debriefing { before: Career; after: Career; gains: { label: string; xp: number }[]; medals: Medal[] }
 
 /** File one battle: the new record, what it paid and why, and any medals */
-export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDailyWin = false): Debriefing {
+export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDailyWin = false, operation?: string): Debriefing {
   const after: Career = {
     ...before,
     battles: before.battles + 1,
@@ -102,7 +104,7 @@ export function fileReport(before: Career, r: BattleReport, foe: Foe, firstDaily
   const medals = MEDAL_RULES.filter(m => !before.medals.includes(m.id) && m.earned(r, after, foe));
   after.medals = [...before.medals, ...medals.map(m => m.id)];
   const gains = [
-    { label: `${r.won ? 'Victory' : 'Battle fought'} vs ${foe === 'human' ? 'a human' : foe}`, xp: Math.round((r.won ? 100 : 40) * FOE_MULT[foe]) },
+    { label: operation ? `${operation}${r.won ? '' : ', not carried out'}` : `${r.won ? 'Victory' : 'Battle fought'} vs ${foe === 'human' ? 'a human' : foe}`, xp: Math.round((r.won ? 100 : 40) * FOE_MULT[foe]) },
     { label: `${r.kills} kills`, xp: Math.min(60, r.kills) },
     { label: `${after.streak} wins in a row`, xp: Math.min(50, Math.max(0, after.streak - 1) * 10) },
     { label: 'Daily Operation', xp: firstDailyWin ? DAILY_XP : 0 },

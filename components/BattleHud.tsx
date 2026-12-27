@@ -71,6 +71,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex justify-between ${compact ? 'top-8 w-[52%] px-2' : 'top-[56px] w-[56%] max-w-[660px] px-3'}`}>
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
       <div className={`flex flex-col items-center self-start mx-auto ${compact ? 'gap-0.5' : 'gap-1'}`}>
+      {gs.op && <div data-testid="op-note" title={gs.op.goal} className={`font-display font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded bg-black/70 text-amber-200 ${compact ? 'text-[8px] px-1.5' : 'text-[11px] px-2.5 py-0.5'}`}>{gs.op.note}</div>}
       {gs.bosses?.slice(0, 2).map(b => (
         <div key={b.id} data-testid="boss-bar" data-team={b.team} title={BOSSES[b.type].coming} className={`flex flex-col items-center rounded border border-white/20 bg-black/70 ${compact ? 'px-1.5 pb-0.5 w-32' : 'px-2.5 py-1 w-64'}`}>
           <div className={`flex w-full justify-between font-display font-bold uppercase tracking-[0.16em] whitespace-nowrap ${teamText(b.team, cb)} ${compact ? 'text-[8px]' : 'text-[11px]'}`}>
@@ -100,7 +101,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
       </div>
       <CardsInPlay gs={gs} team={Team.EAST} compact={compact} />
     </div>
-    <div
+    {gs.op ? <OrderPanel gs={gs} op={gs.op} compact={compact} /> : <div
       data-testid="scoreboard"
       className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center rounded-lg ${compact ? 'gap-1.5 px-2 py-0.5 w-[52%]' : 'gap-3 px-3 py-1 w-[56%] max-w-[660px]'}`}
       style={{ background: 'linear-gradient(180deg, rgba(12,10,9,0.78), rgba(12,10,9,0.5))', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}
@@ -118,8 +119,34 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
         )}
       </div>
       {side(Team.EAST)}
-    </div>
+    </div>}
     </>
+  );
+};
+
+/** In a special operation the order takes the scoreboard's place: what is left of
+ *  the headquarters on one side, how far along the order is on the other. */
+const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; compact: boolean }> = ({ gs, op, compact }) => {
+  const secs = Math.floor(op.left ?? (gs.simNowMs ?? 0) / 1000), low = op.left !== null && op.left < 30;
+  const bar = (id: string, frac: number, background: string, right: boolean, alarm: boolean, text: string) => (
+    <div className={`relative flex-1 rounded-sm overflow-hidden bg-black/60 border border-white/15 ${compact ? 'h-2' : 'h-3.5'} ${alarm ? 'bar-critical' : ''}`}>
+      <div data-testid={id} className="absolute inset-y-0" style={{ [right ? 'right' : 'left']: 0, width: `${Math.max(0, Math.min(1, frac)) * 100}%`, background, transition: 'width 450ms cubic-bezier(.2,.9,.3,1)' }} />
+      {!compact && <span className="absolute inset-y-0 px-1.5 flex items-center font-mono score-num text-[9px] font-bold text-white/90" style={{ [right ? 'left' : 'right']: 0, textShadow: '0 1px 2px #000' }}>{text}</span>}
+    </div>
+  );
+  const big = `score-num font-display font-bold leading-none text-center ${compact ? 'text-lg min-w-[1.6em]' : 'text-[30px] min-w-[1.7em]'}`;
+  return (
+    <div data-testid="op-panel" data-op={op.id} className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center rounded-lg ${compact ? 'gap-1.5 px-2 py-0.5 w-[52%]' : 'gap-3 px-3 py-1 w-[56%] max-w-[660px]'}`}
+      style={{ background: 'linear-gradient(180deg, rgba(12,10,9,0.78), rgba(12,10,9,0.5))', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}>
+      <span key={op.line} data-testid="op-line" title="Your headquarters" className={`score-pop ${big} ${teamText(Team.WEST)}`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{op.line}</span>
+      {bar('op-line-bar', op.line / op.lineMax, TEAM_BAR[Team.WEST], false, op.line < op.lineMax * 0.3, `$${Math.floor(gs.money[Team.WEST])}`)}
+      <div className="flex flex-col items-center leading-none">
+        <span data-testid="op-clock" className={`font-mono score-num font-bold ${low ? 'text-red-400' : 'text-stone-200'} ${compact ? 'text-[10px]' : 'text-sm'}`}>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
+        {!compact && <span className="font-display uppercase tracking-[0.18em] text-[9px] mt-0.5 whitespace-nowrap text-stone-400">{op.next !== null && op.next <= 12 ? `next in ${op.next}s` : op.left !== null ? 'left' : ' '}</span>}
+      </div>
+      {bar('op-done-bar', op.done, 'linear-gradient(180deg, #fde68a 0%, #f59e0b 45%, #b45309 100%)', true, false, '')}
+      <span className={`${big} text-amber-300`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{Math.floor(op.done * 100)}<span className={compact ? 'text-[9px]' : 'text-sm'}>%</span></span>
+    </div>
   );
 };
 
@@ -132,7 +159,7 @@ export const CalloutBanner: React.FC<{ gs: GameState; compact: boolean; cb: bool
   if (age > CALLOUT_MS || (gs.matchPoint && (gs.simNowMs ?? 0) - gs.matchPoint.since < 5000)) return null;
   const size = compact ? ['text-sm', 'text-base', 'text-lg', 'text-xl'] : ['text-xl', 'text-3xl', 'text-4xl', 'text-5xl'];
   return (
-    <div key={c.id} data-testid="callout" className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none text-center whitespace-nowrap callout-in`} style={{ top: (compact ? 36 : 74) + Math.min(2, gs.bosses?.length ?? 0) * (compact ? 18 : 40) }}>
+    <div key={c.id} data-testid="callout" className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none text-center whitespace-nowrap callout-in`} style={{ top: (compact ? 36 : 74) + Math.min(2, gs.bosses?.length ?? 0) * (compact ? 18 : 40) + (gs.op ? (compact ? 10 : 14) : 0) }}>
       <div className={`font-display font-bold uppercase tracking-[0.2em] leading-none ${size[c.tier] ?? size[0]} ${c.team ? teamText(c.team, cb) : 'text-amber-300'}`} style={{ textShadow: '0 2px 10px rgba(0,0,0,0.95), 0 0 24px currentColor' }}>
         {c.title}
       </div>
