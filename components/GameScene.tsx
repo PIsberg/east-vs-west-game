@@ -2961,6 +2961,7 @@ const ROCK_TONES: Record<MapType, [string, string, string]> = {
     [MapType.DESERT]: ['#b0794a', '#97623a', '#c08c5c'],
     [MapType.ARCHIPELAGO]: ['#857f72', '#746e61', '#968f80'],
     [MapType.WINTER]: ['#7f8b99', '#6e7a88', '#93a0ad'],
+    [MapType.VOLCANO]: ['#393334', '#2b2627', '#514745'],
 };
 interface TerrainItemProps { item: TerrainObject, itemState?: TerrainObject['state'], itemHealth?: number, itemOccupant?: Team | null, itemGarrison?: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }
 const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => {
@@ -2981,6 +2982,22 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
                         <meshStandardMaterial color="#292524" roughness={1} />
                     </mesh>
                     <RepairMarker />
+                </group>
+            );
+        }
+
+        // An arch of basalt nobody built, with boulders for a parapet
+        if (item.natural) {
+            return (
+                <group position={[item.x, 0.5, item.y]}>
+                    <mesh castShadow receiveShadow>
+                        <boxGeometry args={[width, 1.4, height]} />
+                        <meshStandardMaterial color="#5a504c" roughness={1} bumpMap={bumpTexture()} bumpScale={0.8} />
+                    </mesh>
+                    {[-1, 1].map(s => [-0.42, -0.2, 0.02, 0.23, 0.43].map((k, i) => (
+                        <mesh key={`${s}${i}`} position={[k * width, -0.6, s * (height / 2 + 1 + (i % 2) * 2)]} rotation={[0, i * 1.7 + s, 0]}
+                            scale={[8.5 + (i * 3) % 4, 4 + (i * 5 + s) % 3, 5 + (i % 3)]} castShadow receiveShadow geometry={GEO_BOULDER} material={shadedMat(i % 2 ? '#3a3333' : '#4a403d')} />
+                    )))}
                 </group>
             );
         }
@@ -3388,6 +3405,21 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
         } else if (item.state === 'broken') {
             rot = [Math.PI / 2, 0, seed % 3]; // Fallen
             yOffset = -5;
+        }
+        // Killed by the ash long ago: a bare snag, which still stops a bullet
+        if (mapType === MapType.VOLCANO) {
+            const bark = stdMat(item.state === 'burnt' ? '#151212' : '#3b302b');
+            return (
+                <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
+                    <group position={[0, item.state === 'broken' ? 4 : 0, 0]} rotation={item.state === 'broken' ? [Math.PI / 2, 0, seed % 3] : [((seed % 13) - 6) * 0.02, seed % 7, (((seed >> 3) % 13) - 6) * 0.02]} scale={scaleMod * 1.05}>
+                        <mesh position={[0, 16, 0]} scale={[1, 1.15, 1]} castShadow geometry={GEO_TRUNK} material={bark} />
+                        {[[0.75, 27, 5, 0.42, 0.62], [-0.85, 33, -5, 0.36, 0.55], [0.4, 41, 2, 0.4, 0.6], [-0.3, 44, 0, 0.3, 0.5]].map(([lean, y, x, w, l], i) => (
+                            <mesh key={i} position={[x, y, (i % 2 ? 3 : -3)]} rotation={[(i % 2 ? 0.5 : -0.5), 0, -lean]} scale={[w, l, w]} castShadow geometry={GEO_TRUNK} material={bark} />
+                        ))}
+                    </group>
+                    {item.state === 'burning' && [[0, 22, 2, 13], [-4, 34, 2, 11]].map(([fx, fy, fz, fs], i) => <Flame key={i} position={[fx, fy, fz]} size={fs} />)}
+                </ClickableGroup>
+            );
         }
         const burning = item.state === 'burning';
         const leafMat = shadedMat(leavesColor, burning ? '#5c1a05' : '#000000'); // embers glowing in the crown
@@ -3836,6 +3868,8 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
             return { tufts: 170, bushes: 16, grassTones: ['#a16207', '#ca8a04', '#854d0e'], bushTone: '#6b4310' };
         if (mapType === MapType.ARCHIPELAGO)
             return { tufts: 300, bushes: 28, grassTones: ['#2f8a4a', '#3d9c55', '#4fa85a'], bushTone: '#1f6b3a' };
+        if (mapType === MapType.VOLCANO) // a few burnt stalks, and cinders
+            return { tufts: 60, bushes: 34, grassTones: ['#5b4a3c', '#463a33', '#6b5644'], bushTone: '#2a2423' };
         if (mapType === MapType.WINTER) // dead straw and frost poking through the snow
             return { tufts: 140, bushes: 16, grassTones: ['#9c9270', '#a8b3bc', '#c3ccd3'], bushTone: '#44554d' };
         // COUNTRYSIDE — a shade lighter than the turf texture so tufts read as
@@ -4235,7 +4269,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             {/* Framing extras are the first thing to go on a weak GPU: the dome
                 is a full-screen shaded pass. Low has the flat clear colour. */}
             {fx !== 'low' && <SkyDome />}
-            <Precipitation lift={groundAt} fx={fx} />
+            <Precipitation lift={groundAt} fx={fx} ash={mapType === MapType.VOLCANO} />
 
             {/* Backdrop and clouds sit outside the shake rig — the horizon shouldn't rattle */}
             <Country mapType={mapType} terrain={terrain} fx={fx} />
@@ -4251,7 +4285,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                     <mesh key={'road-' + b.id} position={[b.x, 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]}>
                         <planeGeometry args={[(b.width || 85) + 240, (b.height || 40) * 0.6]} />
                         <meshStandardMaterial
-                            color={mapType === MapType.URBAN ? '#3f3f46' : mapType === MapType.DESERT ? '#a16207' : mapType === MapType.WINTER ? '#9fb0bc' : '#6b4f2a'}
+                            color={mapType === MapType.URBAN ? '#3f3f46' : mapType === MapType.DESERT ? '#a16207' : mapType === MapType.WINTER ? '#9fb0bc' : mapType === MapType.VOLCANO ? '#6a5d56' : '#6b4f2a'}
                             transparent opacity={0.5} depthWrite={false}
                         />
                     </mesh>

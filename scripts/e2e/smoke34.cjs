@@ -3,7 +3,7 @@
  *
  * What each assertion would have to see to fail:
  *   - The day alone decides the battle: any two moments of one UTC day give the
- *     same one, the next day another. A year of days uses all five maps evenly,
+ *     same one, the next day another. A year of days uses all maps evenly,
  *     every twist, and no map comes up more than twice running.
  *   - The battle that starts is the one on the card: seed, both sides' gear,
  *     what may not be bought, and the starting funds.
@@ -60,7 +60,7 @@ const DAY = 86400000;
   check(year.every((y, i) => y.op.no === i + 1), 'days are not numbered 1, 2, 3...');
   check(new Set(year.map(y => y.op.seed)).size === 365, 'two days share a seed');
   const maps = {}; year.forEach(y => { maps[y.op.map] = (maps[y.op.map] || 0) + 1; });
-  check(Object.keys(maps).length === 5 && Object.values(maps).every(n => n === 73), `maps over a year: ${JSON.stringify(maps)}`);
+  check(Object.keys(maps).length === 6 && Object.values(maps).every(n => n === 60 || n === 61), `maps over a year: ${JSON.stringify(maps)}`);
   const twists = new Set(year.flatMap(y => y.op.twists.map(t => t.id)));
   check(twists.size === 12, `only ${twists.size} of 12 twists turn up in a year`);
   check(!year.some((y, i) => i > 1 && y.op.map === year[i - 1].op.map && y.op.map === year[i - 2].op.map), 'one map three days running');

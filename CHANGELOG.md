@@ -1,5 +1,12 @@
 # Changelog
 
+## The Volcano (December 2026)
+
+- **A sixth battlefield, under a volcano.** Lava runs down its flank and across the middle of the field. Nobody wades through it, so everything goes over three crossings, and whoever holds them holds the battle.
+- **Two of the bridges are timber.** Shoot one from under a tank and the tank burns. The third is an arch of rock, which nothing breaks, so there is always a way over and always somebody waiting on the other side.
+- Ash falls instead of rain, and an ash cloud blinds like fog. The gold train comes out of a tunnel in the mountain.
+- The Grand Campaign fights one of its fourteen battles there, and the Daily Operation has it in its rotation. The "World Tour" medal now asks for six maps; whoever has it keeps it.
+
 ## Weather you can feel (December 2026)
 
 - **Rain is rain now.** It used to be the sunny picture turned dark. Clouds pull up over a few seconds, the shadows go soft, the river turns grey, drops ring on the ground and the water, and puddles stand in the hollows with the sky in them. They take their time to dry.

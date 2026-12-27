@@ -65,6 +65,7 @@ import {
   getMoveClass,
   CLASS_PROFILE,
   ICE_CROSS_MULT,
+  LAVA_BURN, LAVA_DRAG,
   WRECK_LIFE_TICKS,
   FALLEN_LIFE,
   FALLEN_MAX,
@@ -303,17 +304,19 @@ const MiniMap: React.FC<{
         mapType === MapType.DESERT      ? 'rgba(72, 50, 26, 0.92)' :
         mapType === MapType.ARCHIPELAGO ? 'rgba(20, 48, 32, 0.92)' :
         mapType === MapType.WINTER      ? 'rgba(78, 88, 97, 0.92)' :
+        mapType === MapType.VOLCANO     ? 'rgba(38, 31, 30, 0.92)' :
                                           'rgba(28, 37, 26, 0.92)';
       ctx.fillRect(0, 0, W, H);
 
       for (const t of terrainRef.current) {
         if (t.type === 'river') {
-          ctx.fillStyle = t.frozen ? '#a9c8dc' : '#27546b';
+          ctx.fillStyle = t.frozen ? '#a9c8dc' : t.lava ? '#f0641e' : '#27546b';
           ctx.fillRect(mx(t.x - (t.width ?? 40) / 2), my(t.y - (t.height ?? 22) / 2),
             Math.max(1.5, (t.width ?? 40) * sx), Math.max(1.5, (t.height ?? 22) * sy));
         } else if (t.type === 'hill') {
           ctx.fillStyle = mapType === MapType.WINTER ? 'rgba(226, 234, 240, 0.45)'
             : mapType === MapType.DESERT ? 'rgba(190, 140, 78, 0.45)'
+            : mapType === MapType.VOLCANO ? 'rgba(130, 112, 104, 0.45)'
             : 'rgba(120, 150, 70, 0.45)';
           ctx.beginPath();
           ctx.arc(mx(t.x), my(t.y), Math.max(1.5, t.size * sx * 0.55), 0, Math.PI * 2);
@@ -562,6 +565,7 @@ interface GameCanvasProps {
 // the draw must come from the seeded stream (or a derived one at mount).
 const rollNextWeather = (map: MapType, r: number): 'clear' | 'rain' | 'snow' | 'fog' | 'storm' => {
   if (map === MapType.WINTER) return r < 0.48 ? 'snow' : r < 0.60 ? 'fog' : r < 0.68 ? 'storm' : 'clear';
+  if (map === MapType.VOLCANO) return r < 0.28 ? 'fog' : r < 0.46 ? 'storm' : 'clear'; // fog is an ash cloud here, and nothing falls that is wet
   if (map === MapType.DESERT) return r < 0.14 ? 'rain' : r < 0.40 ? 'fog' : r < 0.52 ? 'storm' : 'clear';
   return r < 0.28 ? 'rain' : r < 0.44 ? 'snow' : r < 0.56 ? 'fog' : r < 0.65 ? 'storm' : 'clear';
 };
@@ -700,6 +704,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const trainRef = useRef<GoldTrain | null>(null);
   const nextTrainRef = useRef(TRAIN_FIRST_TICKS);
   const railRef = useRef<Rail | null>(null);
+  // The lava river, segment by segment (one every 20 px from y -400, as addChannel lays them)
+  const lavaRef = useRef<TerrainObject[]>([]);
+  const inLava = (x: number, y: number) => {
+    const s = lavaRef.current[Math.round((y + 400) / 20)];
+    return !!s && Math.abs(s.x - x) < s.width! / 2 && !terrainRef.current.some(b => b.type === 'bridge' && b.state !== 'broken' &&
+      Math.abs(y - b.y) < (b.height || 40) / 2 && Math.abs(x - b.x) < (b.width || 60) / 2 + 10);
+  };
   const trainStatsRef = useRef({ runs: 0, derailed: 0, crushed: 0, robbed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // Armed C4 satchels in the field (engineer ability) — fuse counts down in ticks
   const c4Ref = useRef<{ id: string, team: Team, x: number, y: number, fuse: number, ownerId: string }[]>([]);
@@ -1214,6 +1225,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
     const offRail = (x: number, y: number, room: number) => !railRef.current || Math.abs(railX(railRef.current, y) - x) > room;
     railRef.current = null;
+    lavaRef.current = [];
 
     // Helper: try placing a terrain object with rejection sampling
     const avoidCheck = (x: number, y: number, size: number, riverSegs: TerrainObject[], rBuf: number) => {
@@ -1346,6 +1358,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       placeHills(5, 90, CANVAS_WIDTH - 90, rSegs);
       placeTrees(20, 55, CANVAS_WIDTH - 55, rSegs);
       placeRocks(18, 40, CANVAS_WIDTH - 40, rSegs);
+
+    } else if (mapType === MapType.VOLCANO) {
+      // A river nobody fords, so the crossings are the battle. Two of the three
+      // can be shot from under a column; the one in the middle grew there and
+      // stays, so there is always a way over and always somebody holding it.
+      const cx = CANVAS_WIDTH / 2 + (trand() - 0.5) * 120;
+      const rSegs = addChannel(cx, 24 + trand() * 26, 0.006 + trand() * 0.004, trand() * Math.PI * 2, 46);
+      rSegs.forEach(s => { s.lava = true; });
+      lavaRef.current = rSegs;
+      const span = CANVAS_HEIGHT - HORIZON_Y - 100;
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.14 + (trand() - 0.5) * 18, 78);
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.52 + (trand() - 0.5) * 24, 82);
+      t[t.length - 1].natural = true;
+      addBridge(rSegs, HORIZON_Y + 50 + span * 0.90 + (trand() - 0.5) * 18, 78);
+      placeHills(6, 85, CANVAS_WIDTH - 85, rSegs);
+      placeTrees(9, 55, CANVAS_WIDTH - 55, rSegs);
+      placeRocks(34, 35, CANVAS_WIDTH - 35, rSegs);
     }
 
     // Along the river bank where there is one river, round the flag where there
@@ -1876,7 +1905,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (type === UnitType.GUNBOAT && options?.absolutePos) {
       const p = options.absolutePos;
       // (and Urban's "river" is the city wall)
-      const onWater = mapTypeRef.current !== MapType.URBAN && terrainRef.current.some(t => t.type === 'river' && !t.frozen &&
+      const onWater = mapTypeRef.current !== MapType.URBAN && terrainRef.current.some(t => t.type === 'river' && !t.frozen && !t.lava &&
         Math.abs(p.x - t.x) < (t.width ?? 40) / 2 + 16 &&
         Math.abs(p.y - t.y) < (t.height ?? 22) / 2 + 16);
       if (!onWater) {
@@ -1885,6 +1914,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
+    if (type === UnitType.BUNKER && options?.absolutePos && inLava(options.absolutePos.x, options.absolutePos.y)) {
+      pushEvent('command', `${teamName(team)}: nobody pours concrete into lava`, team);
+      return false;
+    }
     if (type === UnitType.BUNKER && options?.absolutePos && railRef.current &&
         Math.abs(railX(railRef.current, options.absolutePos.y) - options.absolutePos.x) < 28) {
       pushEvent('command', `${teamName(team)}: no bunkers on the railway line`, team);
@@ -1995,7 +2028,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (d < best) { best = d; bx = x; by = y; }
               };
               for (const b of terrainRef.current) {
-                if (b.type === 'bridge' && b.state !== 'broken' && foeHalf(b.x)) consider(b.x, b.y);
+                if (b.type === 'bridge' && b.state !== 'broken' && !b.natural && foeHalf(b.x)) consider(b.x, b.y);
                 else if (b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant === FOE) consider(b.x, b.y);
               }
               for (const e of unitsRef.current) {
@@ -2613,13 +2646,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (Math.abs(b.x - x) < radius + bw && Math.abs(b.y - y) < radius + bh) damageBuilding(b, dmg, b.x, b.y);
       });
       terrainRef.current.forEach(b => {
-        if (b.type !== 'bridge' || b.state === 'broken') return;
+        if (b.type !== 'bridge' || b.state === 'broken' || b.natural) return;
         if (Math.abs(b.x - x) < radius + (b.width || 60) / 2 && Math.abs(b.y - y) < radius + (b.height || 40) / 2) {
           b.health = (b.health ?? BRIDGE_HP) - dmg;
           if (b.health <= 0) {
+            const aboard = lavaRef.current.length ? unitsRef.current.filter(u => !u.boarded && !(UNIT_CONFIG[u.type] as any).isFlying &&
+              Math.abs(u.position.x - b.x) < (b.width || 60) / 2 && Math.abs(u.position.y - b.y) < (b.height || 40) / 2).length : 0;
             b.state = 'broken';
             b.health = 0;
-            pushEvent('bridge', 'Bridge destroyed — vehicles blocked!');
+            pushEvent('bridge', aboard ? `Bridge destroyed, and ${aboard} went into the lava with it` : lavaRef.current.length ? 'Bridge destroyed — nobody crosses there!' : 'Bridge destroyed — vehicles blocked!');
             soundService.playLargeExplosion(b.x);
             shakeRef.current = Math.max(shakeRef.current, 7);
             for (let k = 0; k < 14; k++) {
@@ -3685,6 +3720,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     unitsRef.current.forEach(unit => {
       const lifeTime = simNow() - (unit.spawnTime || 0);
       const isDescent = unit.type === UnitType.AIRBORNE && lifeTime < 3000;
+      // Lava burns whoever is in it: the column on a blown bridge, the stick that
+      // was dropped over the river. Nobody walks in (see where the move is committed).
+      if (lavaRef.current.length && !isDescent && unit.type !== UnitType.NAPALM && !(UNIT_CONFIG[unit.type] as any).isFlying && inLava(unit.position.x, unit.position.y)) {
+        unit.health -= unit.maxHealth * LAVA_BURN;
+        if ((tickCountRef.current + unit.id.charCodeAt(0)) % 9 === 0) fireball(unit.position.x, unit.position.y, 6 + unit.width * 0.25);
+      }
       if (unit.type === UnitType.NAPALM) {
         unit.health--;
         // Napalm Damage Logic
@@ -4377,7 +4418,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (!channels.some(c => Math.abs(c.x - seg.x) < 100)) channels.push(seg);
           }
           // Pick the relevant channel (first uncrossed in direction of travel)
-          const river = unit.team === Team.WEST
+          // (nobody wades through lava, so there the way back needs a bridge as well)
+          const dir = channels[0]?.lava ? (moveX < -0.02 ? -1 : 1) : unit.team === Team.WEST ? 1 : -1;
+          const river = channels[0]?.lava ? channels[0] : unit.team === Team.WEST
             ? channels.filter(c => c.x > unit.position.x - c.width! / 2).sort((a, b) => a.x - b.x)[0] ?? null
             : channels.filter(c => c.x < unit.position.x + c.width! / 2).sort((a, b) => b.x - a.x)[0] ?? null;
 
@@ -4395,7 +4438,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 Math.abs(unit.position.x - b.x) < (b.width || 60) / 2 + 10
               );
               if (!onBridge) {
-                const crossNeeded = (unit.team === Team.WEST && unit.position.x < river.x) || (unit.team === Team.EAST && unit.position.x > river.x);
+                const crossNeeded = dir > 0 ? unit.position.x < river.x : unit.position.x > river.x;
                 if (crossNeeded && river.frozen && profile.wade > 0) {
                   // Frozen over (Winter): foot units walk straight across the
                   // ice — no bridge detour, but slowed and caught in the open
@@ -4416,13 +4459,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     if (Math.abs(dy) > 10) {
                       moveX = 0;
                       if (Math.abs(unit.position.x - river.x) < river.width! / 2 + 10)
-                        moveX = (unit.team === Team.WEST ? -1 : 1) * 1.5;
+                        moveX = -dir * 1.5;
                     } else {
-                      moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed;
+                      moveX = dir * config.speed;
                     }
                   } else if (!near(5)) {
                     // Not at the water yet, and no bridge to go to
-                  } else if (profile.wade > 0) {
+                  } else if (profile.wade > 0 && !river.lava) {
                     // Foot units ford the channel — slow, exposed, but they get across
                     moveX = (unit.team === Team.WEST ? 1 : -1) * config.speed * profile.wade;
                   } else {
@@ -4437,8 +4480,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                       const d = Math.abs(unit.position.y - b.y);
                       if (d < stagingDist) { stagingDist = d; staging = b; }
                     });
-                    const back = unit.team === Team.WEST ? -1 : 1;
-                    moveX = back * config.speed * 0.5; // reverse out of the ford
+                    moveX = -dir * config.speed * 0.5; // reverse out of the ford
                     if (staging) {
                       const dy = (staging as TerrainObject).y - unit.position.y;
                       moveY += Math.sign(dy) * Math.min(config.speed, Math.abs(dy) * 0.08);
@@ -4529,6 +4571,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
+        // Nobody walks into lava, whoever pushes them and whoever is at the wheel
+        if (lavaRef.current.length && !config.isFlying) {
+          if (inLava(unit.position.x, unit.position.y)) { moveX *= LAVA_DRAG; moveY *= LAVA_DRAG; }
+          else if (inLava(unit.position.x + moveX, unit.position.y)) { moveX = 0; if (unit.vel) unit.vel.x = 0; }
+          if (!inLava(unit.position.x, unit.position.y) && inLava(unit.position.x + moveX, unit.position.y + moveY)) { moveY = 0; if (unit.vel) unit.vel.y = 0; }
+        }
         unit.position.x += moveX; unit.position.y += moveY;
         keepOnField(unit);
 
@@ -4584,8 +4632,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const side = unit.avoidDir ?? 1; // stable for the whole sample window
             const iX = intentX / intentMag, iY = intentY / intentMag;
             const shove = Math.min(1.2, 0.45 + 0.2 * ((unit.stuckSamples || 0) - STUCK_ESCALATE));
-            unit.position.x += -iY * side * shove;
-            unit.position.y += iX * side * shove;
+            const sx = unit.position.x - iY * side * shove, sy = unit.position.y + iX * side * shove;
+            if (!inLava(sx, sy)) { unit.position.x = sx; unit.position.y = sy; }
             keepOnField(unit);
             if (isVehicle) {
               terrainRef.current.forEach(p => {
@@ -6303,7 +6351,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Naval picket: anchor a gunboat on a river segment to guard crossings
         // (spawnUnit vetoes dry positions, so a failed roll costs nothing)
         if (!specialSpawned && can(UnitType.GUNBOAT) && money > 300 && srand() < 0.08 * DIFF.special * PERS.tactic.gunboat) {
-          const rivers = mapType === MapType.URBAN ? [] : terrainRef.current.filter(t => t.type === 'river' && !t.frozen);
+          const rivers = mapType === MapType.URBAN ? [] : terrainRef.current.filter(t => t.type === 'river' && !t.frozen && !t.lava);
           const myBoats = unitsRef.current.filter(u => u.team === ME && u.type === UnitType.GUNBOAT).length;
           if (rivers.length > 0 && myBoats < 2) {
             const seg = rivers[Math.floor(srand() * rivers.length)];
@@ -6519,10 +6567,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         })),
         // River geometry for movement probes (ice crossings, bridge funnels)
         riverSegs: terrainRef.current.filter(t => t.type === 'river').map(s => ({
-          x: Math.round(s.x), y: Math.round(s.y), w: s.width ?? 40, frozen: !!s.frozen,
+          x: Math.round(s.x), y: Math.round(s.y), w: s.width ?? 40, frozen: !!s.frozen, lava: !!s.lava,
         })),
         bridges: terrainRef.current.filter(t => t.type === 'bridge').map(b => ({
-          x: Math.round(b.x), y: Math.round(b.y), w: b.width ?? 85, h: b.height ?? 40, state: b.state,
+          x: Math.round(b.x), y: Math.round(b.y), w: b.width ?? 85, h: b.height ?? 40, state: b.state, natural: !!b.natural,
         })),
         buildings: terrainRef.current.filter(t => t.type === 'building' && t.occupiable).map(b => ({
           x: Math.round(b.x), y: Math.round(b.y), occupant: b.occupant ?? null,
@@ -6551,6 +6599,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Test hook: a bare plain (the line stays, or the next train has no way
         // to come). What a duel between two units decides on real ground is mostly
         // who had the hill.
+        // Test hook: the bridge nearest to y is about to go
+        weakenBridge: (y: number) => { const b = terrainRef.current.filter(t => t.type === 'bridge').sort((p, q) => Math.abs(p.y - y) - Math.abs(q.y - y))[0]; if (b) b.health = 1; },
+        inLava,
         flatten: () => { terrainRef.current = terrainRef.current.filter(t => t.type === 'rail'); cratersRef.current = []; goldMinesRef.current = []; },
         // Test hook: end the match immediately (drives the real gameOver path)
         winTeam: (t: 'WEST' | 'EAST') => setGameOver(t === 'WEST' ? Team.WEST : Team.EAST),

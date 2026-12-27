@@ -67,8 +67,8 @@ export function dailyOp(nowMs: number): DailyOp {
   const no = Math.floor(nowMs / DAY) - DAY_ONE + 1;
   const rnd = mulberry32(deriveSeed(no, DOMAIN_DAILY));
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
-  // Maps rotate in shuffled blocks of five, so none repeats two days running
-  // within a block and a week sees them all
+  // Maps rotate in shuffled blocks of all of them, so none repeats two days
+  // running within a block and a week sees every one
   const block = mulberry32(deriveSeed(Math.floor((no - 1) / MAPS.length), DOMAIN_DAILY + 1));
   const order = [...MAPS];
   for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(block() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }

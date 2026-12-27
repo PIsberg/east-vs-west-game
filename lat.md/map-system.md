@@ -1,7 +1,7 @@
 # Map system
 
-`MapType` (`types.ts`) defines five maps — COUNTRYSIDE, URBAN, DESERT,
-ARCHIPELAGO, WINTER — chosen pre-game in `App.tsx`. Terrain is generated
+`MapType` (`types.ts`) defines six maps — COUNTRYSIDE, URBAN, DESERT,
+ARCHIPELAGO, WINTER, VOLCANO — chosen pre-game in `App.tsx`. Terrain is generated
 procedurally per map; visuals branch on `mapType` again in the renderer.
 
 ## Terrain generation
@@ -49,3 +49,12 @@ tick — a per-tick nudge toward a target never catches up at low frame rate.
 Winter's `TerrainObject.frozen` lets foot units cross the ice anywhere at
 `ICE_CROSS_MULT` speed, skipping the wading range penalty; vehicles still need
 bridges and gunboats treat ice as dry land.
+
+## The lava river
+
+The Volcano's `TerrainObject.lava`: nobody fords it, in either direction, and whoever ends up in it burns.
+
+`inLava(x, y)` answers for the whole engine. The place where a move is committed
+refuses a step into lava, so a unit gets in only when its bridge is shot from
+under it or it is dropped there. The middle crossing is `natural` and cannot be
+broken, so the map is never cut in two for good.

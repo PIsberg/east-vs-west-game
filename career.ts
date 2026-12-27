@@ -1,6 +1,8 @@
 // The service record: what a player keeps between battles. Pure data in, data
 // out, like campaign.ts; App loads, files and saves, the components only draw.
 
+import { MapType } from './types';
+
 export type Foe = 'easy' | 'normal' | 'hard' | 'human';
 
 /** What the engine reports about one finished battle, from the human's side */
@@ -39,7 +41,7 @@ export const RANKS: { name: string; xp: number }[] = [
   { name: 'Brigadier', xp: 7000 }, { name: 'General', xp: 10000 }, { name: 'Field Marshal', xp: 14000 },
 ];
 
-const MAP_COUNT = 5;
+const MAP_COUNT = Object.values(MapType).length;
 const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => boolean })[] = [
   { id: 'boot-camp', name: 'Boot Camp', icon: '🥾', how: 'Pass Boot Camp', earned: () => false }, // see graduate()
   { id: 'first-win', name: 'Baptism of Fire', icon: '🎖️', how: 'Win a battle', earned: r => r.won },
@@ -52,7 +54,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'giant-slayer', name: 'Giant Slayer', icon: '🗡️', how: 'Beat the Hard CPU', earned: (r, _c, foe) => r.won && foe === 'hard' },
   { id: 'flags', name: 'Standard Bearer', icon: '🚩', how: 'Win a battle for the flags', earned: r => r.won && r.mode === 'ctf' },
   { id: 'duel', name: 'Pistols at Dawn', icon: '🤝', how: 'Win an online battle', earned: (r, _c, foe) => r.won && foe === 'human' },
-  { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on all five battlefields', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
+  { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on every battlefield', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },
   { id: 'old-soldier', name: 'Old Soldier', icon: '🪖', how: 'Fight 25 battles', earned: (_r, c) => c.battles >= 25 },
   { id: 'dispatch', name: 'Dispatch Rider', icon: '📅', how: 'Win the Daily Operation on three days', earned: (_r, c) => c.dailies >= 3 },

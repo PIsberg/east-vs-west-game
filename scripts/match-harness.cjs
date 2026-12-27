@@ -34,7 +34,7 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 }));
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
-const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER').split(',');
+const MAPS = (args.maps || 'COUNTRYSIDE,URBAN,DESERT,ARCHIPELAGO,WINTER,VOLCANO').split(',');
 const SEEDS = Number(args.seeds || 6), FROM = Number(args.from || 1); // --seeds=20 --from=15: 15 to 34
 const JOBS = Number(args.jobs || 4);
 const MODE = args.mode || 'points';

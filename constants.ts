@@ -852,6 +852,10 @@ export const CLASS_PROFILE: Record<MoveClass, {
 // (no bridge detour) at this speed multiplier. Quicker than fording open water,
 // slower than a road march; the crossing is where infantry is caught in the open.
 export const ICE_CROSS_MULT = 0.8;
+// Lava (Volcano): what a tick in it costs, as a share of full health (a second
+// or so to live), and how slowly anybody wades out of it
+export const LAVA_BURN = 0.012;
+export const LAVA_DRAG = 0.15;
 
 // ── Game tempo ───────────────────────────────────────────────────────────────
 // Uniform sim-rate multiplier: the loop runs this many ticks per rAF frame

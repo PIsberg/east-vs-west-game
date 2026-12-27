@@ -9,6 +9,7 @@ import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
+import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
 import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
 
 // ── The land ────────────────────────────────────────────────────────────────
@@ -130,6 +131,7 @@ const HILL_LOOK: Record<MapType, { crown: string; mix: number; flank: string; fl
     [MapType.DESERT]:      { crown: '#ecc386', mix: 0.55, flank: '#a56f36', flankMix: 0.35 },
     [MapType.ARCHIPELAGO]: { crown: '#7fbf62', mix: 0.42, flank: '#1f5c30', flankMix: 0.3 },
     [MapType.WINTER]:      { crown: '#ffffff', mix: 0.6, flank: '#a9bfd2', flankMix: 0.55 },
+    [MapType.VOLCANO]:     { crown: '#b09f93', mix: 0.72, flank: '#2b2120', flankMix: 0.72 },
 };
 
 const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry => {
@@ -179,7 +181,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     const urban = map === MapType.URBAN;
     const rnd = lcg(Math.abs(Math.round(hill.x * 7919 + hill.y * 104729)));
     const base = urban ? BOX.toNonIndexed() : GEO_BOULDER;
-    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
+    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : map === MapType.VOLCANO ? ['#2f2a2a', '#4a413f'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
     const parts: THREE.BufferGeometry[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     for (let i = 0; i < (urban ? 34 : 7); i++) {
@@ -235,6 +237,15 @@ export const countryHeight = (map: MapType, x: number, z: number, channels: Chan
     // Both headquarters stand on level ground, on an island if need be
     wildHeight(map, x, z, channels, rail) * smoothstep(62, 118, fromHq(x, z));
 
+// The railway enters the volcano in a cutting, and from TUNNEL on in a tunnel
+export const TUNNEL = 26;
+const coneHeight = (x: number, z: number, channels: Channel[], rail?: Rail): number => {
+    const cx = volcanoX(channels), h = volcanoHeight(x, z, cx);
+    if (!h || !rail || z < VOLCANO.z + 150) return h;
+    const rx = railX(rail, z);
+    return volcanoHeight(rx, z, cx) < TUNNEL ? h * smoothstep(12, 36, Math.abs(x - rx)) : h;
+};
+
 const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
     const d = outside(x, z);
     if (d <= 0) return 0;
@@ -263,6 +274,13 @@ const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rai
         const mesa = smoothstep(0.53, 0.575, fbm(x / 390 + 40, z / 390 + 7)) * smoothstep(150, 330, d) * (95 + 150 * smoothstep(300, 1500, d));
         return (dunes + mesa) * south * valley;
     }
+    if (map === MapType.VOLCANO) {
+        // Broken lava country, kept low so that nothing stands beside the mountain
+        const crags = smoothstep(6, 380, d) * (10 + 74 * Math.pow(ridge(x / 210 + 7, z / 210 + 3), 1.6));
+        const back = Math.max(0, 34 - z) + Math.max(0, Math.abs(x - CANVAS_WIDTH / 2) - 700) * 0.7;
+        const range = z > CANVAS_HEIGHT ? 0 : smoothstep(520, 1350, back) * (60 + 260 * Math.pow(ridge(x / 520 + 3, z / 520 + 1), 1.5));
+        return Math.max((crags + range) * south * valley, coneHeight(x, z, channels, rail));
+    }
     const cold = map === MapType.WINTER;
     const roll = smoothstep(6, 380, d) * (14 + (cold ? 92 : 80) * fbm(x / 270 + 7, z / 270 + 3));
     // Mountains to the north, coming forward on the flanks
@@ -275,10 +293,17 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     const nx = Math.ceil((X1 - X0) / step), nz = Math.ceil((Z1 - Z0) / step);
     const H = new Float32Array((nx + 1) * (nz + 1));
     const at = (i: number, j: number) => j * (nx + 1) + i;
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H[at(i, j)] = countryHeight(map, X0 + i * step, Z0 + j * step, channels, rail);
+    const peak = map === MapType.VOLCANO ? volcanoX(channels) : null;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+        const x = X0 + i * step, z = Z0 + j * step;
+        H[at(i, j)] = countryHeight(map, x, z, channels, rail);
+        // The mountain has a finer mesh of its own (Cone); this one passes under it
+        if (peak !== null && H[at(i, j)] > 0) H[at(i, j)] = Math.max(0.01, H[at(i, j)] - 34 * smoothstep(VOLCANO.r - 20, VOLCANO.r - 130, Math.hypot(x - peak, z - VOLCANO.z)));
+    }
 
     const rock = new THREE.Color(), pale = new THREE.Color(), c = new THREE.Color();
     if (map === MapType.DESERT) { rock.set('#a3613a'); pale.set('#cf9566'); }
+    else if (map === MapType.VOLCANO) { rock.set('#2b2424'); pale.set('#7d6f69'); }
     else if (map === MapType.ARCHIPELAGO) { rock.set('#dcc490'); pale.set('#6f7466'); }
     else { rock.set(map === MapType.WINTER ? '#6d7c8f' : '#6e7480'); pale.set('#f2f6fa'); }
 
@@ -321,6 +346,44 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     geo.setIndex(idx);
     geo.computeVertexNormals();
     return worldUV(geo);
+};
+
+// The volcano itself, in rings round its crater: black flanks, rust and pale
+// ash toward the rim
+const buildCone = (channels: Channel[], rail?: Rail): THREE.BufferGeometry => {
+    const cx = volcanoX(channels), RINGS = 54, SEGS = 200, pos: number[] = [], tint: number[] = [], idx: number[] = [];
+    const rock = new THREE.Color('#2a2322'), rust = new THREE.Color('#6b3524'), ash = new THREE.Color('#8b7d77'), c = new THREE.Color();
+    for (let r = 0; r <= RINGS; r++) for (let s = 0; s < SEGS; s++) {
+        // Half of the rings lie round the crater, where the shape is
+        const k = r / RINGS, d = k < 0.4 ? VOLCANO.crater * 1.25 * k / 0.4 : VOLCANO.crater * 1.25 + (VOLCANO.r - VOLCANO.crater * 1.25) * Math.pow((k - 0.4) / 0.6, 1.25);
+        const a = s / SEGS * Math.PI * 2, x = cx + Math.sin(a) * d, z = VOLCANO.z + Math.cos(a) * d, h = coneHeight(x, z, channels, rail);
+        const n = vnoise(x / 26, z / 26), up = h / VOLCANO.h;
+        pos.push(x, h - 3 * (1 - Math.min(1, h / 5)), z);
+        c.copy(rock).lerp(rust, smoothstep(0.35, 0.8, up + (n - 0.5) * 0.5) * 0.8).lerp(ash, smoothstep(0.62, 0.98, up + (n - 0.5) * 0.35) * 0.75);
+        if (d < VOLCANO.crater * 0.95) c.set('#1a1212');
+        tint.push(c.r, c.g, c.b, 0.86 * smoothstep(VOLCANO.r, VOLCANO.r - 150, d));
+    }
+    for (let r = 0; r < RINGS; r++) for (let s = 0; s < SEGS; s++) {
+        const a = r * SEGS + s, b = r * SEGS + (s + 1) % SEGS;
+        idx.push(a, a + SEGS, b, b, a + SEGS, b + SEGS);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return worldUV(geo);
+};
+const Cone = ({ channels, rail, fx }: { channels: Channel[], rail?: Rail, fx: 'high' | 'low' }) => {
+    const geo = useMemo(() => buildCone(channels, rail), [channels, rail]);
+    const heightAt = useMemo(() => (x: number, z: number) => countryHeight(MapType.VOLCANO, x, z, channels, rail), [channels, rail]);
+    useEffect(() => () => geo.dispose(), [geo]);
+    return (
+        <group>
+            <mesh geometry={geo} material={landMaterial(MapType.VOLCANO, true)} receiveShadow />
+            <Volcano channels={channels} heightAt={heightAt} fx={fx} />
+        </group>
+    );
 };
 
 // ── Woods ───────────────────────────────────────────────────────────────────
@@ -525,6 +588,7 @@ export const Country = React.memo(({ mapType, terrain, fx }: { mapType: MapType,
             {mapType === MapType.ARCHIPELAGO && <Sea />}
             {mapType === MapType.URBAN && <City wallX={channels[0]?.pts[0].x ?? CANVAS_WIDTH / 2} rail={rail} />}
             {geo && <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow />}
+            {mapType === MapType.VOLCANO && <Cone channels={channels} rail={rail} fx={fx} />}
             {WOODS[mapType] && fx !== 'low' && <Woods mapType={mapType} channels={channels} rail={rail} />}
         </group>
     );

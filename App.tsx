@@ -1012,13 +1012,14 @@ const App: React.FC = () => {
           <div className={`grid grid-cols-1 items-stretch ${compact ? 'gap-1.5' : 'gap-3 lg:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)]'}`}>
             {/* The battle: where, how, against whom, go */}
             <MenuPanel compact={compact} className={`flex flex-col ${compact ? 'gap-1.5' : 'gap-3'}`}>
-              <div className={`grid grid-cols-5 ${compact ? 'gap-1' : 'gap-2'}`}>
+              <div className={`grid grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
                 {([
                   { type: MapType.COUNTRYSIDE, label: 'Countryside', desc: 'Rivers and forests' },
                   { type: MapType.URBAN,       label: 'Urban',       desc: 'City walls and rubble' },
                   { type: MapType.DESERT,      label: 'Desert',      desc: 'Dunes and wadis' },
                   { type: MapType.ARCHIPELAGO, label: 'Islands',     desc: 'Channels and bridges' },
                   { type: MapType.WINTER,      label: 'Winter',      desc: 'Infantry crosses the ice' },
+                  { type: MapType.VOLCANO,     label: 'Volcano',     desc: 'A river of lava, and three ways over it' },
                 ] as const).map(m => (
                   <button
                     key={m.type} onClick={() => setMapType(m.type)} title={m.desc} aria-pressed={mapType === m.type}
@@ -1277,12 +1278,12 @@ const App: React.FC = () => {
             )}
             {gameState.weather === 'rain'  && <div className="flex items-center gap-1 text-blue-300 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">RAIN</span></div>}
             {gameState.weather === 'snow'  && <div className="flex items-center gap-1 text-slate-200 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">SNOW</span></div>}
-            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">FOG</span></div>}
+            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{effMapType === MapType.VOLCANO ? 'ASH' : 'FOG'}</span></div>}
             {gameState.weather === 'storm' && <div className="flex items-center gap-1 text-yellow-300 animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold">STORM</span></div>}
             {gameState.weather === 'clear' && gameState.weatherNext && gameState.weatherNext.type !== 'clear' && (
-              <div className="flex items-center gap-1 text-stone-400" title={`${gameState.weatherNext.type} rolling in — plan around the combat penalties`}>
+              <div className="flex items-center gap-1 text-stone-400" title={`${effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'an ash cloud' : gameState.weatherNext.type} rolling in — plan around the combat penalties`}>
                 <Wind size={14} />
-                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{gameState.weatherNext.type} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
+                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'ash' : gameState.weatherNext.type} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
               </div>
             )}
             {gameState.weather === 'clear' && !compact && (!gameState.weatherNext || gameState.weatherNext.type === 'clear') && <div className="flex items-center gap-1 opacity-0"><Wind size={14} /><span className="text-[10px] font-bold">CLEAR</span></div>}

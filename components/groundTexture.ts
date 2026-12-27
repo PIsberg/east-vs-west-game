@@ -21,6 +21,7 @@ export const GROUND_PALETTE: Record<MapType, { base: string; light: string; dark
     [MapType.DESERT]:      { base: '#bf8a4e', light: '#dcab6c', dark: '#9a6a36', accent: '#d29a58', grain: 12, contrast: 0.9, streaks: true },
     [MapType.ARCHIPELAGO]: { base: '#2c8449', light: '#3fa359', dark: '#1f6937', accent: '#c9ab69', grain: 12, contrast: 1.0 },
     [MapType.WINTER]:      { base: '#dfe6ec', light: '#f4f8fb', dark: '#c6d2dc', accent: '#d3dde5', grain: 5, contrast: 0.45, streaks: true },
+    [MapType.VOLCANO]:     { base: '#6a605c', light: '#83776f', dark: '#4a4240', accent: '#8f5c46', grain: 14, contrast: 1.0 },
 };
 
 

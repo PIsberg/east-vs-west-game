@@ -45,6 +45,7 @@ export enum MapType {
   DESERT = 'DESERT',
   ARCHIPELAGO = 'ARCHIPELAGO',
   WINTER = 'WINTER',
+  VOLCANO = 'VOLCANO',
 }
 
 export enum UnitState {
@@ -70,6 +71,8 @@ export interface TerrainObject {
   state?: 'normal' | 'burning' | 'burnt' | 'broken';
   health?: number; // Burn time or durability
   frozen?: boolean; // river segment iced over (Winter): infantry cross anywhere, boats can't anchor
+  lava?: boolean;   // river of lava (Volcano): nobody fords it, whoever ends up in it burns, boats can't anchor
+  natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
