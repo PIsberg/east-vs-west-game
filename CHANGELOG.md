@@ -1,5 +1,11 @@
 # Changelog
 
+## Voices on the radio (December 2026)
+
+- **The commanders have voices.** A line on the radio is no longer a row of beeps: every vowel and consonant of it is spoken, in a voice of his or her own, through a field radio. Ivan idles like a diesel, Kenji hardly whispers, Anna talks fast and high, the General Staff reads it out, Frederick rumbles. You will not understand a word, and you will know who it is. Angry sounds angry.
+- **You hear them before you fight them:** picking a commander in the menu plays a line. The drill sergeant of Boot Camp has a voice too.
+- They have the last word on the end screen, after the fanfare. The march steps back while somebody talks. The switch that hushes the radio hushes all of it.
+
 ## Traffic (December 2026)
 
 - **Fixed: squads shoved their own vehicles about.** Three men around a jeep pushed it at eight times its speed and held it against the edge of the map; on some battlefields one vehicle in seven stood still for ten seconds and more. Men step aside for a vehicle now.

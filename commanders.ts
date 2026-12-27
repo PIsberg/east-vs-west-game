@@ -1,4 +1,5 @@
 import { Team } from './types';
+import type { Voice } from './services/voice';
 
 // The computer's commanders as people: what they say over the radio and when.
 // Pure data-in/data-out and presentation only. The engine reports what happened
@@ -26,10 +27,9 @@ const MOOD: Record<Moment, Mood> = {
   flagMine: 'glad', flagYours: 'calm', won: 'glad', lost: 'angry',
 };
 
-/** voice: the pitch of the radio babble in Hz */
-export const COMMANDERS: Record<CommanderId, { name: string; title: string; voice: number; lines: Record<Moment, string[]> }> = {
+export const COMMANDERS: Record<CommanderId, { name: string; title: string; voice: Voice; lines: Record<Moment, string[]> }> = {
   balanced: {
-    name: 'The General Staff', title: 'By the book', voice: 150,
+    name: 'The General Staff', title: 'By the book', voice: { pitch: 142, pace: 1.08, sway: 0.05, rough: 0.05, breath: 0, tract: 1.04 }, // reads it out
     lines: {
       open: ['Gentlemen, page one of the manual. Begin.', 'This battle has been scheduled. Kindly lose on time.', 'We have a plan for you. It is in a binder.'],
       train: ['The 14:05 is on time. Everyone be civil about it.', 'Gold on the rails. Form 27-B, then robbery.'],
@@ -53,7 +53,7 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
     },
   },
   ivan: {
-    name: 'Ironclad Ivan', title: 'Armor first', voice: 92,
+    name: 'Ironclad Ivan', title: 'Armor first', voice: { pitch: 78, pace: 0.88, sway: 0.13, rough: 1, breath: 0.1, tract: 0.84 }, // idles like a diesel
     lines: {
       open: ['I brought tanks. What did you bring?', 'Hear that rumble? It is not the weather.', 'Good ground here. Soft. It will show the tracks.'],
       train: ['Ha! A train! Almost as good as a tank.', 'My men will walk to the gold. My tanks will watch.'],
@@ -77,7 +77,7 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
     },
   },
   anna: {
-    name: 'Aviator Anna', title: 'Owns the sky', voice: 232,
+    name: 'Aviator Anna', title: 'Owns the sky', voice: { pitch: 212, pace: 1.14, sway: 0.2, rough: 0, breath: 0.12, tract: 1.17 },
     lines: {
       open: ['Lovely visibility today. I can see your mistakes from here.', 'Look up. No, higher.', 'Tower, one more for the scoreboard.'],
       train: ['From up here it looks like a toy.', 'Gold train, two o\'clock. Boots, that one is yours.'],
@@ -101,7 +101,7 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
     },
   },
   kenji: {
-    name: 'Shadow Kenji', title: 'Seen too late', voice: 128,
+    name: 'Shadow Kenji', title: 'Seen too late', voice: { pitch: 112, pace: 0.8, sway: 0.04, rough: 0, breath: 0.75, tract: 0.98 }, // hardly more than a whisper
     lines: {
       open: ['You have looked at my men twice already.', 'Quiet field. I would not trust it.', 'Do not mind the bushes.'],
       train: ['A train is loud. That is useful.', 'Watch the gold. Everyone watches the gold.'],
@@ -125,7 +125,7 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
     },
   },
   frederick: {
-    name: 'Fortress Frederick', title: 'Will not be moved', voice: 108,
+    name: 'Fortress Frederick', title: 'Will not be moved', voice: { pitch: 98, pace: 0.94, sway: 0.18, rough: 0.4, breath: 0.05, tract: 0.91 },
     lines: {
       open: ['I have dug a hole. It is an excellent hole.', 'Come in, come in. Mind the wire.', 'My walls are three meters thick. How are yours?'],
       train: ['A wall that moves. What will they think of next?', 'Gold. Good. Concrete is expensive.'],

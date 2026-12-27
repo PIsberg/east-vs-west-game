@@ -1,3 +1,7 @@
+import type { Mood } from '../commanders';
+import { speech, speechMs, utter, type Voice } from './voice';
+
+const MUSIC_LEVEL = 0.55; // the march stays under the sound effects
 const BAR_LEN = 2.5; // seconds per music bar (4/4 at 96 BPM)
 const INTENSITY_DOWNSHIFT_MS = 3000; // computed level must hold this long before the march calms
 
@@ -8,6 +12,7 @@ class SoundService {
   private dest: AudioNode | null = null;
   private master: GainNode | null = null;
   private musicDest: GainNode | null = null;
+  private cutOff: (() => void) | null = null; // silences whoever is on the radio
   // Spatial buses: cracks/clicks/barks vs engines/blasts. Zoom shapes them
   // oppositely — zoomed out you hear the war's rumble, zoomed in the rifle bolts.
   private busHighIn: AudioNode | null = null; // entry (lowpass) for high-freq SFX
@@ -60,7 +65,7 @@ class SoundService {
       this.duckNode = duck;
       // Music runs through its own bus so it stays quiet under the SFX
       const musicBus = this.ctx.createGain();
-      musicBus.gain.value = 0.55;
+      musicBus.gain.value = MUSIC_LEVEL;
       musicBus.connect(master);
       this.musicDest = musicBus;
       // SFX buses. High: panners → shared lowpass → gain → master (the lowpass
@@ -468,22 +473,24 @@ class SoundService {
     const hiss = this.noise(1.9, (i, n) => 0.6 * Math.min(1, (1 - i / n) * 5));
     if (hiss) this.playNoise(hiss, 'bandpass', 2600, 2200, 0.05 * a, 1.9, o);
   }
-  // ── Commander's radio: a squelch, then syllables at the speaker's pitch ──
-  public playRadio(pitch: number, chars: number) {
-    if (!this.ctx || !this.canPlay('radio', 900)) return;
+  // ── The radio: whoever speaks, in their own voice (voice.ts) ─────────────
+  // The march steps back while somebody talks.
+  public playRadio(voice: Voice, text: string, mood: Mood = 'calm') {
+    if (!this.ctx || !this.dest) return;
     this.ensureContext();
-    const o = this.dest;
-    if (!o) return;
-    const squelch = this.noise(0.09, (i, n) => 1 - i / n);
-    if (squelch) this.playNoise(squelch, 'bandpass', 2400, 1700, 0.1, 0.09, o);
-    const n = Math.max(4, Math.min(12, Math.round(chars / 6)));
-    let at = 0.12;
-    for (let i = 0; i < n; i++) {
-      const f = pitch * (0.88 + Math.random() * 0.3) * (i === n - 1 ? 0.84 : 1), dur = 0.055 + Math.random() * 0.06;
-      this.playOsc('sawtooth', f, f * 0.93, 0.045, dur, at, o);
-      this.playOsc('square', f * (3 + Math.random() * 4), f * 3, 0.012, dur * 0.8, at, o);
-      at += dur + 0.02 + (Math.random() < 0.2 ? 0.08 : 0);
-    }
+    this.hushRadio();
+    this.cutOff = utter(this.ctx, this.dest, speech(text, voice, mood), voice);
+    if (!this.musicDest) return;
+    const t = this.ctx.currentTime;
+    this.musicDest.gain.setTargetAtTime(0.28, t, 0.08);
+    this.musicDest.gain.setTargetAtTime(MUSIC_LEVEL, t + speechMs(text, voice, mood) / 1000, 0.3);
+  }
+  public hushRadio() {
+    this.cutOff?.();
+    this.cutOff = null;
+    if (!this.ctx || !this.musicDest) return;
+    this.musicDest.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.musicDest.gain.setTargetAtTime(MUSIC_LEVEL, this.ctx.currentTime, 0.3);
   }
   public playChuffSound(x?: number) {
     if (!this.ctx || !this.canPlay('chuff', 120)) return;

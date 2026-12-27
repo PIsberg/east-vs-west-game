@@ -1061,7 +1061,7 @@ const App: React.FC = () => {
                 <div data-testid="cpu-persona" className={`flex items-center ${compact ? 'gap-1 justify-center' : 'gap-2'}`}>
                   {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={p} data-persona={p} aria-pressed={cpuPersona === p} onClick={() => setCpuPersona(p)}
+                      key={p} data-persona={p} aria-pressed={cpuPersona === p} onClick={() => { setCpuPersona(p); if (p !== 'random' && radioOn) soundService.playRadio(COMMANDERS[p].voice, COMMANDERS[p].lines.open[0]); }} // you hear who it is
                       title={p === 'random' ? 'A different commander every battle' : `${COMMANDERS[p].name}: ${CPU_PERSONALITY[p].blurb}`}
                       className={`shrink-0 rounded-md border-2 overflow-hidden transition-all ${cpuPersona === p ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'} ${compact ? 'w-10' : 'w-[72px]'}`}
                     >

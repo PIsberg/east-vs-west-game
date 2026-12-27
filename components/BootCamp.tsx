@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LESSONS, newDrill, passed, skip, step, type Sight, type Spot } from '../bootCamp';
 import { Team, type GameState, type Stance, type UnitType } from '../types';
 import { soundService } from '../services/audio';
+import { speechMs, type Voice } from '../services/voice';
 import { Portrait } from './Commander';
 
 // The drill sergeant over the battlefield, and the light on whatever comes next.
 // The lessons themselves are data in bootCamp.ts.
 
-const VOICE = 118; // Hz, the pitch of the babble on the radio
+const VOICE: Voice = { pitch: 124, pace: 1.18, sway: 0.16, rough: 0.7, breath: 0, tract: 0.95 }; // on the radio
 
 /** A pulsing ring round a HUD element or a spot on the field; follows it as it moves */
 const Spotlight: React.FC<{ spot: Spot }> = ({ spot }) => {
@@ -68,10 +69,10 @@ export const BootCamp: React.FC<{
   const [talking, setTalking] = useState(false);
   useEffect(() => {
     if (!line) return;
-    soundService.playRadio(VOICE, line.length);
+    soundService.playRadio(VOICE, line);
     setTalking(true);
-    const t = setTimeout(() => setTalking(false), 500 + line.length * 45);
-    return () => clearTimeout(t);
+    const t = setTimeout(() => setTalking(false), speechMs(line, VOICE));
+    return () => { clearTimeout(t); soundService.hushRadio(); };
   }, [line]);
   useEffect(() => { if (over) onPassed(); }, [over]);
 
