@@ -253,7 +253,7 @@ export const OPERATIONS: Operation[] = [
     brief: 'Everything they ever built, on one road, in one night.',
     goal: 'Survive eight waves and both of their legends', tip: 'Start with the economy, you will need it. Anti-air for the airship and a line of tanks for the battleship, and in the end both at the same time.',
     stars: ['Survive', 'With half the headquarters standing', 'Untouched'],
-    cash: 1500, crowd: 1.2, income: 1.3, line: 40,
+    cash: 1500, crowd: 1.5, income: 1.3, line: 40,
     ...list([
       { after: 25, say: 'It begins', send: [men(12), some(T.JEEP, 2)] },
       { after: 34, say: 'Armor', send: [some(T.TANK, 3), men(9)] },
