@@ -1,5 +1,6 @@
 /** Minimap: exists, shows river+bridges, and tracks units of both teams (pixel probe). */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -11,7 +12,7 @@ const puppeteer = require('puppeteer-core');
   await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'high'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'normal', gameMode: 'points', mapType: 'COUNTRYSIDE' })); });
   // Pinned seed: COUNTRYSIDE only rolls a river 55% of the time, and the
   // water/wood assertions need one. Seed 101 is a verified river layout.
-  await p.goto('http://localhost:3000/east-vs-west-game/?seed=101', { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=101', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
 
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });

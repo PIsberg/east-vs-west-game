@@ -122,7 +122,9 @@
   /* End screen: the last breakthrough gets a beat on screen before the panel.
      Opacity starts at 0 but the panel is in the DOM (and readable) at once. */
   @keyframes debrief-in { 0% { opacity: 0; } 100% { opacity: 1; } }
-  .debrief-veil { animation: debrief-in 700ms ease-out 900ms backwards; }
+  .debrief-veil { animation: debrief-in 700ms ease-out backwards; }
+  .finale-bar { animation: finale-bar 500ms ease-out backwards; }
+  @keyframes finale-bar { from { height: 0; opacity: 0; } }
   @keyframes medal-in {
     0%   { opacity: 0; transform: scale(2.4) rotate(-20deg); }
     70%  { opacity: 1; transform: scale(0.92) rotate(3deg); }

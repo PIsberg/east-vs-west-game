@@ -19,8 +19,9 @@ mines and props must keep clear of, see [[game-loop#The gold train]].
 
 ## Relief and country
 
-Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`. The
-hill mesh, units, props, decals, rounds and blasts all read it, so nothing
+Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`.
+
+The hill mesh, units, props, decals, rounds and blasts all read it, so nothing
 floats over a slope or vanishes inside it. It is presentation only: the sim's
 hill rule stays "within `size` of the centre".
 

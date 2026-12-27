@@ -11,6 +11,12 @@ export const FPS = 60;
 export const MILLISECONDS_PER_FRAME = 1000 / FPS;
 
 export const WIN_SCORE = 100;
+// Where each side's headquarters stands, just past its own edge. Every quarter of
+// a win the enemy gains costs it a stage; the fourth is the end of it.
+export const HQ_OUT = 44;
+export const HQ_Y = 225;
+export const FINALE_MS = 3700; // how long the losing one is watched before the end screen
+export const hqStage = (foeProgress: number) => Math.max(0, Math.min(3, Math.floor(foeProgress * 4 + 1e-6)));
 export const BASE_HP = 50; // Base HP mode: breakthroughs damage the defender's base instead of scoring
 
 // ── Active abilities (selected-unit specials; tick-based like AIR_OPS) ──────
@@ -702,6 +708,25 @@ export const armorFacingMult = (roundDir: number, facing: number): number => {
   if (d < (2 * Math.PI) / 3) return ARMOR_FLANK_MULT; // broadside
   return 1;                                          // it is looking right at you
 };
+
+/**
+ * The way a ground unit faces (radians on the map): along its travel, or toward
+ * the enemy while it stands. The armor rule and the picture both ask this one, so
+ * the flank you see is the flank you hit. Standing includes the slow drift every
+ * unit has: a tank told to hold used to count as facing whichever way it swayed.
+ */
+export const facingOf = (u: { team: Team; type: UnitType; vel?: { x: number; y: number }; byHand?: boolean; aim?: number }): number => {
+  if (!u.vel || Math.hypot(u.vel.x, u.vel.y) <= Math.max(0.2, ((UNIT_CONFIG[u.type] as any).speed || 0) * 0.3)) {
+    return u.byHand && u.aim !== undefined ? u.aim : u.team === Team.WEST ? 0 : Math.PI;
+  }
+  const course = Math.atan2(u.vel.y, u.vel.x);
+  // A driver who backs away from what he aims at keeps his front plate to it
+  return u.byHand && u.aim !== undefined && Math.cos(course - u.aim) < -0.4 ? Math.atan2(-u.vel.y, -u.vel.x) : course;
+};
+
+// ── The fallen ──────────────────────────────────────────────────────────────
+export const FALLEN_LIFE = 330;  // ticks a fallen soldier lies there, sinking away over the last ones
+export const FALLEN_MAX = 20;    // each is a whole animated model
 
 // ── Accuracy ────────────────────────────────────────────────────────────────
 // A shot at the very edge of a weapon's envelope used to be exactly as deadly as

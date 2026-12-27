@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Team, type GameState } from '../types';
 import { COMMANDERS, LINE_MS, listen, newRadio, verdict, type CommanderId, type Mood } from '../commanders';
 import { soundService } from '../services/audio';
+import { speechMs } from '../services/voice';
 import { teamText } from './BattleHud';
 
 // The computer's commanders, painted: head and shoulders in a 100x100 box.
@@ -166,6 +167,8 @@ export const Portrait: React.FC<{ who: Face; mood?: Mood; talking?: boolean; siz
   );
 };
 
+export const radioIsOn = () => { try { return localStorage.getItem('ewv-radio') !== '0'; } catch { return true; } };
+
 /** The enemy commander on the radio, over the battlefield. Click to hush. */
 export const CommanderRadio: React.FC<{ gs: GameState; on: boolean; compact: boolean; cb: boolean; onHush: () => void }> = ({ gs, on, compact, cb, onHush }) => {
   const radio = useRef(newRadio()), clock = useRef(0);
@@ -175,7 +178,11 @@ export const CommanderRadio: React.FC<{ gs: GameState; on: boolean; compact: boo
   if (foe && gs.cues) radio.current = listen(radio.current, gs.cues, now, foe.persona, foe.team, foe.start);
   const line = radio.current.line;
   const up = !!(on && foe && line && now - line.at < LINE_MS);
-  useEffect(() => { if (up && foe) soundService.playRadio(COMMANDERS[foe.persona].voice, line!.text.length); }, [up, line?.id]);
+  useEffect(() => {
+    if (!up || !foe) return;
+    soundService.playRadio(COMMANDERS[foe.persona].voice, line!.text, line!.mood);
+    return () => soundService.hushRadio();
+  }, [up, line?.id]);
   if (!up || !foe || !line) return null;
   const who = COMMANDERS[foe.persona];
   return (
@@ -183,7 +190,7 @@ export const CommanderRadio: React.FC<{ gs: GameState; on: boolean; compact: boo
       key={line.id} data-testid="commander-radio" data-who={foe.persona} data-moment={line.moment} onClick={onHush} title="Click to hush the enemy commander"
       className={`radio-in absolute right-2 z-40 flex items-stretch overflow-hidden rounded-lg border text-left bg-stone-950/85 ${foe.team === Team.WEST ? 'border-blue-400/60' : cb ? 'border-amber-400/60' : 'border-red-400/60'} ${compact ? 'top-[74px] w-[190px]' : 'top-[92px] w-[290px]'}`}
     >
-      <Portrait who={foe.persona} mood={line.mood} talking={now - line.at < 700 + line.text.length * 45} className={`shrink-0 ${compact ? 'w-11 h-11' : 'w-[76px] h-[76px]'}`} />
+      <Portrait who={foe.persona} mood={line.mood} talking={now - line.at < speechMs(line.text, who.voice, line.mood)} className={`shrink-0 ${compact ? 'w-11 h-11' : 'w-[76px] h-[76px]'}`} />
       <span className={`flex flex-col justify-center min-w-0 ${compact ? 'px-1.5' : 'px-2.5'}`}>
         <span className={`font-display font-bold uppercase tracking-[0.14em] leading-none ${compact ? 'text-[8px]' : 'text-[10px]'} ${teamText(foe.team, cb)}`}>{who.name}</span>
         <span data-testid="radio-line" className={`font-sans text-stone-100 leading-snug mt-1 ${compact ? 'text-[9px]' : 'text-[13px]'}`}>{line.text}</span>
@@ -194,9 +201,15 @@ export const CommanderRadio: React.FC<{ gs: GameState; on: boolean; compact: boo
 
 /** The end screen: the commander has the last word */
 export const Verdict: React.FC<{ who: CommanderId; theyWon: boolean; start: number; compact: boolean }> = ({ who, theyWon, start, compact }) => {
-  const [talking, setTalking] = useState(true);
-  const v = verdict(who, theyWon, start);
-  useEffect(() => { const t = setTimeout(() => setTalking(false), 2600); return () => clearTimeout(t); }, []);
+  const [talking, setTalking] = useState(false);
+  const v = verdict(who, theyWon, start), { voice } = COMMANDERS[who];
+  useEffect(() => {
+    // After the fanfare, or the dirge, has had its say
+    const from = theyWon ? 3300 : 2100;
+    const a = setTimeout(() => { setTalking(true); if (radioIsOn()) soundService.playRadio(voice, v.text, v.mood); }, from);
+    const b = setTimeout(() => setTalking(false), from + speechMs(v.text, voice, v.mood));
+    return () => { clearTimeout(a); clearTimeout(b); soundService.hushRadio(); };
+  }, []);
   return (
     <div data-testid="verdict" data-who={who} className={`flex items-center gap-3 text-left rounded-lg border border-stone-700 bg-stone-950/60 overflow-hidden ${compact ? 'pr-3' : 'pr-5'}`}>
       <Portrait who={who} mood={v.mood} talking={talking} className={compact ? 'w-11 h-11' : 'w-20 h-20'} />

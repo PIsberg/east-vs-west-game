@@ -1,4 +1,5 @@
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage();
@@ -6,7 +7,7 @@ const puppeteer = require('puppeteer-core');
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.setViewport({ width: 1280, height: 800 });
   await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'high'); });
-  await p.goto('http://localhost:3000/east-vs-west-game/?spectate&speed=8', { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await p.goto(BASE + '?spectate&speed=8', { waitUntil: 'domcontentloaded', timeout: 90000 });
   // A natural CPU-vs-CPU finish takes 313-387s of wall time on a dev laptop
   // (measured 2026-10-04, seeded COUNTRYSIDE), so waiting for one against a
   // 240s deadline failed whenever the match ran long. The graph only needs a

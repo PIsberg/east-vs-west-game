@@ -1,5 +1,54 @@
 # Changelog
 
+## Weather you can feel (December 2026)
+
+- **Rain is rain now.** It used to be the sunny picture turned dark. Clouds pull up over a few seconds, the shadows go soft, the river turns grey, drops ring on the ground and the water, and puddles stand in the hollows with the sky in them. They take their time to dry.
+- **Storms have thunder and lightning.** A strike lights up the whole field and cracks where it hits; in between it flickers and rolls in the distance. With "reduce motion" on it glows instead of flickering.
+- You can hear it rain.
+- Pressing **R** in a local battle no longer switches the rain on. That was a leftover from development, and it worked for everyone.
+
+## Wildlife (December 2026)
+
+- **Somebody lived here before the war.** Sheep graze on the Countryside, deer in the snow, camels in the desert and pigs on the islands, and every map has its birds: crows, gulls, a square full of pigeons, and vultures that circle over the newest wreck.
+- They run from blasts and from soldiers who come too close, the birds go up all at once, and when it is quiet they come back. Nobody can hit them and nobody has to look after them: they are no part of the battle.
+
+## Voices on the radio (December 2026)
+
+- **The commanders have voices.** A line on the radio is no longer a row of beeps: every vowel and consonant of it is spoken, in a voice of his or her own, through a field radio. Ivan idles like a diesel, Kenji hardly whispers, Anna talks fast and high, the General Staff reads it out, Frederick rumbles. You will not understand a word, and you will know who it is. Angry sounds angry.
+- **You hear them before you fight them:** picking a commander in the menu plays a line. The drill sergeant of Boot Camp has a voice too.
+- They have the last word on the end screen, after the fanfare. The march steps back while somebody talks. The switch that hushes the radio hushes all of it.
+
+## Traffic (December 2026)
+
+- **Fixed: squads shoved their own vehicles about.** Three men around a jeep pushed it at eight times its speed and held it against the edge of the map; on some battlefields one vehicle in seven stood still for ten seconds and more. Men step aside for a vehicle now.
+- **Fixed: vehicles treading on the spot at a river bank** instead of driving along it to the bridge.
+- Battles are shorter for it: 8 minutes instead of 11 on average, over 40 computer battles on the same grounds before and after. They are as close as they were.
+- An APC holds its own against special forces since then, so its card no longer warns of them.
+
+## Headquarters (December 2026)
+
+- **Each side has a headquarters behind its edge**, with a radio mast, a turning dish, fuel tanks and its flag over the roof. That is what the points are about: at 25, 50 and 75 points against you a piece of it goes up, and it keeps burning.
+- **A battle ends with a bang.** The camera goes to the losing headquarters, it blows up, and then comes the end screen. Any key or click skips it. If your system is set to less motion, the view cuts there instead of flying.
+- The record of the battle is still filed the moment it is decided, so closing the tab during the closing shot loses nothing. The break for an advert comes after it.
+
+## Take the wheel (December 2026)
+
+- **Drive any unit yourself.** Press F and the camera drops in behind one of your own: tank, jeep, rifleman, helicopter, howitzer, whatever you have. W, A, S and D drive, the mouse aims, the left button fires. The army fights on without you, you can go on buying, and F again brings the whole field back.
+- **You are worth more than a crew.** A driven unit is quicker, reloads faster, reaches further and shrugs off 40% of the damage. Its gun hits what you look at, so go round the flank and put one into the back of that tank, where it does 1.6 times as much.
+- **Every unit has its trick.** Space puts a tank into Overdrive or plants an engineer's charge. Artillery and mortars drop their shells on the spot you look at. An airstrike you have bought comes down where you point. Lose your ride and Tab puts you into the next one.
+- Works against the computer, on a shared keyboard, online and by touch. There is a medal for five kills in one battle, and the drill sergeant has a lesson on it.
+- **Houses have proper roofs.** They were cubes balanced on an edge, which nobody could see from above.
+- **Fixed: health bars faced the opening view only**, and went edge-on when you turned the camera.
+
+## Soldiers who fight, tanks that aim (December 2026)
+
+- **Everything on the ground faces where it is going.** Tanks, jeeps and trucks slid sideways with their nose to the enemy's edge, whatever they did. Hulls turn into their course now, tank turrets, howitzers and bunker guns traverse onto what they shoot at, and a column falling back shows you its tail. That matters: a hit from behind has always done 1.6 times the damage, and now you can see where behind is.
+- **Riflemen stop running on the spot.** They walk, run, fire on the run, back off shooting, or stand and aim, whichever they are really doing.
+- **The fallen fall.** A dead soldier was a flat box in his team's colour. He goes down now, and a shell throws him first. Knocked-out vehicles are the vehicle itself, burnt black with the turret unseated, lying the way they were heading, instead of two boxes and a tube.
+- **Camouflage.** Three shades of your colour on every hull and airframe, with black rubber and gun metal. Soldiers have kept their own faces and hands. The rings under units are a third smaller, so the units are what you see.
+- **Fixed: a tank told to hold could count as showing its flank**, because the slow sway every standing unit has was taken for driving. It faces the enemy.
+- **Fixed: East's order arrows and foxhole parapets pointed the wrong way.**
+
 ## A man you can see is a man you can click (December 2026)
 
 - **Clicking your men works.** Only the pixels a soldier covers counted, about ten across, so a click right beside him hit the grass and cleared the selection instead. The nearest unit within a finger's or a pointer's reach is the one you meant. An armed strike still lands exactly where it is aimed.

@@ -14,8 +14,7 @@
  *   - Winning on consecutive days counts as a run; a missed day ends it.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 const DAY = 86400000;
 
 (async () => {
@@ -41,7 +40,7 @@ const DAY = 86400000;
       localStorage.setItem('ewv-prefs', JSON.stringify(prefs));
       for (const [k, v] of Object.entries(s)) localStorage.setItem(k, JSON.stringify(v));
     }, nowMs, PREFS, store);
-    await p.goto(`http://localhost:${PORT}/east-vs-west-game/`, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE, { waitUntil: 'load', timeout: 60000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     return { p, ctx };
   };

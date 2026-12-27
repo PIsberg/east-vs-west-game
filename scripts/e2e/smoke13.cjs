@@ -1,5 +1,6 @@
 /** Viewport bracket appears on the minimap when zoomed; weather forecast chip shows during clear weather. */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -12,7 +13,7 @@ const puppeteer = require('puppeteer-core');
   // the chip only appears when the pre-roll comes up non-clear (~65%), so this
   // test failed on a working build roughly one run in three. 101 rolls "rain
   // in 10s" every time (same seed smoke10 pins for its river).
-  await p.goto('http://localhost:3000/east-vs-west-game/?seed=101', { waitUntil: 'load', timeout: 60000 });
+  await p.goto(BASE + '?seed=101', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
 
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });

@@ -15,8 +15,7 @@
  *   - A saved choice of "off" is kept, so hotseat players are not overruled.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 const SIZES = [[1920, 1080], [1400, 860], [1200, 760], [1024, 768], [844, 390]];
 
 (async () => {
@@ -29,7 +28,7 @@ const SIZES = [[1920, 1080], [1400, 860], [1200, 760], [1024, 768], [844, 390]];
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.setViewport({ width: w, height: h });
     await p.evaluateOnNewDocument(s => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); if (s) localStorage.setItem('ewv-prefs', s); }, prefs ? JSON.stringify(prefs) : null);
-    await p.goto(`http://localhost:${PORT}/east-vs-west-game/`, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE, { waitUntil: 'load', timeout: 60000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await new Promise(r => setTimeout(r, 400));
     return { p, ctx };

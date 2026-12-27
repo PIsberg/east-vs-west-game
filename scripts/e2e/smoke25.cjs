@@ -15,6 +15,7 @@
  * requires the hero itself to be visible, only that nobody visible outranks it.
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const SAMPLES = 24;
 const INTERVAL = 2500;
@@ -28,7 +29,7 @@ const INTERVAL = 2500;
   const p = await b.newPage();
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-  await p.goto('http://localhost:3000/east-vs-west-game/?spectate&map=COUNTRYSIDE&speed=8&seed=7',
+  await p.goto(BASE + '?spectate&map=COUNTRYSIDE&speed=8&seed=7',
     { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction('!!(window.__ewDebug && window.__ewDebug.hero)', { timeout: 60000 });
 

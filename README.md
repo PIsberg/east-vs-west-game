@@ -4,7 +4,9 @@ A real-time tug-of-war strategy game inspired by the classic Commodore Amiga tit
 
 Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Five battlefields, two win modes (**100 Points** or **Base HP**).
 
-![Battle on the countryside map: the gold train runs between both armies](docs/screenshot-battle.png)
+![Battle on the countryside map: both armies meet at the bridges, the gold train is coming, and the sheep would rather be elsewhere](docs/screenshot-battle.png)
+
+![The same war from behind the turret of a tank, driven by hand, in a thunderstorm](docs/screenshot-driver.png)
 
 See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
@@ -31,6 +33,13 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 
 ### 🕹️ Controls
 
+#### Take the wheel
+- Press **F** (or **Drive** in the battlefield's corner) and you sit in one of your own units: the one you selected, or your best one at the front. The camera drops in behind it and the rest of your army fights on by its orders.
+- **W A S D** drive, the **mouse** looks and aims, the **left button** fires. **Space** is the unit's special (tank Overdrive, engineer C4), **Tab** takes the next unit, **F** or **Esc** climbs out.
+- A driven unit is quicker, reloads faster, reaches a little further and takes 40% less damage. Your gun hits what is in the crosshair; artillery and mortars drop their shell where you look. Stop a soldier behind a rock, tree or wreck and he is in cover.
+- Buy as usual while you drive. An armed strike comes down where the crosshair points, and a War Card is picked with **Z**, **X** or **C**.
+- On a touch screen the left thumb drives, the right one aims, and the red button fires. It works online too.
+
 #### Mouse
 - **Click Unit Buttons** (Left/Right side) to spawn units.
 - **Click Terrain**: Inspect terrain or targeting (for airstrikes).
@@ -40,8 +49,11 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Troop Control**: Click one of **your own units**, or right beside it, to select it (squad-spawned infantry selects as a squad); **double-click to select every unit of that type**, or **drag a box** round several. An order panel appears: **⚔ Attack / ⛨ Hold / ⏪ Fall Back / Follow Team**. Per-unit orders override the team stance; a colored dot above each unit shows its personal order. Click open ground or press Esc to deselect.
 - **Command bar** (centered under the battlefield): **Economy upgrades** (3 levels, +25% income each — invest early or field units now) and the **Rally Horn** ($150: +45% fire rate & +25% speed for 8 seconds, long cooldown — time it with a push).
 - **Match point and the last stand**: when a side gets to 85 points (or knocks the enemy base down to 15%), the game calls MATCH POINT, the march switches to its tension layer, and the side about to lose gets a free 12-second rally surge. It fires once per side per match and costs no money or rally cooldown, so the leader has to finish through one last counter-punch.
+- **Weather**: rain, storms, fog and snow roll in over the field. They cost range and speed, lightning hits whoever stands under it, and you see and hear all of it: puddles, thunder, grey rivers.
+- **Wildlife**: sheep, deer, camels, pigs and a flock of birds on each map, which scatter from the fighting and come back when it is quiet. Nobody can hit them.
+- **Headquarters**: each side's stands just behind its own edge. Every quarter of a win the enemy gains takes a piece out of it, and the battle ends with the loser's going up (any key skips the closing shot).
 - **Counter-offensives**: at 25, 50 and 75 points against you (or that much of your base gone) your reserves go in for free: a barrage on whoever stands in your half, then three tanks, anti-air, a jeep, a medic and nine riflemen together, with 12 seconds of rally. Not if you are within 10 points of the leader. The faint notches on the score bars show where they come. Both sides get them.
-- **Commanders with faces**: the General Staff, Ironclad Ivan, Aviator Anna, Shadow Kenji and Fortress Frederick each have a portrait, a voice on the radio and an opinion about how the battle is going. Click the radio to hush them, or switch it off in the menu.
+- **Commanders with faces**: the General Staff, Ironclad Ivan, Aviator Anna, Shadow Kenji and Fortress Frederick each have a portrait, a voice of their own on the radio and an opinion about how the battle is going. Click the radio to hush them, or switch it off in the menu.
 - **The Gold Train**: every minute and a half or so a train whistles and rolls through the front with $360 in three open wagons. Riflemen, medics, anyone on foot near a wagon lifts $20 at a time. A mine on the rails derails it at once, and so does enough heavy fire: what is left spills on the ground for whoever fetches it. It is also a moving wall that stops flat fire. Units wait at the line while it passes.
 - **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation.
 - **Battle heroes**: every side's top-scoring single unit is tracked all match. Reaching ACE (rank 3, 12 kills) is announced in the battle feed, and the victory screen names each side's hero with its rank, kill count and whether it survived.
@@ -51,14 +63,15 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Minimap** (top-right of the battlefield): live unit dots, capture rings and the camera's current view — **click it to jump the camera** anywhere.
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
-- **Boot Camp** (splash screen): a drill sergeant teaches the game in seven orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, break through. Every order can be skipped. It pays a medal and 75 XP once.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 14 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Boot Camp** (splash screen): a drill sergeant teaches the game in eight orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, take the wheel, break through. Every order can be skipped. It pays a medal and 75 XP once.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 15 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.
 - **Mobile**: Play on your phone in **landscape** — the layout switches to a compact battle view (slim header, scrollable unit panels) and the field manual is tucked behind the **Manual** button in the top bar (toggleable on desktop too). Portrait shows a rotate prompt.
 
 #### Keyboard Shortcuts
+- **Take the wheel / climb out**: `F`
 - **West Team (Left)**: `1` - `0`, `-`, `=`
 - **East Team (Right)**: `F12` - `F1`
 
@@ -85,7 +98,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
 | **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
-| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Special Forces, Mines. |
+| **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |

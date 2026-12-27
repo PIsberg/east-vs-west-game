@@ -15,8 +15,7 @@
  *     must not count as kills for the other side.
  */
 const puppeteer = require('puppeteer-core');
-
-const PORT = process.env.EW_PORT || 3000;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -32,7 +31,7 @@ const PORT = process.env.EW_PORT || 3000;
       localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'low');
       localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: m, mapType: 'WINTER' }));
     }, mode);
-    await p.goto(`http://localhost:${PORT}/east-vs-west-game/?seed=101&speed=4`, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE + '?seed=101&speed=4', { waitUntil: 'load', timeout: 60000 });
     await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
     await p.waitForFunction(() => window.__ewDebug && window.__ewDebug.music && window.__ewDebug.music.calls > 3, { timeout: 60000 });

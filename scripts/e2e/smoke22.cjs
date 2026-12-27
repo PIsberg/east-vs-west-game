@@ -22,6 +22,7 @@
  *   3. The scheduled spawns landed (the input pipeline executed them).
  */
 const puppeteer = require('puppeteer-core');
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const SEED = 1234567;
 const MAP = 'COUNTRYSIDE';
@@ -51,7 +52,7 @@ const SCHEDULED = [
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-    await p.goto(`http://localhost:3000/east-vs-west-game/?spectate&cards&seed=${SEED}&map=${MAP}&speed=6`,
+    await p.goto(BASE + `?spectate&cards&seed=${SEED}&map=${MAP}&speed=6`,
       { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 });
     await p.evaluate((sched) => {

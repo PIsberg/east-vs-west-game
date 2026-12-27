@@ -1,3 +1,7 @@
+import type { Mood } from '../commanders';
+import { speech, speechMs, utter, type Voice } from './voice';
+
+const MUSIC_LEVEL = 0.55; // the march stays under the sound effects
 const BAR_LEN = 2.5; // seconds per music bar (4/4 at 96 BPM)
 const INTENSITY_DOWNSHIFT_MS = 3000; // computed level must hold this long before the march calms
 
@@ -8,6 +12,7 @@ class SoundService {
   private dest: AudioNode | null = null;
   private master: GainNode | null = null;
   private musicDest: GainNode | null = null;
+  private cutOff: (() => void) | null = null; // silences whoever is on the radio
   // Spatial buses: cracks/clicks/barks vs engines/blasts. Zoom shapes them
   // oppositely — zoomed out you hear the war's rumble, zoomed in the rifle bolts.
   private busHighIn: AudioNode | null = null; // entry (lowpass) for high-freq SFX
@@ -60,7 +65,7 @@ class SoundService {
       this.duckNode = duck;
       // Music runs through its own bus so it stays quiet under the SFX
       const musicBus = this.ctx.createGain();
-      musicBus.gain.value = 0.55;
+      musicBus.gain.value = MUSIC_LEVEL;
       musicBus.connect(master);
       this.musicDest = musicBus;
       // SFX buses. High: panners → shared lowpass → gain → master (the lowpass
@@ -301,6 +306,64 @@ class SoundService {
     }
   }
 
+  // ── Rain: one loop, let in and out slowly ────────────────────────────────
+  private rain: { src: AudioBufferSourceNode; gain: GainNode; level: number } | null = null;
+
+  /** How hard it rains, 0..1 */
+  public setRain(level: number) {
+    if (!this.ctx || !this.dest) return;
+    if (!this.rain) {
+      if (level <= 0) return;
+      this.ensureContext();
+      // Hiss with single drops in it. The end runs into the beginning, or the loop would click
+      const rate = this.ctx.sampleRate, n = Math.floor(rate * 4), lap = Math.floor(rate * 0.3);
+      const raw = new Float32Array(n + lap);
+      for (let i = 0; i < raw.length; i++) raw[i] = (Math.random() * 2 - 1) * 0.5;
+      for (let k = 0; k < 420; k++) {
+        const at = Math.floor(Math.random() * (raw.length - 400)), loud = 0.4 + Math.random() * 0.9;
+        for (let i = 0; i < 400; i++) raw[at + i] += (Math.random() * 2 - 1) * loud * Math.exp(-i / 70);
+      }
+      const buf = this.ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = i < lap ? raw[i] * (i / lap) + raw[n + i] * (1 - i / lap) : raw[i];
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+      const gain = this.ctx.createGain(); gain.gain.value = 0;
+      src.connect(hp); hp.connect(lp); lp.connect(gain); gain.connect(this.dest);
+      src.start();
+      this.rain = { src, gain, level: 0 };
+    }
+    if (level === this.rain.level) return;
+    this.rain.level = level;
+    this.rain.gain.gain.setTargetAtTime(0.075 * level, this.ctx.currentTime, level > 0 ? 1.4 : 0.8);
+    if (level <= 0) {
+      const { src } = this.rain;
+      this.rain = null;
+      src.stop(this.ctx.currentTime + 5);
+    }
+  }
+
+  /** A strike on the field cracks at once; far off (`near` well below 1) it only rolls, and late */
+  public playThunder(x?: number, near = 1, delay = 0) {
+    if (!this.ctx || !this.canPlay('thunder', 700)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('low', x), t = this.ctx.currentTime + delay, dur = 2.4 + (1 - near) * 1.4;
+    // Rolls: a few swells of low noise, one into the other
+    const swells = Array.from({ length: 5 }, (_, i) => ({ at: i === 0 ? 0 : Math.random() * 0.6, w: 0.05 + Math.random() * 0.12, g: 0.4 + Math.random() * 0.6 }));
+    const buf = this.noise(dur, (i, n) => {
+      const p = i / n;
+      return Math.min(1, i / 300) * (1 - p) ** 1.5 * swells.reduce((s, w) => s + (p < w.at ? 0 : w.g * Math.exp(-(p - w.at) / w.w)), 0.25);
+    });
+    if (!buf) return;
+    const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = buf;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(near > 0.7 ? 2600 : 260, t); f.frequency.exponentialRampToValueAtTime(90, t + dur * 0.7);
+    g.gain.value = 0.8 * near * a;
+    src.connect(f); f.connect(g); g.connect(o);
+    src.start(t);
+  }
+
   // Mortar launch — hollow tube "thoonk", much lighter than the artillery boom
   public playMortarThunk(x?: number) {
     if (!this.ctx || !this.canPlay('mortar', 200)) return;
@@ -468,22 +531,24 @@ class SoundService {
     const hiss = this.noise(1.9, (i, n) => 0.6 * Math.min(1, (1 - i / n) * 5));
     if (hiss) this.playNoise(hiss, 'bandpass', 2600, 2200, 0.05 * a, 1.9, o);
   }
-  // ── Commander's radio: a squelch, then syllables at the speaker's pitch ──
-  public playRadio(pitch: number, chars: number) {
-    if (!this.ctx || !this.canPlay('radio', 900)) return;
+  // ── The radio: whoever speaks, in their own voice (voice.ts) ─────────────
+  // The march steps back while somebody talks.
+  public playRadio(voice: Voice, text: string, mood: Mood = 'calm') {
+    if (!this.ctx || !this.dest) return;
     this.ensureContext();
-    const o = this.dest;
-    if (!o) return;
-    const squelch = this.noise(0.09, (i, n) => 1 - i / n);
-    if (squelch) this.playNoise(squelch, 'bandpass', 2400, 1700, 0.1, 0.09, o);
-    const n = Math.max(4, Math.min(12, Math.round(chars / 6)));
-    let at = 0.12;
-    for (let i = 0; i < n; i++) {
-      const f = pitch * (0.88 + Math.random() * 0.3) * (i === n - 1 ? 0.84 : 1), dur = 0.055 + Math.random() * 0.06;
-      this.playOsc('sawtooth', f, f * 0.93, 0.045, dur, at, o);
-      this.playOsc('square', f * (3 + Math.random() * 4), f * 3, 0.012, dur * 0.8, at, o);
-      at += dur + 0.02 + (Math.random() < 0.2 ? 0.08 : 0);
-    }
+    this.hushRadio();
+    this.cutOff = utter(this.ctx, this.dest, speech(text, voice, mood), voice);
+    if (!this.musicDest) return;
+    const t = this.ctx.currentTime;
+    this.musicDest.gain.setTargetAtTime(0.28, t, 0.08);
+    this.musicDest.gain.setTargetAtTime(MUSIC_LEVEL, t + speechMs(text, voice, mood) / 1000, 0.3);
+  }
+  public hushRadio() {
+    this.cutOff?.();
+    this.cutOff = null;
+    if (!this.ctx || !this.musicDest) return;
+    this.musicDest.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.musicDest.gain.setTargetAtTime(MUSIC_LEVEL, this.ctx.currentTime, 0.3);
   }
   public playChuffSound(x?: number) {
     if (!this.ctx || !this.canPlay('chuff', 120)) return;

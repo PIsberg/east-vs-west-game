@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LESSONS, newDrill, passed, skip, step, type Sight, type Spot } from '../bootCamp';
 import { Team, type GameState, type Stance, type UnitType } from '../types';
 import { soundService } from '../services/audio';
+import { speechMs, type Voice } from '../services/voice';
 import { Portrait } from './Commander';
 
 // The drill sergeant over the battlefield, and the light on whatever comes next.
 // The lessons themselves are data in bootCamp.ts.
 
-const VOICE = 118; // Hz, the pitch of the babble on the radio
+const VOICE: Voice = { pitch: 124, pace: 1.18, sway: 0.16, rough: 0.7, breath: 0, tract: 0.95 }; // on the radio
 
 /** A pulsing ring round a HUD element or a spot on the field; follows it as it moves */
 const Spotlight: React.FC<{ spot: Spot }> = ({ spot }) => {
@@ -40,10 +41,10 @@ const Spotlight: React.FC<{ spot: Spot }> = ({ spot }) => {
 };
 
 export const BootCamp: React.FC<{
-  gs: GameState; stance: Stance; selected: boolean; armed: UnitType | null; compact: boolean; touch: boolean;
+  gs: GameState; stance: Stance; selected: boolean; armed: UnitType | null; driving: boolean; compact: boolean; touch: boolean;
   debrief: React.ReactNode;    // what passing paid, once it is on the record
   onSend: (types: UnitType[]) => void; onPassed: () => void; onFight: () => void; onLeave: () => void;
-}> = ({ gs, stance, selected, armed, compact, touch, debrief, onSend, onPassed, onFight, onLeave }) => {
+}> = ({ gs, stance, selected, armed, driving, compact, touch, debrief, onSend, onPassed, onFight, onLeave }) => {
   const [drill, setDrill] = useState(newDrill);
   const ref = useRef(drill);
   const put = (d: typeof drill) => { ref.current = d; setDrill(d); };
@@ -52,7 +53,7 @@ export const BootCamp: React.FC<{
   // began: so take the whole look in one moment, and copy the score.
   const look = (): Sight => ({
     tick: gs.tick ?? 0, units: gs.units, score: { ...gs.score }, flag: gs.captureOwner ?? null,
-    strikeLock: gs.airOpsReadyIn?.[Team.WEST] ?? 0, stance, selected, armed, cam: (window as any).__ewCam?.state?.() ?? null,
+    strikeLock: gs.airOpsReadyIn?.[Team.WEST] ?? 0, stance, selected, armed, driving, wheelKills: gs.wheelKills?.[Team.WEST] ?? 0, cam: (window as any).__ewCam?.state?.() ?? null,
   });
   useEffect(() => {
     if (!gs.tick) return; // the field is not up yet
@@ -68,10 +69,10 @@ export const BootCamp: React.FC<{
   const [talking, setTalking] = useState(false);
   useEffect(() => {
     if (!line) return;
-    soundService.playRadio(VOICE, line.length);
+    soundService.playRadio(VOICE, line);
     setTalking(true);
-    const t = setTimeout(() => setTalking(false), 500 + line.length * 45);
-    return () => clearTimeout(t);
+    const t = setTimeout(() => setTalking(false), speechMs(line, VOICE));
+    return () => { clearTimeout(t); soundService.hushRadio(); };
   }, [line]);
   useEffect(() => { if (over) onPassed(); }, [over]);
 

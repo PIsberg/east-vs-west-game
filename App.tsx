@@ -118,7 +118,7 @@ const App: React.FC = () => {
   const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
-  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' }[]>([]);
+  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'wheel' }[]>([]);
   // Service record (career.ts), and what the battle just fought added to it
   const [career, setCareer] = useState(loadCareer);
   const [debrief, setDebrief] = useState<Debriefing | null>(null);
@@ -628,8 +628,19 @@ const App: React.FC = () => {
   // Every match ends here: hand off to the campaign resolver (a no-op outside a
   // campaign battle), tell CrazyGames gameplay stopped, then show a midgame ad at
   // this natural break — but never during an online match or a spectate run.
-  const handleGameOver = useCallback((winner: Team, durSec: number, report: BattleReport | null) => {
+  // It comes in two steps: decided (the record is filed at once, in case the tab
+  // closes) and, after the headquarters has gone up, over.
+  const canvasKey = onlinePlaying ? `net-${online!.config!.seed}` : gameKey;
+  const canvasKeyRef = useRef(canvasKey);
+  canvasKeyRef.current = canvasKey;
+  const [decidedKey, setDecidedKey] = useState<string | number | null>(null);
+  const decided = decidedKey === canvasKey; // clears the field for the closing shot
+  const handleEnded = useCallback((winner: Team) => {
     handleCampaignGameOver(winner);
+    if (!onlinePlayingRef.current && !SPECTATE) crazyAds.midgame();
+  }, [handleCampaignGameOver]);
+  const handleGameOver = useCallback((winner: Team, durSec: number, report: BattleReport | null) => {
+    setDecidedKey(canvasKeyRef.current);
     if (report && !drill) {
       const foe = onlinePlayingRef.current ? 'human' : effCpu === 'off' ? 'normal' : effCpu;
       let firstDailyWin = false;
@@ -648,9 +659,8 @@ const App: React.FC = () => {
     }
     crazyAds.gameplayStop();
     setAdCashBonus(false); // one-battle bonus is spent
-    if (!onlinePlayingRef.current && !SPECTATE) crazyAds.midgame();
     void durSec;
-  }, [handleCampaignGameOver, effCpu, daily, drill]);
+  }, [effCpu, daily, drill]);
 
   const continueCampaign = () => {
     setDebrief(null);
@@ -699,11 +709,14 @@ const App: React.FC = () => {
   // re-bind on every 10fps snapshot.
   const humanTeams = SPECTATE ? [] : [Team.WEST, Team.EAST].filter(t => t !== cpuTeam && t !== onlineFoe);
   const playWarCard = (team: Team, stage: number, index: number) => setCardQueue(prev => [...prev, { team, stage, index }]);
+  // Somebody at this screen is driving a unit (wheel.ts): whose?
+  const [seat, setSeat] = useState<Team | null>(null);
+  const onSeat = useCallback((team: Team | null) => { setSeat(team); if (team) setSelection(null); }, []);
   const cardKeyRef = useRef<(code: string) => boolean>(() => false);
   cardKeyRef.current = (code) => {
     for (const team of humanTeams) {
       const offer = gameState.cards?.[team].offer;
-      const i = cardKeysFor(team, humanTeams).findIndex(([c]) => c === code);
+      const i = cardKeysFor(team, humanTeams, seat).findIndex(([c]) => c === code);
       if (offer && i >= 0) { playWarCard(team, offer.stage, i); return true; }
     }
     return false;
@@ -1048,7 +1061,7 @@ const App: React.FC = () => {
                 <div data-testid="cpu-persona" className={`flex items-center ${compact ? 'gap-1 justify-center' : 'gap-2'}`}>
                   {(['random', ...CPU_PERSONA_IDS] as CpuPersona[]).map(p => (
                     <button
-                      key={p} data-persona={p} aria-pressed={cpuPersona === p} onClick={() => setCpuPersona(p)}
+                      key={p} data-persona={p} aria-pressed={cpuPersona === p} onClick={() => { setCpuPersona(p); if (p !== 'random' && radioOn) soundService.playRadio(COMMANDERS[p].voice, COMMANDERS[p].lines.open[0]); }} // you hear who it is
                       title={p === 'random' ? 'A different commander every battle' : `${COMMANDERS[p].name}: ${CPU_PERSONALITY[p].blurb}`}
                       className={`shrink-0 rounded-md border-2 overflow-hidden transition-all ${cpuPersona === p ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'} ${compact ? 'w-10' : 'w-[72px]'}`}
                     >
@@ -1072,7 +1085,7 @@ const App: React.FC = () => {
                   <Portrait who="sergeant" mood="glad" className={`shrink-0 ${compact ? 'w-9 h-9' : 'w-[104px] h-[104px]'}`} />
                   <span className="min-w-0 pr-3">
                     <span className={`block font-display font-bold uppercase tracking-wider text-green-300 ${compact ? 'text-[11px]' : 'text-xl'}`}>{career.medals.includes('boot-camp') ? 'Boot Camp once more' : 'New here? Boot Camp'}</span>
-                    <span className={`block font-sans text-stone-200 ${compact ? 'text-[9px]' : 'text-sm'}`}>{compact ? 'Seven orders, a few minutes, nobody shooting back.' : 'Seven orders on a real battlefield: buy, command, take the flag, stop a tank, call the air force. A few minutes, and a medal.'}</span>
+                    <span className={`block font-sans text-stone-200 ${compact ? 'text-[9px]' : 'text-sm'}`}>{compact ? 'Eight orders, a few minutes, nobody shooting back.' : 'Eight orders on a real battlefield: buy, command, take the flag, stop a tank, call the air force, take the wheel. A few minutes, and a medal.'}</span>
                   </span>
                 </button>
                 : !compact && <ServiceCard career={career} compact={false} />}
@@ -1119,7 +1132,7 @@ const App: React.FC = () => {
               </button>
               {/* Challenge missions */}
               <MenuPanel title="Challenges" testId="challenges" compact={compact} className="relative flex-1">
-                {career.battles > 0 && <button data-testid="bootcamp-btn" onClick={startBootCamp} title="Seven orders on a real battlefield, with a sergeant telling you what to do" className={`absolute font-display font-bold uppercase tracking-wide text-green-300 hover:text-white ${compact ? 'right-2 top-1 text-[9px]' : 'right-3 top-2.5 text-[11px]'}`}>Boot Camp ›</button>}
+                {career.battles > 0 && <button data-testid="bootcamp-btn" onClick={startBootCamp} title="Eight orders on a real battlefield, with a sergeant telling you what to do" className={`absolute font-display font-bold uppercase tracking-wide text-green-300 hover:text-white ${compact ? 'right-2 top-1 text-[9px]' : 'right-3 top-2.5 text-[11px]'}`}>Boot Camp ›</button>}
                 <div className={`grid ${compact ? 'grid-cols-6 gap-1' : 'grid-cols-2 gap-1.5'}`}>
                   {CHALLENGES.map(c => {
                     const done = challengesDone.includes(c.id);
@@ -1295,7 +1308,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={onlinePlaying ? `net-${online!.config!.seed}` : gameKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} debrief={debrief && <>{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} briefing={daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill} goldTrain={!activeChallenge && !drill} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} briefing={daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill} goldTrain={!activeChallenge && !drill} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1331,10 +1344,10 @@ const App: React.FC = () => {
             </div>
           )}
           <ScoreBoard gs={gameState} mode={effGameMode} compact={compact} cb={cb} />
-          <CalloutBanner gs={gameState} compact={compact} cb={cb} />
+          {!decided && <CalloutBanner gs={gameState} compact={compact} cb={cb} />}
           {drill && !showSplash && (
             <BootCamp
-              key={gameKey} gs={gameState} stance={stances[Team.WEST]} selected={!!selection && selection.ids.some(id => gameState.units.some(u => u.id === id && u.health > 0))} armed={targetingInfo?.type ?? null}
+              key={gameKey} gs={gameState} stance={stances[Team.WEST]} selected={!!selection && selection.ids.some(id => gameState.units.some(u => u.id === id && u.health > 0))} armed={targetingInfo?.type ?? null} driving={!!seat}
               compact={compact} touch={HAS_TOUCH} debrief={debrief && debrief.gains.length > 0 && <DebriefCard debrief={debrief} compact={compact} />}
               onSend={types => setSpawnQueue(prev => [...prev, ...types.map(type => ({ team: Team.EAST, type, lane: 'mid' as const }))])}
               onPassed={passBootCamp}
@@ -1342,10 +1355,10 @@ const App: React.FC = () => {
               onLeave={() => window.location.reload()}
             />
           )}
-          <CommanderRadio gs={gameState} on={radioOn} compact={compact} cb={cb} onHush={toggleRadio} />
+          <CommanderRadio gs={gameState} on={radioOn && !decided} compact={compact} cb={cb} onHush={toggleRadio} />
           {/* Boxed to the canvas: this wrapper also holds the command bar */}
           <div className="absolute top-0 left-0 pointer-events-none" style={{ width: viewSize.w, height: viewSize.h }}>
-            <CardDraft gs={gameState} humans={humanTeams} compact={compact} onPick={playWarCard} />
+            {!decided && <CardDraft gs={gameState} humans={humanTeams} compact={compact} driving={seat} onPick={playWarCard} />}
           </div>
           {/* Armed-strike banner: tells the player what to do next (worded for
               their input device) and offers the only cancel path besides Esc */}
@@ -1376,7 +1389,7 @@ const App: React.FC = () => {
           )}
           {/* Match point: a cinematic call-out for the first 5s of sim time
               after a side gets within reach of victory */}
-          {gameState.matchPoint && (gameState.simNowMs ?? 0) - gameState.matchPoint.since < 5000 && (() => {
+          {!decided && gameState.matchPoint && (gameState.simNowMs ?? 0) - gameState.matchPoint.since < 5000 && (() => {
             const mp = gameState.matchPoint!;
             const atkWest = mp.team === Team.WEST;
             const atkColor = atkWest ? 'text-blue-300' : cb ? 'text-amber-300' : 'text-red-300';
@@ -1392,7 +1405,7 @@ const App: React.FC = () => {
           })()}
           {troopHint && !drill && !selection && !targetingInfo && (
             <div className={`absolute ${compact ? 'top-9' : 'top-16'} left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-black/75 border border-amber-500/70 rounded-lg px-4 py-2 text-[11px] text-amber-200 shadow-xl text-center leading-snug`}>
-              💡 <strong>Click one of your units</strong> to give it its own orders — Attack, Hold or Fall Back.<br />
+              💡 <strong>Click one of your units</strong> to give it its own orders, or press <strong>F</strong> and drive it yourself.<br />
               <span className="text-amber-200/70"><strong>Double-click</strong> selects every unit of that type. Esc or a ground click deselects.</span>
             </div>
           )}
@@ -1443,6 +1456,9 @@ const App: React.FC = () => {
                     className={`${btn} border-emerald-600 text-emerald-400 hover:bg-emerald-900/60`}>
                     💰 Sell</button>
                 )}
+                <button data-testid="ability-wheel" onClick={() => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability: 'wheel' }])}
+                  title="Take the wheel: drive this unit yourself, WASD to move, the mouse to aim (F)"
+                  className={`${btn} border-amber-400 text-amber-200 hover:bg-amber-900/60`}>🎮 Drive{!HAS_TOUCH && ' (F)'}</button>
                 <button onClick={() => issue(null)} title="Clear their orders — follow the team stance again" className={`${btn} border-stone-600 text-stone-400 hover:text-white`}>Follow Team</button>
                 <button onClick={() => setSelection(null)} title="Deselect (Esc)" className={`${btn} border-stone-700 text-stone-500 hover:text-white`}>✕</button>
               </div>

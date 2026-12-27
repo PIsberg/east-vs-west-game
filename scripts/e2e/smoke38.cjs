@@ -49,12 +49,13 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
 
   const p = await open('ARCHIPELAGO', 101);
   const r = await p.evaluate(async () => {
-    const wait = ms => new Promise(r => setTimeout(r, ms));
+    // The hook is replaced on every UI tick; on a slow machine that can take a while
+    const fresh = async () => { for (let i = 0; i < 2; i++) { const was = window.__ewDebug, t0 = performance.now(); while (window.__ewDebug === was && performance.now() - t0 < 15000) await new Promise(r => setTimeout(r, 50)); } };
     const ff = n => __ewDebug.fastForward(n), out = {};
     __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
     ff(4100 - ff(0).tick);
     out.before = __ewDebug.train().runs;
-    ff(200); await wait(700);
+    ff(200); await fresh();
     out.after = __ewDebug.train().runs; out.title = __ewDebug.callout?.title;
     // Let the first one go by, with nobody there
     ff(2200);
@@ -69,7 +70,7 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
     const m0 = ff(0).money;
     ff(1500);
     const m1 = ff(0).money, t1 = __ewDebug.train();
-    await wait(700);
+    await fresh();
     out.rob = { west: t1.robbed.WEST, east: t1.robbed.EAST, purse: Math.round((m1.WEST - m0.WEST) - (m1.EAST - m0.EAST)) };
     out.tankParked = __ewDebug.unitList.some(u => u.type === 'TANK');
     // A column driving across while the train comes through
@@ -78,9 +79,9 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
     __ewDebug.stance('WEST', 'advance');
     __ewDebug.callTrain(); ff(400);
     for (const y of [200, 260, 330, 390]) __ewDebug.spawn('WEST', 'TANK', x(y) - 60, y);
-    ff(20); await wait(700);
+    ff(20); await fresh();
     out.column = [__ewDebug.unitList.filter(u => u.type === 'TANK').length];
-    ff(420); await wait(700);
+    ff(420); await fresh();
     out.column.push(__ewDebug.unitList.filter(u => u.type === 'TANK').length, __ewDebug.train().crushed);
 
     // Sabotage: a mine on the line, gold on the ground, and a man to fetch it
@@ -94,7 +95,7 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
     let gold = 0;
     for (let i = 0; i < 160 && __ewDebug.train().derailed === d0; i++) { gold = __ewDebug.train().now?.gold ?? gold; ff(10); }
     out.derailed = __ewDebug.train().derailed - d0; out.aboard = gold;
-    ff(5); await wait(700);
+    ff(5); await fresh();
     out.wreck = __ewDebug.wrecks.map(w => w.of); out.headline = __ewDebug.callout?.title;
     const heaps = __ewDebug.crateList().filter(c => c.type === 'gold');
     out.heaps = heaps.reduce((s, c) => s + c.value, 0);

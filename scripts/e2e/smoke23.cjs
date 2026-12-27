@@ -14,6 +14,8 @@
  *      single browser only one page is foreground, so the whole test would
  *      deadlock if that driver broke.
  *
+ *      The host also drives a unit by hand: the guest's sim must see the same
+ *      driver, and every wheel and trigger movement must land on the same tick.
  *   5. A modified client cannot command the other side or crash it: forged and
  *      malformed commands sent by the guest are dropped before the host's sim, and the sim itself sets prices and
  *      placement, so a unit cannot be had free or delivered to the enemy edge.
@@ -22,9 +24,10 @@
  * the throttling-disable flags keep the background page's timers honest.
  */
 const puppeteer = require('puppeteer-core');
+const HOME = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const CODE = 'EW-TEST';
-const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&netauto`;
+const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
 
 (async () => {
   const b = await puppeteer.launch({
@@ -114,6 +117,17 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   const guestSpawn = await guest.evaluate(() => window.__ewDebug.spawnNet('SOLDIER'));
   // ...and once through the button a player presses
   await guest.evaluate(() => document.querySelector('button[data-unit="SNIPER"]').click());
+  // The host climbs into its tank (as soon as the purchase is on the field),
+  // drives off and keeps the trigger down
+  await host.waitForFunction(() => window.__ewDebug.unitList.some(u => u.team === 'WEST' && u.type === 'TANK'), { timeout: 60000, polling: 200 });
+  await host.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true })));
+  await host.waitForFunction(() => !!window.__ewDebug.helm.WEST.id && document.querySelector('[data-testid="driver-seat"]'), { timeout: 60000, polling: 200 });
+  await host.bringToFront(); // the seat reads its keys once a frame
+  await host.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
+    document.querySelector('[data-testid="driver-seat"]').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0, bubbles: true }));
+  });
+  const driving = await guest.waitForFunction(() => { const h = window.__ewDebug.helm.WEST; return h.id && h.mx > 90 && h.fire && h; }, { timeout: 60000, polling: 200 }).then(h => h.jsonValue(), () => null);
   // Run until both sims cross at least two 150-tick checksum checkpoints
   const deepEnough = await bothPast(320, 120000);
   const ticksA2 = await tickOf(host), ticksB2 = await tickOf(guest);
@@ -180,6 +194,7 @@ const BASE = `http://localhost:3000/east-vs-west-game/?loop&netcode=${CODE}&neta
   if (!A.east.includes('SOLDIER')) fail.push("guest's SOLDIER never appeared in the HOST sim — guest->host commands not crossing");
   if (!A.east.includes('SNIPER') || !B.east.includes('SNIPER')) fail.push(`the guest bought a SNIPER with the button: host sees ${A.east}, guest sees ${B.east}`);
   if (!B.west.includes('TANK')) fail.push("host's TANK never appeared in the GUEST sim — host->guest commands not crossing");
+  if (!driving) fail.push("the guest never saw the host at the wheel, driving and firing");
   if (common.length < 2) fail.push(`only ${common.length} common checkpoints — sims barely ran`);
   if (mismatched.length) fail.push(`DESYNC: checkpoint hashes differ at tick ${mismatched[0]}`);
   if (A.desync || B.desync) fail.push('desync overlay is showing');
