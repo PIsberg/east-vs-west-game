@@ -61,7 +61,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on every battlefield', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },
   { id: 'old-soldier', name: 'Old Soldier', icon: '🪖', how: 'Fight 25 battles', earned: (_r, c) => c.battles >= 25 },
-  { id: 'operative', name: 'Operative', icon: '🎯', how: 'Win all eight Special Operations', earned: r => !!r.op?.all },
+  { id: 'operative', name: 'Operative', icon: '🎯', how: 'Win all ten Special Operations', earned: r => !!r.op?.all },
   { id: 'long-march', name: 'The Long March', icon: '🥾', how: 'Take their capital at the end of the Long March', earned: r => !!r.op?.march?.done },
   { id: 'dispatch', name: 'Dispatch Rider', icon: '📅', how: 'Win the Daily Operation on three days', earned: (_r, c) => c.dailies >= 3 },
 ];

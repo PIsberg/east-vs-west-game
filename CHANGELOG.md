@@ -1,5 +1,13 @@
 # Changelog
 
+## Two more orders (December 2026)
+
+- **High Water** (Countryside): a column of thirteen tanks and carriers, one river, and a dam upstream. Break it shortly before they are at the bridges, and the water does what your guns cannot.
+- **Lift-off** (the Moon): the last rocket needs four and a half minutes, and the East's tanks and guns shoot at it as soon as they can reach it. Your own cannot harm it.
+- There are ten Special Operations now, with 30 stars. The medal for winning all of them asks for ten; whoever has it keeps it.
+- A flood drags at whoever is in the river for as long as it runs, not only where its front passes.
+- Artillery and mortars hit the landmark they are ordered to shoot at.
+
 ## The Long March (December 2026)
 
 - **A war with one army.** Eight stages to their capital, by a road you choose on a map that is new every time. Whoever survives a battle marches into the next with the rank he earned, and so does whoever crossed their edge. One headquarters has to last the whole way.

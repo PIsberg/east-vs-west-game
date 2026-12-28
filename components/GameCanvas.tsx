@@ -19,7 +19,7 @@ import {
   bossStage, gunsOf, isBoss, plateMult, zeppelinDrift, type BossType, type Gun, type Throes,
 } from '../bosses';
 import { FALL_TICKS, LOB, METEOR, STRIDE, airless, hurled, inShade, leapAt, leapFrom, shadesOf, uselessOn, type Meteor } from '../lunar';
-import { CRUST, FLOOD, ICE, LANDMARK_HP, LANDMARK_ID, LANDMARK_TEXT, appetite, crumble, fell, landmarkOf, spotFor, standing, type Landmark } from '../landmarks';
+import { CRUST, FLOOD, ICE, LANDMARK_HP, LANDMARK_ID, LANDMARK_TEXT, appetite, crumble, fell, landmarkOf, landmarkText, spotFor, standing, type Landmark } from '../landmarks';
 import { camp, canMarch, type Veteran } from '../march';
 import { LandmarkChip } from './BattleHud';
 import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
@@ -1877,7 +1877,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
   const landmarkState = (): GameState['landmark'] => {
     const lm = landmarkRef.current;
-    if (lm) return { kind: lm.kind, hp: Math.max(0, lm.hp / LANDMARK_HP), marked: { ...lm.marked }, fell: !!lm.fell,
+    const guard = opRef.current?.op.guard;
+    if (lm?.away) return undefined;
+    if (lm) return { ...(guard ? { guard } : {}), kind: lm.kind, hp: Math.max(0, lm.hp / LANDMARK_HP), marked: { ...lm.marked }, fell: !!lm.fell,
       left: lm.kind === 'sluice' && lm.fell ? Math.max(0, Math.ceil((lm.fell + CRUST.from + CRUST.ticks - tickCountRef.current) * SIM_MS_PER_TICK / 1000)) : undefined };
     return landmarksOnRef.current && mapType === MapType.WINTER ? { kind: 'ice', hp: 1, marked: { [Team.WEST]: false, [Team.EAST]: false }, fell: false } : undefined;
   };
@@ -1890,7 +1892,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       men: [...unitsRef.current, ...terrainRef.current.flatMap(b => (b.garrisonUnits ?? []).map(u => ({ ...u, position: { x: b.x, y: b.y } })))]
         .filter(u => u.health > 0).map(u => ({ type: u.type, team: u.team, x: u.position.x, y: u.position.y, tag: u.tag })),
       bosses: throesRef.current.length + unitsRef.current.filter(u => u.team === Team.EAST && u.health > 0 && isBoss(u.type)).length,
+      landmark: landmarkRef.current && { hp: landmarkRef.current.hp / LANDMARK_HP, fell: !!landmarkRef.current.fell, away: !!landmarkRef.current.away },
+      swept: landmarkStatsRef.current.killed[Team.EAST],
     };
+    const lm = landmarkRef.current;
+    if (lm && op.guard && !lm.fell && !lm.away) lm.marked[Team.EAST] = true;
+    if (lm && op.launchAt && sec >= op.launchAt && !lm.fell && !lm.away) {
+      lm.away = tickCountRef.current;
+      lm.marked = { [Team.WEST]: false, [Team.EAST]: false };
+      callout(3, 'Lift-off', 'Everybody is on the way home', Team.WEST);
+      pushEvent('command', 'The rocket is away', Team.WEST);
+      soundService.playRumble(lm.x, 'earth', 6); soundService.playLargeExplosion(lm.x);
+      shakeRef.current = Math.max(shakeRef.current, 12);
+    }
     m.seen = sight.men.filter(u => u.team === Team.EAST).length;
     const d = direct(op, m.run, sight, srand);
     m.run = d.run; m.standing = d.standing; m.next = d.next;
@@ -2928,12 +2942,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Somebody's blow lands on the landmark. The last one brings it down.
     const hitLandmark = (dmg: number, by?: Team) => {
       const lm = landmarkRef.current;
-      if (!lm || lm.fell || dmg <= 0) return;
+      if (!lm || lm.fell || lm.away || dmg <= 0 || (by === Team.WEST && opRef.current?.op.guard)) return;
       lm.hp -= dmg;
       if (by) lm.hurt[by] += dmg;
       if (lm.hp > 0) return;
       fell(lm, tickCountRef.current);
-      const text = LANDMARK_TEXT[lm.kind];
+      const text = landmarkText(lm.kind, mapType);
       callout(3, text.fell, text.then);
       pushEvent('bridge', `${by ? teamName(by) + ': ' : ''}${text.fell}. ${text.then}`, by);
       cue('nature');
@@ -3863,6 +3877,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // @lat: [[lat.md/game-loop#Game loop#The landmarks]]
     // ── The landmark (landmarks.ts): what its fall does, tick by tick ───────
     const lm = landmarkRef.current;
+    if (lm?.away && tickCountRef.current - lm.away < 260 && tickCountRef.current % 3 === 0) puff(lm.x, lm.y, 7, ['#e7e5e4', '#a8a29e', '#fdba74', '#78716c'], 4.6, 0.7, 13);
     if (lm?.fell) {
       const tick = tickCountRef.current, stats = landmarkStatsRef.current;
       if (tick === lm.fell + 1) terrainRef.current = terrainRef.current.filter(t => !t.landmark);
@@ -3912,6 +3927,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const y = Math.min(CANVAS_HEIGHT, a.y1), s = streamAt(y);
           if (tick % 2 === 0 && y > HORIZON_Y) puff(s.x + (Math.random() - 0.5) * (s.width! + 40), y, 4, ['#e7e5e4', '#cfc8b8', '#8f7f60'], 2.2, 1.5, 8);
           if ((tick - lm.fell) % 40 === 5) { soundService.playRumble(s.x, 'earth', 1.6); shakeRef.current = Math.max(shakeRef.current, 6); }
+        } else if (a.act === 'torrent') {
+          for (const u of unitsRef.current) {
+            if (u.position.y >= a.y1 || !outdoors(u) || flies(u) || Math.abs(u.position.x - streamAt(u.position.y).x) > streamAt(u.position.y).width! / 2 + FLOOD.half) continue;
+            hurt(u, isFoot(u) ? FLOOD.foot : FLOOD.hull, { x: u.position.x, y: u.position.y - 14 }, true, stats);
+            u.position.y += isFoot(u) ? 5 : 2; keepOnField(u);
+          }
         } else if (a.act === 'drain' || a.act === 'crust') {
           // Dry land from here on: whoever asks about rivers finds none
           for (const t of water) t.type = 'bed';
@@ -7158,7 +7179,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // The landmark: worth it when it catches more of theirs than of mine, or
         // when the change is good for whoever is as strong as I am right now
         const lm = landmarkRef.current;
-        if (lm && !lm.fell && DIFF.commands > 0 && tickCountRef.current > 2600) {
+        if (lm && !lm.fell && !opRef.current?.op.guard && DIFF.commands > 0 && tickCountRef.current > 2600) {
           const river = terrainRef.current.filter(t => t.type === 'river');
           const gain = appetite(lm, ME, unitsRef.current.filter(u => u.health > 0 && !(UNIT_CONFIG[u.type] as any).isFlying && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM)
             .map(u => ({ x: u.position.x, y: u.position.y, team: u.team, worth: getMoveClass(u.type) === 'foot' ? 1 : 2.5 })),
@@ -7850,7 +7871,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ))}
       </div>}
 
-      {!seat && !gameOver && !held && <LandmarkChip state={landmarkState()} teams={localTeam ? [localTeam] : ([Team.WEST, Team.EAST] as Team[]).filter(t => !cpuTeams.includes(t))} onMark={markLandmark} compact={!!compact} cb={!!cb} />}
+      {!seat && !gameOver && !held && <LandmarkChip map={mapType} state={landmarkState()} teams={localTeam ? [localTeam] : ([Team.WEST, Team.EAST] as Team[]).filter(t => !cpuTeams.includes(t))} onMark={markLandmark} compact={!!compact} cb={!!cb} />}
       <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} forceRef={forceRef} landmarkRef={landmarkRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
 
       {paused && !gameOver && (

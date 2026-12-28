@@ -32,7 +32,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
 ### Special Operations
-Eight battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
+Ten battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
 
 | Operation | The order | What makes it hard |
 | --- | --- | --- |
@@ -42,13 +42,15 @@ Eight battles with an order of their own, on the menu beside the Grand Campaign.
 | **The Beast of Steel** (Urban) | Destroy the Leviathan | It drives through houses |
 | **Night of the Zeppelins** (Islands) | Bring down four airships | Rain hides them, and the army below needs an answer too |
 | **One Flag, One Hill** (Countryside) | Hold the middle flag for 150 seconds in all | It is the one place they all go |
+| **High Water** (Countryside) | Stop a column of thirteen tanks and carriers | Hardly anything you can buy will. The dam upstream will, once, if you break it shortly before they are at the bridges |
 | **Into the Caldera** (Volcano) | Silence three heavy guns in seven minutes | Smoke grounds your planes, and only three crossings lead over the lava |
+| **Lift-off** (The Moon) | Keep the last rocket standing for four and a half minutes | Their guns shoot at it as soon as they can reach it |
 | **Legends of War** (Winter) | Survive eight waves and both bosses | In the end both come at once |
 
-There are no nukes, war cards or gold trains in them, except where the order is about a train. All eight won earns a medal.
+There are no nukes, war cards or gold trains in them, except where the order is about a train. All ten won earns a medal. In High Water and Lift-off the landmark is what it is about; the others have none.
 
 #### Endless
-Under the eight operations is one without a last wave, on any of the seven battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
+Under the ten operations is one without a last wave, on any of the seven battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
 - Every wave is dearer than the one before. From the fifteenth on they compound, so every run ends.
 - Every fifth wave is a boss: a Zeppelin, then a Leviathan, then both. After it, 4 points of the headquarters are repaired.
 - After every third wave you are dealt a hand of **War Cards**, for as long as there are cards left. Every third hand is legends.
@@ -94,7 +96,7 @@ Every battlefield has one thing that is worth more broken than whole. It belongs
 
 | Map | What stands there | What happens when it falls |
 | --- | --- | --- |
-| Countryside | **Dam** | A flood runs down the river and takes the bridges and whoever stands within 26 of its banks. Six seconds later the bed is dry for good, and tanks cross anywhere. On fields without a river there is a **fuel depot** |
+| Countryside | **Dam** | A flood runs down the river, takes the bridges, and drags away whoever comes within 26 of its banks for as long as it runs. Six seconds later the bed is dry for good, and tanks cross anywhere. On fields without a river there is a **fuel depot** |
 | Urban | **Wall tower** | It falls towards the side that did not bring it down, 185 long. Its rubble is a way through the wall that nobody can blow up |
 | Desert | **Refinery** | The ground around it burns for 40 seconds, under black smoke no gun sees through |
 | Archipelago | **Ammunition ship** | The blast wave breaks every bridge on the map |
@@ -104,7 +106,7 @@ Every battlefield has one thing that is worth more broken than whole. It belongs
 
 Click it, or press **Open fire** in the panel, and your tanks, artillery, mortars and gunboats shoot at it as soon as it is in reach, before anything else; everybody else does when there is nothing better to shoot at. Click again to call them off. Missiles, air strikes and C4 count double. Stray shells do a quarter, so it does not fall by accident. The computer weighs up who would be caught and does the same, from Normal on.
 
-Challenges, Special Operations, Endless, Boot Camp and Flags are played without landmarks; the Long March has them.
+Challenges, Endless, Boot Camp, Flags and most Special Operations are played without landmarks; the Long March has them.
 
 ### 🕹️ Controls
 

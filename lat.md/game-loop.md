@@ -63,7 +63,7 @@ in waves and says when the order is carried out or lost.
 second and answers with the wave that is due and how the order stands.
 `lookAtOp` in the tick builds that look and puts the answer on the field.
 Waves come behind the same barrage as [[game-loop#Counter-offensives]], and
-three of the eight bring [[game-loop#The bosses]]. State is `opRef`; local play
+four of the ten bring [[game-loop#The bosses]], and two are about [[game-loop#The landmarks]]. State is `opRef`; local play
 only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
 `OrderPanel` in `components/BattleHud.tsx`. Covered by smoke53.
 

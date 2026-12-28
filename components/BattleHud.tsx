@@ -1,10 +1,10 @@
 import React from 'react';
-import { Team, GameState, GameMode } from '../types';
+import { Team, GameState, GameMode, MapType } from '../types';
 import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
 import { COUNTER_STEP } from '../counterOffensive';
 import { FORCE_TEXT } from '../forces';
 import { BOSSES } from '../bosses';
-import { LANDMARK_TEXT } from '../landmarks';
+import { landmarkText } from '../landmarks';
 import { CardsInPlay } from './WarCards';
 
 // Heads-up display drawn over the battlefield: the scoreboard and the
@@ -154,9 +154,10 @@ const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; co
 
 /** The landmark (landmarks.ts): what it is, what is left of it, what happens when
  *  it goes, and per human side the order to shoot at it. */
-export const LandmarkChip: React.FC<{ state: GameState['landmark']; teams: Team[]; onMark: (team: Team) => void; compact: boolean; cb: boolean }> = ({ state, teams, onMark, compact, cb }) => {
+export const LandmarkChip: React.FC<{ map: MapType; state: GameState['landmark']; teams: Team[]; onMark: (team: Team) => void; compact: boolean; cb: boolean }> = ({ map, state, teams, onMark, compact, cb }) => {
   if (!state || (state.fell && !state.left)) return null;
-  const text = LANDMARK_TEXT[state.kind], target = !state.fell && state.kind !== 'ice';
+  // One to look after has its own words, and nobody's guns to call
+  const text = state.guard && !state.fell ? { ...landmarkText(state.kind, map), name: state.guard.name, icon: state.guard.icon, what: state.guard.text } : landmarkText(state.kind, map), target = !state.fell && state.kind !== 'ice';
   return (
     <div data-testid="landmark-chip" data-kind={state.kind} title={text.what}
       className={`absolute top-2 left-2 z-30 rounded border border-stone-600/80 bg-stone-950/75 text-stone-200 shadow-lg ${compact ? 'px-1.5 py-1 w-[104px]' : 'px-2 py-1.5 w-[190px]'}`}>
@@ -167,7 +168,7 @@ export const LandmarkChip: React.FC<{ state: GameState['landmark']; teams: Team[
       </div>
       {target && <div className="mt-1 h-1 rounded-sm bg-black/70 overflow-hidden"><div className="h-full bg-amber-400" style={{ width: `${state.hp * 100}%` }} /></div>}
       {!compact && <div className="mt-1 text-[10px] leading-snug text-stone-300">{state.fell ? text.then : text.what}</div>}
-      {target && teams.length > 0 && (
+      {target && !state.guard && teams.length > 0 && (
         <div className="mt-1 flex gap-1">
           {teams.map(t => (
             <button key={t} data-testid="landmark-mark" data-team={t} aria-pressed={state.marked[t]} onClick={e => { e.stopPropagation(); onMark(t); }}

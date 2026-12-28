@@ -15,6 +15,8 @@
  *   - A result that is not kept, a try that is not counted, or a mission that
  *     writes over the settings of the menu.
  *   - A medal for a comeback nobody had to make.
+ *   - A column the flood does not count, a rocket that our own shells harm, that
+ *     nobody shoots at, that leaves early or late, or whose loss is no defeat.
  *   - A fanfare for a defeat, or a headquarters blown up that nobody touched.
  */
 const puppeteer = require('puppeteer-core');
@@ -60,7 +62,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const { p, done } = await open('');
     await (await p.waitForSelector('[data-testid=operations-btn]')).evaluate(n => n.click());
     const cards = await p.$$eval('[data-testid=operation]', ns => ns.map(n => [n.dataset.op, n.dataset.open]));
-    check(cards.length === 8 && cards.filter(c => c[1] === 'true').length === 2, `the board: ${JSON.stringify(cards)}`);
+    check(cards.length === 10 && cards.filter(c => c[1] === 'true').length === 2, `the board: ${JSON.stringify(cards)}`);
     await p.evaluate(() => document.querySelector('[data-op=line]').click());
     await ready(p);
     await p.waitForSelector('[data-testid=op-panel]');
@@ -151,6 +153,30 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(r.guns === 3 && r.calm === 3 && r.bunker > 300 && String(r.planes) === 'false,false,true' && r.over?.won && r.over.stars === 3, `the guns: ${JSON.stringify(r)}`);
   r = await each('zeppelins', () => { let n = 0, up = 0; while (!op().over && n++ < 1500) { const z = __ewDebug.bosses().up; up = Math.max(up, z.length); __ewDebug.kill('EAST'); go(15); } return { up, over: op().over, note: op().standing.note }; });
   check(r.up === 2 && r.over?.won && r.over.stars === 3, `the airships: ${JSON.stringify(r)}`);
+  // The dam, broken while the column is at the bridges
+  r = await each('highwater', () => {
+    let n = 0; while (op().run.wave < 3 && n++ < 900) { __ewDebug.kill('EAST'); go(15); }
+    __ewDebug.kill('WEST');
+    const column = foes().length; go(300);
+    const l = __ewDebug.landmark().now; __ewDebug.razeLandmark('WEST'); put('WEST', 'MISSILE_STRIKE', l.x, 104); go(670);
+    const swept = __ewDebug.landmark().killed.EAST, note = op().standing.note;
+    // Whoever sat down in a house has to be burnt out of it
+    while (!op().over && n++ < 2500) { __ewDebug.kill('EAST'); if (n % 20 === 0) for (const h of __ewDebug.buildings.filter(h => h.occupant === 'EAST')) put('WEST', 'MISSILE_STRIKE', h.x, h.y); go(15); }
+    return { column, swept, note, over: op().over };
+  });
+  check(r.column === 13 && r.swept >= 6 && / \d+ drowned/.test(r.note) && r.over?.won && r.over.stars === (r.swept >= 12 ? 3 : 2), `the flood: ${JSON.stringify(r)}`);
+  // The rocket: their guns are on it, ours cannot harm it, and it leaves on time
+  r = await each('liftoff', () => {
+    const l = () => __ewDebug.landmark().now, mark = l().marked.EAST; __ewDebug.kill('EAST');
+    put('WEST', 'MISSILE_STRIKE', l().x, l().y); go(260); const ours = l().hp; __ewDebug.kill('WEST');
+    const id = put('EAST', 'TANK', l().x + 60, l().y); go(200); const theirs = l().hp;
+    let n = 0; while (!l().away && n++ < 2500 && !op().over) { __ewDebug.kill('EAST'); go(15); }
+    const at = Math.round(go(0).simSec); go(16); const note = op().standing.note; go(75 * 8);
+    return { mark, ours, theirs, at, note, id: !!id, over: op().over };
+  });
+  check(r.mark && r.ours === 1800 && r.theirs < 1800 && r.theirs > 0 && r.at === 270 && r.note === 'It is away' && r.over?.won && r.over.stars === (r.theirs >= 1620 ? 3 : r.theirs >= 900 ? 2 : 1), `the rocket: ${JSON.stringify(r)}`);
+  r = await each('liftoff', () => { const l = __ewDebug.landmark().now; __ewDebug.razeLandmark('EAST'); put('EAST', 'MISSILE_STRIKE', l.x, l.y); go(320); return { over: op().over, fell: __ewDebug.landmark().now.fell > 0 }; });
+  check(r.fell && r.over && !r.over.won, `the rocket lost: ${JSON.stringify(r)}`);
   { // Stars open the rest
     const { p, done } = await open('', { line: { stars: 3, sec: 200, tries: 1 }, robbery: { stars: 1, sec: 280, tries: 4 }, convoy: { stars: 2, sec: 200, tries: 2 } });
     await (await p.waitForSelector('[data-testid=operations-btn]')).evaluate(n => n.click());

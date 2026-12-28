@@ -48,6 +48,9 @@ export interface Sight {
   line: number;
   gone: { tag: string; type: UnitType; through: boolean; x: number; sec: number }[];
   bosses: number;                  // theirs, up or coming down
+  // The landmark, where there is one: how much of it is left, and is it gone or away
+  landmark: { hp: number; fell: boolean; away: boolean } | null;
+  swept: number;                   // of theirs, killed by its fall
 }
 export interface Run { wave: number; launched: number; clear: number | null; held: number; seen: number }
 export const newRun = (): Run => ({ wave: 0, launched: 0, clear: null, held: 0, seen: 0 });
@@ -85,7 +88,10 @@ export interface Operation {
   lineNow?: number;                // what is left of the headquarters; all of it if left out
   cards?: WarCardId[];             // the West's, in play from the start
   army?: { type: UnitType; kills: number }[];
-  landmarks?: boolean;
+  landmarks?: boolean;             // the map has its landmark (landmarks.ts)
+  // It is yours to look after: their guns are on it, and yours cannot harm it. What the panel says about it
+  guard?: { name: string; icon: string; text: string };
+  launchAt?: number;               // seconds until it takes off, if it is still there
   judge: (s: Sight, run: Run, op: Operation) => Standing;
 }
 
@@ -236,6 +242,25 @@ export const OPERATIONS: Operation[] = [
     }),
   },
   {
+    id: 'highwater', name: 'High Water', icon: '🌊', map: MapType.COUNTRYSIDE, seed: 1, level: 2, landmarks: true,
+    brief: 'Thirteen tanks and carriers on one road, and hardly anything you have will stop them. Upstream there is a dam.',
+    goal: 'Stop the column, by water if you can', tip: 'Have tanks, guns or mortars wait on Hold within reach of the dam, and press Open fire shortly before the column is at the bridges. It takes some breaking, so shoot it half down before they come and call your guns off.',
+    stars: ['Hold out', 'Drown six of them', 'Drown twelve'],
+    cash: 1200, crowd: 1, income: 1, line: 22,
+    ...list([
+      { after: 22, say: 'Scouts', sub: 'They are looking for the crossing', send: [men(9, 'mid')] },
+      { after: 32, say: 'The vanguard', sub: 'Jeeps, and men behind them', send: [some(T.JEEP, 3), men(9)] },
+      { after: 48, firm: true, say: 'The column', sub: 'Thirteen machines. The water needs a few seconds to get here', send: [some(T.TANK, 4, 'mid', { hp: 3.5 }), some(T.TANK, 3, 'top', { hp: 3.5 }), some(T.TANK, 3, 'bot', { hp: 3.5 }), some(T.APC, 3, 'mid', { hp: 3.5 })] },
+      { after: 50, say: 'The second column', sub: 'With no river in the way they come anywhere', send: [some(T.TANK, 4), men(12)] },
+      { after: 36, say: 'The rearguard', sub: 'That is all of them', send: [some(T.TANK, 3), some(T.HELICOPTER, 2), men(12), some(T.MORTAR, 2)] },
+    ]),
+    judge: (s, run, op) => {
+      const h = holdOut(s, run, op, `${s.swept} of them went down the river`);
+      if (h.over?.won) h.over.stars = grade(s.swept >= 6, s.swept >= 12);
+      return s.swept ? { ...h, note: `${h.note}, ${s.swept} drowned` } : h;
+    },
+  },
+  {
     id: 'caldera', name: 'Into the Caldera', icon: '🌋', map: MapType.VOLCANO, seed: 17, level: 3,
     brief: 'Three heavy guns behind the lava, dug in among bunkers. The smoke keeps your planes on the ground, and the mountain is on nobody\'s side.',
     goal: 'Silence the three guns in seven minutes', tip: 'The guns outrange you, so do not wait for them. The rock arch cannot be shot away, and helicopters need no bridge.',
@@ -252,6 +277,31 @@ export const OPERATIONS: Operation[] = [
       return {
         done: down / 3, note: `${left} ${left === 1 ? 'gun' : 'guns'} still firing`,
         over: down >= 3 ? { won: true, stars: grade(s.sec <= 330, s.sec <= 240), why: `Silent after ${mmss(s.sec)}` } : lost(s, op),
+      };
+    },
+  },
+  {
+    id: 'liftoff', name: 'Lift-off', icon: '🚀', map: MapType.MOON, seed: 4, level: 3, landmarks: true,
+    brief: 'The last rocket home is on its pad and needs four and a half minutes. Everybody on the other side has heard the countdown.',
+    goal: 'Keep the rocket standing until it leaves', tip: 'Their tanks and guns shoot at the rocket as soon as they can reach it, so stop them on the far side of the chasm. Blow up a bridge, and their machines have to take the other one.',
+    stars: ['It takes off', 'With half of it unharmed', 'With hardly a scratch'],
+    cash: 1300, crowd: 2.4, income: 1.1, line: 30, launchAt: 270,
+    guard: { name: 'Rocket', icon: '🚀', text: 'Their guns shoot at it as soon as it is in reach. If it goes, everybody stays.' },
+    wave: n => {
+      const kinds: [string, Group[]][] = [
+        ['They have heard the countdown', [men(9, 'mid'), some(T.JEEP, 2)]], ['Tanks', [some(T.TANK, 2, 'mid'), men(6)]], ['Guns', [some(T.ARTILLERY, 2), men(6, 'top')]],
+        ['Commandos', [some(T.SPECIAL_FORCES, 3, 'bot'), some(T.JEEP, 2)]], ['Fighters, and tanks below', [some(T.FIGHTER, 2), some(T.TANK, 2)]], ['A whole battery', [some(T.ARTILLERY, 2), some(T.MORTAR, 3), men(9)]],
+        ['Leviathan', [some(T.LEVIATHAN, 1, 'mid', { hp: 0.6 }), men(6)]], ['Armor', [some(T.TANK, 4), men(9)]],
+      ];
+      const [say, send] = kinds[n % kinds.length];
+      return { after: n ? 27 : 22, firm: true, say, sub: 'After the rocket', send: n < kinds.length ? send : [...send, ...kinds[(n + 3) % kinds.length][1]] };
+    },
+    judge: (s, _run, op) => {
+      const l = s.landmark, left = Math.max(0, op.launchAt! - s.sec);
+      return {
+        done: Math.min(1, s.sec / op.launchAt!), note: l?.away ? 'It is away' : `T minus ${mmss(left)}`,
+        over: l?.away ? s.sec >= op.launchAt! + 7 ? { won: true, stars: grade(l.hp >= 0.5, l.hp >= 0.9), why: `Everybody is on the way home, with ${Math.round(l.hp * 100)}% of the rocket` } : undefined
+          : !l || l.fell ? { won: false, stars: 0, why: 'The rocket is gone' } : lost(s, op),
       };
     },
   },

@@ -33,6 +33,10 @@ export const LANDMARK_TEXT: Record<LandmarkKind, { name: string; icon: string; w
   ice:      { name: 'Frozen river', icon: '🧊', what: 'Shells and bombs break the ice under whoever is on it. The hole is open water for 50 seconds.', fell: '', then: '' },
 };
 
+/** On the Moon the depot is a rocket on its pad */
+export const landmarkText = (kind: LandmarkKind, map: MapType) => kind === 'depot' && map === MapType.MOON
+  ? { ...LANDMARK_TEXT.depot, name: 'Rocket', icon: '🚀', what: 'Fuelled and ready. It blows up in one go and throws everybody within reach a long way.', fell: 'The rocket blows up' } : LANDMARK_TEXT[kind];
+
 export const LANDMARK_HP = 1800;
 /** What a click on it is called on the wire: a focus order for this target */
 export const LANDMARK_ID = 'landmark';
@@ -45,6 +49,7 @@ export interface Landmark {
   marked: Record<Team, boolean>;  // whose guns have it as their target
   hurt: Record<Team, number>;     // who did how much of it
   fell: number;                   // the tick it went; 0 = it stands
+  away?: number;                  // the rocket, once in a while: the tick it took off
   dir: 1 | -1;                    // the way a tower falls
   pools: { x: number; y: number }[]; // burning ground
 }
@@ -58,7 +63,7 @@ export const standing = (kind: LandmarkKind, x: number, y: number): Landmark => 
 // ── Timing ──────────────────────────────────────────────────────────────────
 
 /** The flood: when the wall gives, how long it takes down the field, and when the bed is dry */
-export const FLOOD = { from: 45, run: 250, dry: 210, half: 26 };
+export const FLOOD = { from: 45, run: 250, dry: 210, half: 26, beat: 15, foot: 0.16, hull: 0.08 };
 export const floodAt = (l: Landmark, tick: number) => HORIZON_Y - 10 + Math.max(0, tick - l.fell - FLOOD.from) / FLOOD.run * (CANVAS_HEIGHT - HORIZON_Y + 30);
 /** The tower: how long it takes to fall, and how far it reaches */
 export const TOPPLE = { ticks: 95, reach: 185, half: 27 };
@@ -75,6 +80,7 @@ export const ICE = { blow: 25, ticks: 3750, foot: 0.35, stuck: 1800 };
 export type LandmarkAct =
   | { act: 'blast'; x: number; y: number; r: number; foot: number; hull: number; look: 'fire' | 'dust' }
   | { act: 'flood'; y0: number; y1: number }                 // the front passed over this
+  | { act: 'torrent'; y1: number }                           // it runs, down to here, and drags at whoever is in it
   | { act: 'drain' }                                         // the river is gone for good
   | { act: 'crust' } | { act: 'crack' } | { act: 'melt' }    // the lava: gone, about to be back, back
   | { act: 'wave'; r0: number; r1: number }                  // out from the ship
@@ -99,6 +105,7 @@ export function crumble(l: Landmark, tick: number, rnd: () => number): LandmarkA
     case 'dam': {
       if (t === FLOOD.from) out.push({ act: 'flood', y0: HORIZON_Y - 60, y1: floodAt(l, tick) });
       else if (t > FLOOD.from && t <= FLOOD.from + FLOOD.run) out.push({ act: 'flood', y0: floodAt(l, tick - 1), y1: floodAt(l, tick) });
+      if (t > FLOOD.from + 15 && t < FLOOD.from + FLOOD.run + FLOOD.dry && t % FLOOD.beat === 0) out.push({ act: 'torrent', y1: floodAt(l, tick) - 25 });
       if (t === FLOOD.from + FLOOD.run + FLOOD.dry) out.push({ act: 'drain' });
       break;
     }
