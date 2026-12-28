@@ -828,6 +828,10 @@ export const ENGINEER_REPAIR = 12;           // HP per repair action (~9 HP/s at
 export const ENGINEER_REPAIR_RANGE = 70;     // must be alongside the machine
 // A machine is anything with an engine or poured out of concrete: every vehicle,
 // plus the two emplacements. Aircraft are excluded — he cannot reach them.
+/** The rank a unit's kills have earned it: 0 to 3 stars */
+export const VET_KILLS = [3, 7, 12];
+export const vetOf = (kills: number) => VET_KILLS.filter(k => kills >= k).length;
+
 export const isMechanical = (t: UnitType): boolean =>
   MOVE_CLASS[t] !== undefined || t === UnitType.BUNKER || t === UnitType.GUNBOAT;
 

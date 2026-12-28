@@ -1,5 +1,41 @@
 # Changelog
 
+## Two more orders (December 2026)
+
+- **High Water** (Countryside): a column of thirteen tanks and carriers, one river, and a dam upstream. Break it shortly before they are at the bridges, and the water does what your guns cannot.
+- **Lift-off** (the Moon): the last rocket needs four and a half minutes, and the East's tanks and guns shoot at it as soon as they can reach it. Your own cannot harm it.
+- There are ten Special Operations now, with 30 stars. The medal for winning all of them asks for ten; whoever has it keeps it.
+- A flood drags at whoever is in the river for as long as it runs, not only where its front passes.
+- Artillery and mortars hit the landmark they are ordered to shoot at.
+- When the last wave is beaten but for a few men in a house, they come out. The battle used to wait for them for ever.
+- Waves of siege guns bring fewer guns and some tanks. Thirty guns creeping forward under each other's cover made for twenty very slow minutes.
+- **Half the price means half the price.** A rifle squad that broke through used to bring back 144% of what it cost, and a stick of paratroopers 200%, because every man was paid as if he had been bought alone.
+
+## The Long March (December 2026)
+
+- **A war with one army.** Eight stages to their capital, by a road you choose on a map that is new every time. Whoever survives a battle marches into the next with the rank he earned, and so does whoever crossed their edge. One headquarters has to last the whole way.
+- **Every battle leaves a choice**: a War Card that is in play from then on, money, repairs or men. Hard roads and the gatekeeper halfway leave legends.
+- **Nine things that can happen on the road**, from a tank in a ditch to a village with a band, each with a price that is said before you pay it. Depots repair, drill or recruit.
+- **Three companies to start with**: the Old Guard, the Iron Column and the Quiet Ones. The march is saved after every step, and taking the capital earns a medal.
+- **A lost battle is not a lost war.** It costs 12 of the headquarters' 24 points, and the column falls back with whoever got away to where the road forks. The enemy bled as well: the next battle is 20% smaller.
+- **Seven oaths** to swear before you set out, for whoever has been there: a hunted army, thin walls, empty pockets, no way back and three more. Taking the capital under three of them earns another medal.
+
+## Landmarks (December 2026)
+
+- **One thing on every battlefield that is worth more broken than whole.** Breach the dam and the river floods, takes the bridges and is gone for good. Bring the wall tower down and it falls on the other side, leaving a way through the wall. The refinery burns under smoke no gun sees through, the ammunition ship takes every bridge with it, the lava sluice lets everybody walk over the river for 45 seconds, and the depot throws men off their feet, twice as far on the Moon.
+- **The ice on Winter's river breaks** under shells, bombs and missiles, with whoever is on it, and freezes over again after 50 seconds.
+- **It is an order, not an accident.** Click the landmark or press Open fire, and your heavy guns turn on it. Stray shells count for a quarter. The computer does it too, when more of yours would be caught than of its own.
+- A panel in the top left corner says what stands there, what is left of it and what happens when it falls.
+
+## The Moon (December 2026)
+
+- **A seventh battlefield, 384,000 km up.** A chasm runs from end to end. Men leap it wherever they stand, in one slow jump; machines have two bridges, and whoever drops one has cut the enemy's armor off from his infantry. A tank that stood on it is not coming back.
+- **There is no air, and you notice.** Helicopters, drones, gunships, paratroopers, cruise missiles, flame, napalm, smoke and gunboats are not for sale up there, to anybody. Shells climb higher and carry 35% further, so artillery owns the plain. What you hear is dull, as if through a helmet.
+- **It rains stones instead of water.** A meteor shower is announced like any other weather. Each one draws a ring first, and leaves a crater your infantry can lie in.
+- **Its force of nature is a solar flare.** Every engine in the sunlight stops for 8 seconds, with its gun. Behind hills, rocks and domes there is shade, and men on foot do not care, so a flare is when infantry goes hunting tanks.
+- The Moon is in the rotation of the Daily Operation and among the battlefields of Endless, where others stand in for what cannot fly. "World Tour" asks for seven maps now; whoever has it keeps it.
+- Mountains beside the field no longer end in a cliff at its southern edge, which a tank driver could see on every map that has them.
+
 ## Endless (December 2026)
 
 - **A battle without a last wave**, on any battlefield, under the Special Operations. Infantry, raiders, armor, aircraft, siege guns, commandos and all of it together, in a new order every time and dearer with every wave.

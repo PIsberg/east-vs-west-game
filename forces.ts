@@ -9,7 +9,7 @@
 import { MapType, Team } from './types';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, HORIZON_Y } from './constants';
 
-export type ForceKind = 'twister' | 'gas' | 'worm' | 'kraken' | 'avalanche' | 'eruption';
+export type ForceKind = 'twister' | 'gas' | 'worm' | 'kraken' | 'avalanche' | 'eruption' | 'flare';
 
 export const FORCE_OF: Record<MapType, ForceKind> = {
   [MapType.COUNTRYSIDE]: 'twister',
@@ -18,6 +18,7 @@ export const FORCE_OF: Record<MapType, ForceKind> = {
   [MapType.ARCHIPELAGO]: 'kraken',
   [MapType.WINTER]: 'avalanche',
   [MapType.VOLCANO]: 'eruption',
+  [MapType.MOON]: 'flare',
 };
 
 /** What it is called, and what to do about it: the callout and the chip under the scoreboard */
@@ -28,6 +29,7 @@ export const FORCE_TEXT: Record<ForceKind, { name: string; icon: string; advice:
   kraken:    { name: 'Kraken',    icon: '🐙', advice: 'It goes for the bridge. Guns drive it off, for a bounty', gone: 'The kraken sinks back into the strait' },
   avalanche: { name: 'Avalanche', icon: '🏔️', advice: 'Clear the slope! Whoever it catches is buried', gone: 'The snow has settled' },
   eruption:  { name: 'Eruption',  icon: '🌋', advice: 'Lava bombs! Nobody stands on a ring, and the ground burns after', gone: 'The mountain calms down' },
+  flare:     { name: 'Solar flare', icon: '☀️', advice: 'Every engine in the sun will stop. Machines into the shade, men carry on', gone: 'The sun has settled: engines restart' },
 };
 
 export const FORCE_FIRST = 5600;              // 75 s into the battle
@@ -63,6 +65,7 @@ export type Act =
   | { act: 'twist'; x: number; y: number; r: number }                       // every tick under the funnel
   | { act: 'bury'; x0: number; x1: number; y0: number; y1: number }         // the front of the snow passed over this
   | { act: 'scorch'; x: number; y: number; r: number }                      // every tick on a pool of lava
+  | { act: 'jam'; to: number }                                              // every tick the sun burns: engines in the open, down to this y
   | { act: 'driven'; team: Team | null };                                   // the kraken has had enough
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -73,6 +76,8 @@ export const SNOW_HALF = 95, SNOW_FROM = HORIZON_Y - 30, SNOW_TO = CANVAS_HEIGHT
 export const BOMB_FLIGHT = 150;
 const GAS_SPOTS = 9, GAS_STEP = 38, BOMBS = 14, BOMB_STEP = 52;
 export const WORM_R = 36, SLAM_R = 27, REACH = 128, POOL_R = 21;
+/** The flare comes over the field from the horizon, and stays this long */
+export const FLARE_SWEEP = 90, FLARE_TICKS = 640;
 const POOL_TICKS = 420, WORM_FUSE = 85, SLAM_FUSE = 75;
 
 /** Where the twister is at a tick; past its ends as well, which is how it comes and goes */
@@ -83,13 +88,17 @@ export const twisterAt = (f: Force, tick: number) => {
 /** How far down the slope the snow has come */
 export const snowAt = (f: Force, tick: number) => SNOW_FROM + clamp((tick - f.live) / SNOW_TICKS, 0, 1) * (SNOW_TO - SNOW_FROM);
 
+/** How far down the field the flare shines; nowhere before it is there */
+export const flareAt = (f: Force, tick: number) => HORIZON_Y - 40 + Math.max(0, tick - f.live) / FLARE_SWEEP * (CANVAS_HEIGHT - HORIZON_Y + 80);
+
 /**
  * What a side that pays attention does about it. `dir` is the way the unit is
  * headed (1 east, -1 west): walk on, wait for it to pass, or step back.
  * The computer's units ask, as often as its difficulty reads the field at all;
- * a player's units do what they are told.
+ * a player's units do what they are told. `shaded`: an engine the sun cannot see.
  */
-export function heed(f: Force, tick: number, x: number, y: number, dir: number): 'go' | 'stand' | 'back' {
+export function heed(f: Force, tick: number, x: number, y: number, dir: number, shaded = false): 'go' | 'stand' | 'back' {
+  if (f.kind === 'flare') return shaded && tick > f.live - 150 ? 'stand' : 'go';
   if (f.kind === 'worm') return tick > f.live && near(f, { x, y }) < 120 ? 'stand' : 'go';
   const zones: { x: number; half: number }[] =
     f.kind === 'twister' ? (Math.abs(f.y - y) < 120 ? [{ x: twisterAt(f, Math.max(tick, f.live) + 60).x, half: TWISTER_R + 18 }] : [])
@@ -142,6 +151,8 @@ export function raise(kind: ForceKind, tick: number, rnd: () => number, field: F
     f.a = b.x; f.b = b.y;
     f.hp = KRAKEN_HP;
     f.end = live + 1250;
+  } else if (kind === 'flare') {
+    f.end = live + FLARE_TICKS;
   } else {
     f.a = live;            // the next bomb
     f.end = live + BOMBS * BOMB_STEP + BOMB_FLIGHT + POOL_TICKS;
@@ -221,6 +232,10 @@ export function step(f: Force, tick: number, rnd: () => number, field: Field): A
       }
       break;
     }
+    case 'flare':
+      f.y = Math.min(CANVAS_HEIGHT + 40, flareAt(f, tick));
+      if (tick >= f.live) out.push({ act: 'jam', to: f.y });
+      break;
     case 'eruption':
       if (tick >= f.a && tick < f.live + BOMBS * BOMB_STEP) {
         f.a += BOMB_STEP;

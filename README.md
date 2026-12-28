@@ -2,7 +2,7 @@
 
 A real-time tug-of-war strategy game inspired by the classic Commodore Amiga title **[North & South](https://en.wikipedia.org/wiki/North_%26_South_(video_game))** (Infogrames, 1989). Command the West or East team, deploy units, and push to the enemy edge to claim victory! Available online here: https://pisberg.github.io/east-vs-west-game/
 
-Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Six battlefields, two win modes (**100 Points** or **Base HP**).
+Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Seven battlefields, two win modes (**100 Points** or **Base HP**).
 
 ![Battle on the countryside map: both armies meet at the bridges, the gold train is coming, and the sheep would rather be elsewhere](docs/screenshot-battle.png)
 
@@ -22,7 +22,7 @@ The first team to reach **100 Points** wins.
 ### Resources
 - **Money** generates automatically over time.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
-- **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost.
+- **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost. A squad is one purchase, so each of its men brings back his share.
 
 ### War Cards
 Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, artillery that never stops, or an airship; three of those four are dealt.
@@ -32,7 +32,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
 ### Special Operations
-Eight battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
+Ten battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
 
 | Operation | The order | What makes it hard |
 | --- | --- | --- |
@@ -42,18 +42,31 @@ Eight battles with an order of their own, on the menu beside the Grand Campaign.
 | **The Beast of Steel** (Urban) | Destroy the Leviathan | It drives through houses |
 | **Night of the Zeppelins** (Islands) | Bring down four airships | Rain hides them, and the army below needs an answer too |
 | **One Flag, One Hill** (Countryside) | Hold the middle flag for 150 seconds in all | It is the one place they all go |
+| **High Water** (Countryside) | Stop a column of thirteen tanks and carriers | Hardly anything you can buy will. The dam upstream will, once, if you break it shortly before they are at the bridges |
 | **Into the Caldera** (Volcano) | Silence three heavy guns in seven minutes | Smoke grounds your planes, and only three crossings lead over the lava |
+| **Lift-off** (The Moon) | Keep the last rocket standing for four and a half minutes | Their guns shoot at it as soon as they can reach it |
 | **Legends of War** (Winter) | Survive eight waves and both bosses | In the end both come at once |
 
-There are no nukes, war cards or gold trains in them, except where the order is about a train. All eight won earns a medal.
+There are no nukes, war cards or gold trains in them, except where the order is about a train. All ten won earns a medal. In High Water and Lift-off the landmark is what it is about; the others have none.
 
 #### Endless
-Under the eight operations is one without a last wave, on any of the six battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
+Under the ten operations is one without a last wave, on any of the seven battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
 - Every wave is dearer than the one before. From the fifteenth on they compound, so every run ends.
 - Every fifth wave is a boss: a Zeppelin, then a Leviathan, then both. After it, 4 points of the headquarters are repaired.
 - After every third wave you are dealt a hand of **War Cards**, for as long as there are cards left. Every third hand is legends.
 - You are paid by the wave ($74 with the second, $14 more with each after it), so clearing the field quickly costs you nothing.
 - Your best wave is kept for each battlefield. A run counts for XP, and does not break a row of wins.
+
+### The Long March
+Eight stages to their capital, on the menu beside the Special Operations. You choose the road: every stop shows the ground, who holds it and what is hard about it, and leads on to two others. Battles are fought like Special Operations, in waves. What makes it a march is what comes along:
+- **Your army.** Whoever survives a battle marches into the next, with the rank he has earned. So does whoever crosses their edge of the field; he is not paid for, he has gone ahead. An army has 18 places, a machine takes three of them and a man one. When there are too many, the best march on. Bunkers, Tesla coils, boats and mines stay where they are.
+- **One headquarters.** It starts with 24 points and is only repaired where you are told so. A battle costs 12 of them at most: then the column falls back with whoever got away, without spoils, to where the road forks, and has to win there or go another way, against an enemy who has bled as well (20% fewer in the next battle). When the headquarters is gone, the march is over.
+- **War Cards.** After every battle you choose one of three things: cards, money, repairs or men. A card is in play from the start of every battle that follows, so a War Chest is $400 each time.
+- **The road.** A **?** is something on the road, with a choice to make and the price said before you make it. A **depot** repairs, drills or recruits. A skull is a **hard road**: a fourth wave, one more thing against you, and a legend for whoever wins it. The gatekeeper waits halfway, with a boss.
+
+- **Oaths.** Before the first step you can swear up to seven: every enemy 15% stronger, waves 8 seconds sooner, a headquarters of 14 points instead of 24, no money carried from one battle to the next, an army of 12 places instead of 18, two things to choose from after a battle instead of three, no falling back. They hold to the end. The menu keeps the most oaths you took the capital under, and three earn a medal.
+
+You pick one of three companies to start with. A march is saved after every step, so you can close the page and go on another day. Landmarks and forces of nature are on.
 
 ### Bosses
 Two machines nobody can buy. A headline announces them, a health bar under the scoreboard shows what is left, and at two thirds and one third of it something breaks: guns fall silent, fires start.
@@ -63,7 +76,7 @@ Two machines nobody can buy. A headline announces them, a health bar under the s
 | **Leviathan** (3200 HP, 25 points if it gets through) | Shells whatever stands thickest, rakes the rest with machine guns, shoots at aircraft and drives over everything in its way. On fire, it speeds up | A line of tanks on **Hold**, shooting together. Hits from behind do 2.8 times what they do in front |
 | **Zeppelin** (4800 HP, 15 points) | Drifts over your troops and bombs them. Only what flies or shoots at aircraft can reach it | Anti-air, fighters, helicopters. Keep everybody else spread out, and out from under it once it burns |
 
-Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations and in Endless.
+Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations, in Endless and on the Long March.
 
 ### Forces of Nature
 From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.
@@ -76,8 +89,26 @@ From 75 seconds on, and every minute and a half or so after that, the battlefiel
 | Archipelago | **Kraken**: settles beside the busiest bridge and takes it apart | Shoot it. Whoever did more of that when it leaves collects $300 |
 | Winter | **Avalanche**: a slope 190 wide comes down; whoever it catches loses half his health and is stuck in the snow for 7 seconds (vehicles: a fifth, and 4.5) | Clear the striped corridor, then shoot those who did not |
 | Volcano | **Eruption**: 14 lava bombs, each with a ring on the ground two seconds ahead, and burning ground after it | Stop short of a ring, and walk round what glows |
+| The Moon | **Solar flare**: for 8 seconds every engine in the sun stops, guns and all, and no strike aircraft or missile starts; Tesla coils reload twice as fast | Drive into the blue shade behind a hill, a rock or a dome. Men on foot carry on |
 
 Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
+
+### Landmarks
+Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands.
+
+| Map | What stands there | What happens when it falls |
+| --- | --- | --- |
+| Countryside | **Dam** | A flood runs down the river, takes the bridges, and drags away whoever comes within 26 of its banks for as long as it runs. Six seconds later the bed is dry for good, and tanks cross anywhere. On fields without a river there is a **fuel depot** |
+| Urban | **Wall tower** | It falls towards the side that did not bring it down, 185 long. Its rubble is a way through the wall that nobody can blow up |
+| Desert | **Refinery** | The ground around it burns for 40 seconds, under black smoke no gun sees through |
+| Archipelago | **Ammunition ship** | The blast wave breaks every bridge on the map |
+| Winter | **The ice itself** | Missiles, bombs and shells break it under whoever is on it: a third of his health and 1.8 seconds in the water. The hole freezes over after 50 seconds |
+| Volcano | **Lava sluice** | The lava runs off and leaves a crust that carries everybody for 45 seconds. It cracks 8 seconds before the lava is back |
+| The Moon | **Rocket on its pad** | Everybody within 165 is thrown off his feet, and up there that is a long way |
+
+Click it, or press **Open fire** in the panel, and your tanks, artillery, mortars and gunboats shoot at it as soon as it is in reach, before anything else; everybody else does when there is nothing better to shoot at. Click again to call them off. Missiles, air strikes and C4 count double. Stray shells do a quarter, so it does not fall by accident. The computer weighs up who would be caught and does the same, from Normal on.
+
+Challenges, Endless, Boot Camp, Flags and most Special Operations are played without landmarks; the Long March has them.
 
 ### 🕹️ Controls
 
@@ -112,7 +143,7 @@ Turn them off with **Nature** on the menu. Challenges and Boot Camp are always p
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
 - **Boot Camp** (splash screen): a drill sergeant teaches the game in eight orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, take the wheel, break through. Every order can be skipped. It pays a medal and 75 XP once.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 16 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 18 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.
@@ -179,6 +210,7 @@ Turn them off with **Nature** on the menu. Challenges and Boot Camp are always p
 - **Bridges are destructible**: Artillery, missiles and mines collapse them — vehicles are blocked until the bridge is repaired (infantry can wade, slowly). A broken bridge shows a bobbing wrench marker: build an **Engineer** and he'll walk there and reopen it in seconds. Left alone, bridges slowly self-repair (~1 minute), so the front never stalls forever.
 - **Water Disadvantage**: Units wading in the river (not on bridge) have **-60% Range**.
 - **Volcano map — a river of lava**: Nobody fords it, on foot or on tracks, so the three crossings are the battle. The two timber bridges can be shot from under a column, and whoever is on one goes into the lava with it. The arch of rock in the middle grew there and stays. Paratroopers dropped too close burn, gunboats do not float on it, and instead of rain there are ash clouds that cut everybody's sight. The railway comes out of a tunnel in the mountain.
+- **The Moon — no air and a sixth of the weight**: A chasm splits the field from end to end. Men take a run and leap it wherever they stand; machines need one of the two bridges, and a tank whose bridge is shot from under it is gone. Artillery and mortars throw 35% further. Nothing that needs air is for sale: no helicopters, drones, gunships, paratroopers, flame, napalm or smoke (the fighter is a rocket and flies). The old craters are cover. When meteors are announced, rings on the ground show where each one will hit about a second later.
 - **Winter map — frozen river**: The channel is iced over. Infantry walk **straight across the ice anywhere** (slowed, and caught in the open), while vehicles still funnel over the bridges — hold the crossings or get flanked over the ice. Gunboats can't anchor in a frozen channel, and it snows instead of raining.
 - **Battlefield wear**: Supply crates splinter and fuel barrels cook off (small blast!) when caught in explosions or crushed by vehicles; tanks and jeeps leave faint tread marks. Debris and marks fade away on their own.
 - **Wrecks are cover**: A destroyed tank doesn't vanish — it burns where it died. The hulk is real terrain: your infantry duck behind it like a boulder, vehicles drive around it, and it smolders for the better part of a minute before sinking away. The battlefield ends up telling the story of the fight — and a knocked-out vehicle in a chokepoint changes the next push through it.

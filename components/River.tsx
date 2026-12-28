@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
 import { MOOD } from './Weather';
-import { Embers, LavaFlow, LavaGlow } from './Lava';
+import { Embers, LavaFlow, LavaGlow, TIDE } from './Lava';
+export { TIDE };
+import { Chasm } from './Moon';
 
 // ── Channels ────────────────────────────────────────────────────────────────
 // The engine lays a river as a column of segments a little longer than the
@@ -50,7 +52,7 @@ let lastKey = '', lastChannels: Channel[] = [];
 export const channelsOf = (terrain: TerrainObject[]): Channel[] => {
     const groups: TerrainObject[][] = [];
     for (const seg of terrain) {
-        if (seg.type !== 'river') continue;
+        if (seg.type !== 'river' && seg.type !== 'bed') continue; // dry or not, it runs where it ran
         // Segments whose X is within 150px of a group's first belong to it
         const grp = groups.find(g => Math.abs(g[0].x - seg.x) < 150);
         if (grp) grp.push(seg); else groups.push([seg]);
@@ -63,7 +65,7 @@ export const channelsOf = (terrain: TerrainObject[]): Channel[] => {
 // ── Water ───────────────────────────────────────────────────────────────────
 
 const RiverMaterial = shaderMaterial(
-    { uTime: 0, uColor: new THREE.Color('#3b82f6'), uFoamColor: new THREE.Color('#e0f2fe') },
+    { uTime: 0, uDry: 0, uColor: new THREE.Color('#3b82f6'), uFoamColor: new THREE.Color('#e0f2fe') },
     // Vertex Shader
     `
     attribute float aFade;
@@ -78,6 +80,7 @@ const RiverMaterial = shaderMaterial(
     // Fragment Shader
     `
     uniform float uTime;
+    uniform float uDry;
     uniform vec3 uColor;
     uniform vec3 uFoamColor;
     varying vec2 vUv;
@@ -134,7 +137,9 @@ const RiverMaterial = shaderMaterial(
 
       // Soft edges so the channel melts into its banks
       float edgeAlpha = smoothstep(0.0, 0.055, edgeDist + (s2 - 0.5) * 0.03);
-      gl_FragColor = vec4(water, 0.92 * edgeAlpha * vFade);
+      // Running dry: it draws back from the banks and is gone from the middle last
+      float left = 1.0 - smoothstep(0.0, 0.2, uDry * 1.2 - centre + (s2 - 0.5) * 0.3 * uDry);
+      gl_FragColor = vec4(water, 0.92 * edgeAlpha * vFade * (uDry > 0.0 ? left : 1.0));
     }
   `
 );
@@ -209,6 +214,7 @@ const AnimatedWater = ({ geo, color, foam }: { geo: THREE.BufferGeometry, color:
         const m = ref.current;
         if (!m) return;
         m.uTime = clock.getElapsedTime();
+        m.uDry = TIDE.dry;
         // The water is unlit, so it has to be told that the sky is grey
         m.uColor.set(color).lerp(GREY_WATER, 0.8 * MOOD.gloom).lerp(MOOD.horizon, 0.3 * MOOD.flash);
         m.uFoamColor.set(foam).multiplyScalar(1 - 0.3 * MOOD.gloom);
@@ -217,6 +223,29 @@ const AnimatedWater = ({ geo, color, foam }: { geo: THREE.BufferGeometry, color:
         <mesh geometry={geo} renderOrder={-1}>
             <riverMaterial ref={ref} transparent depthWrite={false} side={THREE.DoubleSide} uColor={uColor} uFoamColor={uFoam} />
         </mesh>
+    );
+};
+
+// What is under the water once the dam is gone. Its shader is compiled in the
+// first second, while nobody looks, and it is out of sight until then.
+const DryBed = ({ geo }: { geo: THREE.BufferGeometry }) => {
+    const ref = useRef<THREE.Mesh>(null!), mat = useRef<THREE.MeshStandardMaterial>(null!);
+    useFrame(({ clock }) => { ref.current.visible = TIDE.dry > 0.001 || clock.elapsedTime < 1; mat.current.opacity = Math.min(1, TIDE.dry * 4); });
+    return (
+        <mesh ref={ref} name="dry-bed" geometry={geo} renderOrder={-1.5} receiveShadow>
+            <meshStandardMaterial ref={mat} map={bedTexture('silt')} color="#a08a68" roughness={1} transparent depthWrite={false} />
+        </mesh>
+    );
+};
+
+// Ice that a shell broke: black water with floes round the edge
+const IceHole = ({ seg }: { seg: TerrainObject }) => {
+    const w = (seg.width ?? 60) / 2;
+    return (
+        <group position={[seg.x, 0, seg.y]} name="ice-hole">
+            <mesh position={[0, 0.3, 0]} rotation={[-Math.PI / 2, 0, seg.y]} scale={[w * 0.98, w * 0.98, 1]} renderOrder={-0.8}><circleGeometry args={[1, 9]} /><meshBasicMaterial color="#d8ecf6" depthWrite={false} transparent opacity={0.85} /></mesh>
+            <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, seg.y * 1.7]} scale={[w * 0.84, w * 0.84, 1]} renderOrder={-0.7}><circleGeometry args={[1, 8]} /><meshBasicMaterial color="#123247" depthWrite={false} transparent opacity={0.95} /></mesh>
+        </group>
     );
 };
 
@@ -277,6 +306,7 @@ const BANK: Partial<Record<MapType, { color: string; reach: number }>> = {
     [MapType.ARCHIPELAGO]: { color: '#d8bd84', reach: 24 },
     [MapType.WINTER]: { color: '#b4c6d4', reach: 16 },
     [MapType.VOLCANO]: { color: '#191211', reach: 26 },
+    [MapType.MOON]: { color: '#a5a6ab', reach: 13 },
 };
 
 // Where the straits of the archipelago open into the sea
@@ -286,20 +316,25 @@ const SPRING = -100;
 
 // Slabs on a continuous footing: it was a row of loose blocks with daylight
 // between them, which from above read as a flight of stairs.
-const CityWall = ({ x, width }: { x: number, width: number }) => {
+// `gap` is where the tower fell and left a way through (landmarks.ts).
+const GAP = 27;
+const CityWall = ({ x, width, gap }: { x: number, width: number, gap?: number }) => {
     const ref = useRef<THREE.InstancedMesh>(null!);
     const n = 62, z0 = -400, step = 20;
     useEffect(() => {
         const m = new THREE.Matrix4();
-        for (let i = 0; i < n; i++) ref.current.setMatrixAt(i, m.makeTranslation(x, 9.5, z0 + i * step));
+        for (let i = 0; i < n; i++) ref.current.setMatrixAt(i, m.makeTranslation(x, gap !== undefined && Math.abs(z0 + i * step - gap) < GAP + 9 ? -50 : 9.5, z0 + i * step));
         ref.current.instanceMatrix.needsUpdate = true;
-    }, [x]);
+    }, [x, gap]);
+    const end = z0 + n * step, footing = gap === undefined ? [[z0, end]] : [[z0, gap - GAP], [gap + GAP, end]];
     return (
         <group>
-            <mesh position={[x, 3.5, z0 + n * step / 2]} receiveShadow castShadow>
-                <boxGeometry args={[width, 9, n * step]} />
-                <meshStandardMaterial color="#666e79" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
-            </mesh>
+            {footing.map(([a, b]) => (
+                <mesh key={a} position={[x, 3.5, (a + b) / 2]} receiveShadow castShadow>
+                    <boxGeometry args={[width, 9, b - a]} />
+                    <meshStandardMaterial color="#666e79" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
+                </mesh>
+            ))}
             <instancedMesh ref={ref} args={[undefined as any, undefined as any, n]} frustumCulled={false} castShadow receiveShadow>
                 <boxGeometry args={[width * 0.72, 5, step - 1.4]} />
                 <meshStandardMaterial color="#8b939e" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
@@ -308,7 +343,7 @@ const CityWall = ({ x, width }: { x: number, width: number }) => {
     );
 };
 
-export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: TerrainObject[], mapType: MapType }) => {
+export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { terrain: TerrainObject[], mapType: MapType, fx?: 'high' | 'low' }) => {
     const channels = channelsOf(terrain);
     const parts = useMemo(() => {
         const sea = mapType === MapType.ARCHIPELAGO, lava = mapType === MapType.VOLCANO;
@@ -327,7 +362,7 @@ export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: Terrai
     if (mapType === MapType.URBAN) {
         return (
             <group>
-                {channels.map((ch, i) => <CityWall key={i} x={ch.xAt(0)} width={ch.width} />)}
+                {channels.map((ch, i) => <CityWall key={i} x={ch.xAt(0)} width={ch.width} gap={terrain.find(t => t.breach)?.y} />)}
             </group>
         );
     }
@@ -342,21 +377,29 @@ export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: Terrai
                         </mesh>
                     )}
                     {p.glow ? (
-                        <group name="lava"><LavaGlow geo={p.glow} /><LavaFlow geo={p.water} width={channels[i].width} /><Embers channel={channels[i]} n={150} /></group>
+                        <group name="lava"><LavaGlow geo={p.glow} /><LavaFlow geo={p.water} width={channels[i].width} tidal /><Embers channel={channels[i]} n={150} /></group>
+                    ) : mapType === MapType.MOON ? (
+                        <Chasm channel={channels[i]} fx={fx} />
                     ) : mapType === MapType.DESERT ? (
                         <mesh geometry={p.water} renderOrder={-1} receiveShadow>
                             <meshStandardMaterial map={bedTexture('silt')} roughness={1} />
                         </mesh>
                     ) : mapType === MapType.WINTER ? (
-                        <mesh geometry={p.water} renderOrder={-1} receiveShadow>
-                            <meshStandardMaterial map={bedTexture('ice')} roughness={0.28} />
-                        </mesh>
+                        <>
+                            <mesh geometry={p.water} renderOrder={-1} receiveShadow>
+                                <meshStandardMaterial map={bedTexture('ice')} roughness={0.28} />
+                            </mesh>
+                            {terrain.filter(t => t.thaw).map(t => <IceHole key={t.id} seg={t} />)}
+                        </>
                     ) : (
                         // River blue is a muted teal rather than UI blue: it used to
                         // match the West team colour and read as a giant West ring.
-                        <AnimatedWater geo={p.water}
-                            color={mapType === MapType.ARCHIPELAGO ? '#0e5a7c' : '#2a6f9e'}
-                            foam={mapType === MapType.ARCHIPELAGO ? '#a9dbef' : '#d9ecf6'} />
+                        <>
+                            {mapType === MapType.COUNTRYSIDE && <DryBed geo={p.water} />}
+                            <AnimatedWater geo={p.water}
+                                color={mapType === MapType.ARCHIPELAGO ? '#0e5a7c' : '#2a6f9e'}
+                                foam={mapType === MapType.ARCHIPELAGO ? '#a9dbef' : '#d9ecf6'} />
+                        </>
                     )}
                 </group>
             ))}

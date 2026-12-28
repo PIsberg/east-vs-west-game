@@ -12,7 +12,8 @@
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
-const HERD = { COUNTRYSIDE: 9, WINTER: 6, DESERT: 4, ARCHIPELAGO: 6, URBAN: 0, VOLCANO: 0 };
+const HERD = { COUNTRYSIDE: 9, WINTER: 6, DESERT: 4, ARCHIPELAGO: 6, URBAN: 0, VOLCANO: 0, MOON: 3 };
+const FLOCK = { MOON: 3 }; // saucers; everywhere else at least five birds
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -35,9 +36,9 @@ const HERD = { COUNTRYSIDE: 9, WINTER: 6, DESERT: 4, ARCHIPELAGO: 6, URBAN: 0, V
       herd: fauna().herd.map(o => [Math.round(o.x), Math.round(o.z)]), wet: fauna().herd.filter(o => fauna().solid(o.x, o.z, 0)).length,
       birds: fauna().birds.length, up: fauna().birds.filter(o => o.up).length,
     }));
-    check(start.herd.length === HERD[map] && start.birds >= 5, `${map}: ${start.herd.length} animals and ${start.birds} birds`);
+    check(start.herd.length === HERD[map] && start.birds >= (FLOCK[map] ?? 5), `${map}: ${start.herd.length} animals and ${start.birds} birds`);
     check(!start.wet, `${map}: ${start.wet} of the herd stand in the river, a rock or a house`);
-    const soars = map === 'DESERT' || map === 'VOLCANO';
+    const soars = map === 'DESERT' || map === 'VOLCANO' || map === 'MOON';
     check(soars ? start.up === start.birds : start.up === 0, `${map}: ${start.up} of ${start.birds} birds in the air before a shot was fired`);
 
     // A barrage on their heads. Frames, not ticks: they live in the renderer

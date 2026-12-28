@@ -63,7 +63,7 @@ in waves and says when the order is carried out or lost.
 second and answers with the wave that is due and how the order stands.
 `lookAtOp` in the tick builds that look and puts the answer on the field.
 Waves come behind the same barrage as [[game-loop#Counter-offensives]], and
-three of the eight bring [[game-loop#The bosses]]. State is `opRef`; local play
+four of the ten bring [[game-loop#The bosses]], and two are about [[game-loop#The landmarks]]. State is `opRef`; local play
 only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
 `OrderPanel` in `components/BattleHud.tsx`. Covered by smoke53.
 
@@ -93,6 +93,34 @@ tick and returns what it does to the field (`strike`, `twist`, `bury`, `scorch`,
 applies those acts and asks `heed` for the computer's units only. State is
 `forceRef` and `nextForceRef`, both in the checksum, on a random stream of its
 own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
+
+## The Long March
+
+`march.ts` strings operations into a run: `route(seed)` is the road map,
+`battleOf` turns a stop into an `Operation`, and `fought` takes over what the
+engine reports.
+
+The army is the only thing the engine had to learn: `arrive` puts the veterans on
+the field in the first tick, and `column` lists who can march on when it is over.
+A battle costs `WOUND` points at most; then `lineMin` is reached and the column
+falls back to where the road forks. Oaths are handicaps sworn at the start: `sworn(m, …)` is asked wherever one of
+them bites. Between battles nothing runs; App keeps the state in `ewv-march` and draws
+`components/March.tsx`. Local play only. Covered by smoke57, measured with
+`scripts/march-harness.cjs`.
+
+## The landmarks
+
+One thing per map that is worth more broken than whole: dam, wall tower,
+refinery, ammunition ship, lava sluice, depot, and on Winter the ice itself.
+
+`landmarks.ts` is pure: `spotFor` finds it a place, `fell` settles which way it
+goes, `crumble` returns what that does to the field each tick, and `appetite`
+tells the computer what it is worth. The tick applies the acts. State is
+`landmarkRef`, in the checksum, on a random stream of its own
+(`DOMAIN_LANDMARK`). A side aims at it with the ordinary focus command. A river
+that runs dry becomes `bed` segments, which the rest of the sim reads as land
+([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`. Covered by
+smoke56.
 
 ## War Cards
 

@@ -92,6 +92,21 @@ const bird = (body: string, wing: string, tip: string, head: string, span: numbe
     return k.done();
 };
 
+// Nobody lives on the Moon. There are survey rovers, still at it, and lights nobody has explained
+const rover = () => {
+    const k = new Beast();
+    k.box(8, 2, 5, '#d6d9df', [0, 4.2, 0]).box(5, 0.4, 7.4, '#27406e', [-1.6, 6, 0]).box(0.5, 4.2, 0.5, '#9aa0aa', [3, 7.2, 1.4]).box(1.6, 1.1, 2.2, '#3b424d', [3.2, 9.6, 1.4]);
+    k.add(new THREE.SphereGeometry(1.5, 10, 5, 0, Math.PI * 2, 0, 1.2), '#eceef2', [-2.6, 6.4, -1.4], [2.6, 0, 0]);
+    for (const x of [-3.2, 0, 3.2]) for (const z of [-3.1, 3.1]) k.add(new THREE.CylinderGeometry(1.5, 1.5, 1, 10), '#3a3f48', [x, 1.5, z], [Math.PI / 2, 0, 0]);
+    return k.mark(0).done();
+};
+const saucer = () => {
+    const k = new Beast();
+    k.add(BALL(8, 1.5, 8), '#b9c2cf', [0, 0, 0]).add(BALL(3.2, 2.6, 3.2), '#7be3c8', [0, 1.1, 0]).add(new THREE.CylinderGeometry(3.4, 2.4, 0.9, 16), '#6c7683', [0, -1.4, 0]);
+    for (let i = 0; i < 8; i++) k.ball(0.6, '#fff3a8', [Math.cos(i * Math.PI / 4) * 6.8, -0.5, Math.sin(i * Math.PI / 4) * 6.8]);
+    return k.mark(0).done();
+};
+
 interface Fauna { herd?: { model: () => THREE.BufferGeometry; n: number; size: number; run: number }; birds: { n: number; make: () => THREE.BufferGeometry; soar?: boolean } }
 const FAUNA: Record<MapType, Fauna> = {
     [MapType.COUNTRYSIDE]: { herd: { model: sheep, n: 9, size: 1, run: 58 }, birds: { n: 12, make: () => bird('#23232a', '#2c2c36', '#15151a', '#23232a', 11) } },
@@ -99,6 +114,7 @@ const FAUNA: Record<MapType, Fauna> = {
     [MapType.DESERT]: { herd: { model: camel, n: 4, size: 1, run: 66 }, birds: { n: 5, soar: true, make: () => bird('#3a2c22', '#463528', '#201812', '#d99a86', 26) } },
     [MapType.ARCHIPELAGO]: { herd: { model: pig, n: 6, size: 1, run: 60 }, birds: { n: 14, make: () => bird('#f4f4f2', '#e4e8ec', '#4b5560', '#f4f4f2', 12) } },
     [MapType.VOLCANO]: { birds: { n: 7, soar: true, make: () => bird('#1f1a1c', '#2a2325', '#120e10', '#8a3a26', 22) } }, // nothing grazes on cinders
+    [MapType.MOON]: { herd: { model: rover, n: 3, size: 1, run: 30 }, birds: { n: 3, soar: true, make: saucer } },
     [MapType.URBAN]: { birds: { n: 22, make: () => bird('#8791a1', '#9aa5b5', '#4f5868', '#5b6f80', 8) } },
 };
 
@@ -144,7 +160,7 @@ export const Wildlife = ({ mapType, terrain, units, particles, lift, shadows }: 
         const rnd = lcg(Math.round(terrain.reduce((s, t) => s + t.x * 7 + t.y * 13, 11)) >>> 0);
         const solid = (x: number, z: number, room = 5) => {
             for (const t of live.current.terrain) {
-                if (t.type === 'hill' || t.type === 'rail' || t.type === 'tree' || t.type === 'crater' || t.state === 'broken') continue;
+                if (t.type === 'hill' || t.type === 'rail' || t.type === 'bed' || t.type === 'tree' || t.type === 'crater' || t.state === 'broken') continue;
                 const r = (t.type === 'building' ? t.size : t.type === 'river' ? (t.width ?? 60) / 2 : t.type === 'rock' ? t.size * 0.8 : 12) + room;
                 if (Math.abs(t.x - x) < r && Math.abs(t.y - z) < r) return true;
             }

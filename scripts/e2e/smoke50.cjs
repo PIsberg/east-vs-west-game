@@ -54,7 +54,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
             __ewDebug.fastForward(10);
             const u = __ewDebug.roster().find(q => !known.has(q.id) && q.type === type);
             if (!u) return false;
-            if (__ewDebug.inLava(u.x, u.y)) res.wet++;
+            if (__ewDebug.inGulf(u.x, u.y)) res.wet++;
             if (done(u.x - mid(u.y))) return true;
           }
           return false;

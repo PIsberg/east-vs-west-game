@@ -5,6 +5,7 @@ import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { FORCE_OF, FORCE_TEXT } from './forces';
+import { uselessOn } from './lunar';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
 import { Choice, MenuLabel, MenuPanel, Switch } from './components/MenuParts';
@@ -14,6 +15,8 @@ import { DailyCard, DailyResult } from './components/DailyOperation';
 import { BootCamp } from './components/BootCamp';
 import { EndlessResult, OperationResult, OperationsBoard, OperationsCard } from './components/Operations';
 import { endless, fileEndless, findOperation, loadEndless, saveEndless } from './endless';
+import * as marchRules from './march';
+import { MarchBoard, MarchCard, MarchResult } from './components/March';
 import { OPERATIONS, fileOp, loadOps, notHere, saveOps, type Operation } from './operations';
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
 import { COUNTER_STEP, COUNTER_MIN_GAP, ESCALATION_TEXT } from './counterOffensive';
@@ -56,7 +59,7 @@ const REMATCH: string | null = (() => {
   } catch { return null; }
 })();
 // The day's battle for any moment, for tests that need to look at many days
-if (typeof window !== 'undefined') (window as any).__ewDaily = dailyOp;
+if (typeof window !== 'undefined') Object.assign(window as any, { __ewDaily: dailyOp, __ewMarch: marchRules });
 // ?op=line starts that operation at once; &auto=hard has the computer fight it
 // (scripts/op-harness.cjs measures the missions that way)
 const PARAM_OP = URL_PARAMS.get('op');
@@ -143,7 +146,7 @@ const App: React.FC = () => {
   });
   const [weather, setWeather] = useState<'clear' | 'rain' | 'snow' | 'fog' | 'storm'>('clear');
   const [targetingInfo, setTargetingInfo] = useState<{ team: Team, type: UnitType } | null>(null);
-  const [showSplash, setShowSplash] = useState(!SPECTATE && !REMATCH && !PARAM_OP);
+  const [showSplash, setShowSplash] = useState(!SPECTATE && (!REMATCH || REMATCH === 'march') && !PARAM_OP);
   const [splashFading, setSplashFading] = useState(false);
   const [paused, setPaused] = useState(false);
   const [gameSpeed, setGameSpeed] = useState<number>(PARAM_SPEED);
@@ -182,7 +185,7 @@ const App: React.FC = () => {
   // The special operation being fought (operations.ts), what has been won of
   // them, and how the one just fought went
   const [mission, setMission] = useState<Operation | null>(() => {
-    const op = findOperation(FIRST_OP, PARAM_SEED ?? newSeed()), crowd = AUTO && Number(URL_PARAMS.get('crowd'));
+    const op = FIRST_OP === 'march' ? marchRules.battleOf(marchRules.loadMarch() ?? marchRules.newMarch(1)) : findOperation(FIRST_OP, PARAM_SEED ?? newSeed()), crowd = AUTO && Number(URL_PARAMS.get('crowd'));
     return op && crowd ? { ...op, crowd } : op;
   });
   const [opLog, setOpLog] = useState(loadOps);
@@ -190,6 +193,10 @@ const App: React.FC = () => {
   const [endlessLog, setEndlessLog] = useState(loadEndless);
   const [stood, setStood] = useState({ wave: 0, before: 0 }); // how far the endless one just fought got
   const [opsOpen, setOpsOpen] = useState(false);
+  // The Long March (march.ts): saved after every step, so a closed tab goes on where it was
+  const [march, setMarch] = useState<marchRules.March | null>(marchRules.loadMarch);
+  const [marchLog, setMarchLog] = useState(marchRules.loadMarchLog);
+  const [marchOpen, setMarchOpen] = useState(REMATCH === 'march');
   // Recent battle results, written by GameCanvas at game over
   const [history] = useState<{ when: number, map: string, mode: string, winner: string, w: number, e: number, dur: number, spectate?: boolean, op?: string, how?: string }[]>(() => {
     try { return JSON.parse(localStorage.getItem('ewv-history') || '[]'); } catch { return []; }
@@ -375,11 +382,17 @@ const App: React.FC = () => {
   // tick 150" on the first real cross-machine match).
   const effMapType = onlinePlaying ? (online!.config!.map as MapType) : drill ? DRILL_MAP : mission?.map ?? daily?.map ?? mapType;
   const effGameMode = onlinePlaying ? (online!.config!.mode as GameMode) : drill ? 'points' : mission ? 'basehp' : daily?.mode ?? gameMode;
+  // The volcano's fog is ash, and what storms on the Moon is stones
+  const weatherName = (w: string) => effMapType === MapType.VOLCANO && w === 'fog' ? 'ASH' : effMapType === MapType.MOON && w === 'storm' ? 'METEORS' : w.toUpperCase();
   // Same for the rest of what the menu decides. A daily brings its own rules
   // and must not touch the player's saved settings.
   const effCpu = mission ? AUTO ?? ('off' as const) : drill ? 'off' as const : daily ? 'normal' as const : cpuLevel;
   const effAsym = onlinePlaying ? online!.config!.asymmetry : drill || mission ? false : daily?.asymmetry ?? asym;
-  const banned = useMemo(() => mission ? { [Team.WEST]: notHere(mission), [Team.EAST]: [] } : daily ? dailySides(daily) : campaignBattle?.banned, [mission, daily, campaignBattle]);
+  const banned = useMemo(() => {
+    const rules: Partial<Record<Team, UnitType[]>> | undefined = mission ? { [Team.WEST]: notHere(mission), [Team.EAST]: [] } : daily ? dailySides(daily) : campaignBattle?.banned;
+    const useless = uselessOn(effMapType); // what the battlefield itself rules out (the Moon has no air)
+    return useless.length ? { [Team.WEST]: [...(rules?.[Team.WEST] ?? []), ...useless], [Team.EAST]: [...(rules?.[Team.EAST] ?? []), ...useless] } : rules as Record<Team, UnitType[]> | undefined;
+  }, [mission, daily, campaignBattle, effMapType]);
 
   const playerSide = campaignBattle || daily || drill || mission ? Team.WEST : (onlineTeam ?? playerSidePref);
 
@@ -516,10 +529,27 @@ const App: React.FC = () => {
   const startOperation = (op: Operation) => {
     setMission(op);
     setOpsOpen(false);
+    setMarchOpen(false);
     setDaily(null);
     setChallenge(null);
     setGameKey(prev => prev + 1);
     handleStartClick();
+  };
+  const keepMarch = (m: marchRules.March) => { marchRules.saveMarch(m); setMarch(m); };
+  const openMarch = () => { if (!march) keepMarch(marchRules.newMarch(PARAM_SEED ?? newSeed())); setMarchOpen(true); };
+  /** Straight into the fight, unless the stop is one without */
+  const fightOn = (m: marchRules.March) => { const op = marchRules.battleOf(m); if (op) startOperation(op); };
+  const marchDoes = march && {
+    onEnlist: (id: string, oaths: marchRules.OathId[]) => keepMarch(marchRules.enlist(march, id, oaths)),
+    onGo: (row: number) => { const m = marchRules.goTo(march, row); keepMarch(m); fightOn(m); },
+    onFight: () => fightOn(march),
+    onDecide: (i: number) => keepMarch(marchRules.decide(march, i)),
+    onTake: (i: number) => keepMarch(marchRules.take(march, i)),
+    onNew: () => {
+      if (march.phase !== 'over') setMarchLog(marchRules.fileMarch(marchRules.loadMarchLog(), march)); // given up on the way
+      keepMarch(marchRules.newMarch(newSeed()));
+    },
+    onClose: () => setMarchOpen(false),
   };
   const startBootCamp = () => {
     setDrill(true);
@@ -692,6 +722,17 @@ const App: React.FC = () => {
         saveEndless(r.log);
         setEndlessLog(r.log);
         setStood({ wave, before: r.before });
+      } else if (mission?.march && report.op?.march) {
+        const was = marchRules.loadMarch();
+        if (was) {
+          // By the winner, not by the report: that one is the East's when the computer marches (march-harness.cjs)
+          const m = marchRules.fought(was, { won: winner === Team.WEST, ...report.op.march, kills: report.kills, sec: report.durSec });
+          marchRules.saveMarch(m);
+          setMarch(m);
+          if (m.phase === 'over') setMarchLog(marchRules.fileMarch(marchRules.loadMarchLog(), m));
+          report.op.march.done = !!m.won;
+          report.op.march.oaths = m.oaths?.length ?? 0;
+        }
       } else if (mission && report.op) {
         const next = fileOp(loadOps(), mission.id, report.op.stars, report.durSec);
         saveOps(next);
@@ -962,7 +1003,7 @@ const App: React.FC = () => {
               { type: UnitType.SATELLITE, label: "SAT LASER", icon: <Satellite size={16} />, special: true },
               { type: UnitType.NUKE, label: "NUKE", icon: <Skull size={16} />, special: true },
             ] },
-          ].map(g => ({ ...g, units: g.units.filter(u => factionAllowed(team, u.type, effAsym)) }))}
+          ].map(g => ({ ...g, units: g.units.filter(u => factionAllowed(team, u.type, effAsym) && !uselessOn(effMapType).includes(u.type)) }))}
           team={team} cb={cb} compact={compact} money={money} hotkeys={team === playerSide ? HOTKEY_OF : {}}
           armed={targetingInfo?.team === team ? targetingInfo.type : null} airWait={t => AIR_OPS_UI.has(t) ? airWait : 0}
           isLocked={t => cpuTeam === team || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(t)) || (banned?.[team]?.includes(t) ?? false)}
@@ -1059,7 +1100,7 @@ const App: React.FC = () => {
           <div className={`grid grid-cols-1 items-stretch ${compact ? 'gap-1.5' : 'gap-3 lg:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)]'}`}>
             {/* The battle: where, how, against whom, go */}
             <MenuPanel compact={compact} className={`flex flex-col ${compact ? 'gap-1.5' : 'gap-3'}`}>
-              <div className={`grid grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+              <div className={`grid grid-cols-7 ${compact ? 'gap-1' : 'gap-1.5'}`}>
                 {([
                   { type: MapType.COUNTRYSIDE, label: 'Countryside', desc: 'Rivers and forests' },
                   { type: MapType.URBAN,       label: 'Urban',       desc: 'City walls and rubble' },
@@ -1067,13 +1108,14 @@ const App: React.FC = () => {
                   { type: MapType.ARCHIPELAGO, label: 'Islands',     desc: 'Channels and bridges' },
                   { type: MapType.WINTER,      label: 'Winter',      desc: 'Infantry crosses the ice' },
                   { type: MapType.VOLCANO,     label: 'Volcano',     desc: 'A river of lava, and three ways over it' },
+                  { type: MapType.MOON,        label: 'The Moon',    desc: 'No air, little weight: men leap the chasm, machines need its bridges, shells fly further' },
                 ] as const).map(m => (
                   <button
                     key={m.type} onClick={() => setMapType(m.type)} title={m.desc} aria-pressed={mapType === m.type}
                     className={`relative rounded-md border-2 overflow-hidden transition-all ${mapType === m.type ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'}`}
                   >
                     <MapThumb map={m.type} className={`block w-full ${compact ? 'h-7' : 'h-[84px]'}`} />
-                    <span className={`absolute inset-x-0 bottom-0 font-display font-bold uppercase tracking-wider text-white bg-gradient-to-t from-black/90 to-transparent ${compact ? 'text-[9px] pt-1' : 'text-[13px] pt-4 pb-0.5'}`}>{m.label}</span>
+                    <span className={`absolute inset-x-0 bottom-0 font-display font-bold uppercase tracking-wider text-white bg-gradient-to-t from-black/90 to-transparent ${compact ? 'text-[8px] pt-1' : 'text-[12px] pt-4 pb-0.5'}`}>{m.label}</span>
                   </button>
                 ))}
               </div>
@@ -1174,10 +1216,11 @@ const App: React.FC = () => {
               {/* Grand Campaign: the strategic board wrapping the battles */}
               <div data-testid="modes-row" className={`flex ${compact ? 'gap-1.5' : 'gap-3'}`}>
               <OperationsCard log={opLog} compact={compact} onOpen={() => setOpsOpen(true)} />
-              <button data-testid="campaign-btn" onClick={openCampaign} className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-2 px-2 py-1' : 'gap-3 px-3 py-2.5'}`}>
-                <MapIcon size={compact ? 16 : 30} className="shrink-0 text-amber-400" />
+              <MarchCard march={march} log={marchLog} compact={compact} onOpen={openMarch} />
+              <button data-testid="campaign-btn" onClick={openCampaign} className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-1.5 px-2 py-1' : 'gap-2 px-2.5 py-2'}`}>
+                <MapIcon size={compact ? 16 : 24} className="shrink-0 text-amber-400" />
                 <span className="min-w-0">
-                  <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[11px]' : ''}`}>{campaign && !campaignWinner(campaign) ? `Continue campaign, turn ${campaign.turn + 1}` : 'Grand Campaign'}</span>
+                  <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : 'text-sm leading-tight mb-0.5'}`}>{campaign && !campaignWinner(campaign) ? `Continue campaign, turn ${campaign.turn + 1}` : 'Grand Campaign'}</span>
                   {!compact && <span className="block font-sans text-[11px] leading-snug text-stone-300">Fourteen territories, one real battle at a time.</span>}
                 </span>
               </button>
@@ -1330,12 +1373,12 @@ const App: React.FC = () => {
             )}
             {gameState.weather === 'rain'  && <div className="flex items-center gap-1 text-blue-300 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">RAIN</span></div>}
             {gameState.weather === 'snow'  && <div className="flex items-center gap-1 text-slate-200 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">SNOW</span></div>}
-            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{effMapType === MapType.VOLCANO ? 'ASH' : 'FOG'}</span></div>}
-            {gameState.weather === 'storm' && <div className="flex items-center gap-1 text-yellow-300 animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold">STORM</span></div>}
+            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{weatherName('fog')}</span></div>}
+            {gameState.weather === 'storm' && <div className="flex items-center gap-1 text-yellow-300 animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold">{weatherName('storm')}</span></div>}
             {gameState.weather === 'clear' && gameState.weatherNext && gameState.weatherNext.type !== 'clear' && (
-              <div className="flex items-center gap-1 text-stone-400" title={`${effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'an ash cloud' : gameState.weatherNext.type} rolling in — plan around the combat penalties`}>
+              <div className="flex items-center gap-1 text-stone-400" title={effMapType === MapType.MOON ? 'A meteor shower on its way: stay off the rings' : `${weatherName(gameState.weatherNext.type).toLowerCase()} rolling in — plan around the combat penalties`}>
                 <Wind size={14} />
-                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'ash' : gameState.weatherNext.type} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
+                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{weatherName(gameState.weatherNext.type)} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
               </div>
             )}
             {gameState.weather === 'clear' && !compact && (!gameState.weatherNext || gameState.weatherNext.type === 'clear') && <div className="flex items-center gap-1 opacity-0"><Wind size={14} /><span className="text-[10px] font-bold">CLEAR</span></div>}
@@ -1361,7 +1404,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={daily ? [daily.gear] : undefined} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!mission.endless : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission?.march ? march && <MarchResult march={march} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={mission?.cards ?? (daily ? [daily.gear] : undefined)} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission?.march ? 'march' : mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} landmarks={onlinePlaying || (SPECTATE ? URL_PARAMS.has('landmarks') : mission ? !!mission.landmarks : !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!(mission.endless || mission.march) : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1561,6 +1604,7 @@ const App: React.FC = () => {
             <li><strong className="text-white">Orders:</strong> Set your army's stance (Advance/Hold/Fall Back). <span className="text-amber-400">Click an enemy unit</span> to focus fire on it.</li>
             <li><strong className="text-white">Troop Control:</strong> <span className="text-amber-400">Click your own unit</span> to select it (squads select together), <span className="text-amber-400">double-click for all of that type</span>, then give Attack/Hold/Fall Back orders that override the team stance. A badge over each unit shows its order — a <span className="text-green-400">forward arrow</span> to attack, an <span className="text-amber-400">amber pause symbol</span> to hold (the troops hunker down where they stand), a <span className="text-red-400">back arrow</span> to fall back. Esc deselects.</li>
             <li><strong className="text-white">Entrench:</strong> Foot soldiers holding still under <span className="text-amber-400">Hold</span> orders dig in after ~6s: <span className="text-amber-400">-45% direct fire damage</span> until they move. Explosives ignore foxholes.</li>
+            <li><strong className="text-white">Landmarks:</strong> A dam, a tower, a refinery: every battlefield has one thing that changes it for good when it falls. The panel top left says what happens. <span className="text-amber-400">Click it</span> or press Open fire and your heavy guns turn on it.</li>
             <li><strong className="text-white">Strongpoints:</strong> Line infantry (riflemen, snipers, special forces, paras) <span className="text-amber-400">occupy buildings</span> — the first team to reach one raises its flag. Men inside are sheltered and fire from the windows; a <span className="text-amber-400">5/30 counter</span> shows how full it is (bigger houses hold more). <span className="text-amber-400">Each damage stage throws the garrison out</span> and leaves the house up for grabs, so an assault can seize it without felling it. If it <span className="text-red-400">collapses</span> most of the garrison dies — so burn the enemy out before you storm past. Rifles and artillery only hurt a <em>manned</em> house, but an <span className="text-amber-400">airstrike, missile or nuke levels any building</span> (occupied or empty) — the way to crack a strongpoint you can't storm.</li>
             <li><strong className="text-white">Economy:</strong> Invest in up to 3 income upgrades (<span className="text-amber-400">+25% each</span>) — units now vs. money later.</li>
             <li><strong className="text-white">Rally Horn:</strong> ${RALLY_COST} for <span className="text-amber-400">+45% fire rate & +25% speed</span> for 8s — time it with your push.</li>
@@ -1605,6 +1649,7 @@ const App: React.FC = () => {
       </div>}
 
       {opsOpen && <OperationsBoard log={opLog} endless={endlessLog} compact={compact} onStart={startOperation} onEndless={map => startOperation(endless(map, newSeed()))} onClose={() => setOpsOpen(false)} />}
+      {marchOpen && march && marchDoes && <MarchBoard march={march} log={marchLog} compact={compact} {...marchDoes} />}
       {/* ── Grand Campaign board ─────────────────────────────────────────── */}
       {campaignOpen && campaign && (() => {
         const s = campaign;

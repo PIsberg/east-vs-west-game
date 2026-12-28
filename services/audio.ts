@@ -144,6 +144,10 @@ class SoundService {
   // ── Spatial listener ──────────────────────────────────────────────────────
   // focusX: camera target in sim coordinates (0–800). dist01: 0 = fully zoomed
   // in, 1 = whole-field framing. Called from the engine's throttled UI tick.
+  // Without air you hear what comes through the ground and your own helmet
+  private hush = Infinity;
+  public setAirless(on: boolean) { this.hush = on ? 1700 : Infinity; if (this.ctx) this.busHighFilter?.frequency.setTargetAtTime(Math.min(this.hush, 18000), this.ctx.currentTime, 0.1); }
+
   public setListener(focusX: number, dist01: number) {
     this.camFocusX = focusX;
     if (!this.ctx || !this.busHighFilter || !this.busHighGain || !this.busLowIn) return;
@@ -151,7 +155,7 @@ class SoundService {
     const t = this.ctx.currentTime;
     // 18 kHz close → ~2.5 kHz at full zoom-out; gains trade the buses against
     // each other so total loudness stays roughly level.
-    this.busHighFilter.frequency.setTargetAtTime(18000 * Math.pow(2500 / 18000, d), t, 0.1);
+    this.busHighFilter.frequency.setTargetAtTime(Math.min(this.hush, 18000 * Math.pow(2500 / 18000, d)), t, 0.1);
     this.busHighGain.gain.setTargetAtTime(1 - 0.35 * d, t, 0.1);
     this.busLowIn.gain.setTargetAtTime(0.9 + 0.15 * d, t, 0.1);
   }

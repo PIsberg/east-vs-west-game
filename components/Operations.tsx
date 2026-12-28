@@ -10,12 +10,12 @@ const FULL = OPERATIONS.length * 3;
 
 /** The menu's way in: how many of the stars are won so far */
 export const OperationsCard: React.FC<{ log: OpLog; compact: boolean; onOpen: () => void }> = ({ log, compact, onOpen }) => (
-  <button data-testid="operations-btn" onClick={onOpen} title="Eight battles with an order of their own: hold a road, rob a train, bring trucks past a sandworm, stop a battleship on tracks. And one without an end"
-    className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-1.5 px-2 py-1' : 'gap-3 px-3 py-2.5'}`}>
-    <Medal size={compact ? 16 : 30} className="shrink-0 text-amber-400" />
+  <button data-testid="operations-btn" onClick={onOpen} title="Ten battles with an order of their own: hold a road, rob a train, bring trucks past a sandworm, stop a battleship on tracks. And one without an end"
+    className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-1.5 px-2 py-1' : 'gap-2 px-2.5 py-2'}`}>
+    <Medal size={compact ? 16 : 24} className="shrink-0 text-amber-400" />
     <span className="min-w-0">
-      <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : ''}`}>{compact ? 'Operations' : 'Special Operations'}</span>
-      <span className={`block font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[11px]'}`}>{compact ? `★ ${opStars(log)}/${FULL}` : `Eight orders and an endless one. ${opStars(log)} of ${FULL} stars.`}</span>
+      <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : 'text-sm leading-tight mb-0.5'}`}>{compact ? 'Operations' : 'Special Operations'}</span>
+      <span className={`block font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[11px]'}`}>{compact ? `★ ${opStars(log)}/${FULL}` : `Ten orders and an endless one. ${opStars(log)} of ${FULL} stars.`}</span>
     </span>
   </button>
 );
@@ -41,7 +41,7 @@ const Mission: React.FC<{ op: Operation; no: number; open: boolean; log: OpLog; 
   );
 };
 
-const FIELD: Record<MapType, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter', VOLCANO: 'Volcano' };
+const FIELD: Record<MapType, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter', VOLCANO: 'Volcano', MOON: 'The Moon' };
 /** No last wave: pick a field, and how far you got there */
 const EndlessRow: React.FC<{ log: EndlessLog; compact: boolean; onStart: (map: MapType) => void }> = ({ log, compact, onStart }) => (
   <section data-testid="endless" className={`rounded-lg border-2 border-fuchsia-500/60 bg-stone-900 flex ${compact ? 'gap-2 p-1.5' : 'gap-4 p-3'} items-center`}>
@@ -49,7 +49,7 @@ const EndlessRow: React.FC<{ log: EndlessLog; compact: boolean; onStart: (map: M
       <h3 className={`font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[11px]' : 'text-lg'}`}>♾️ Endless</h3>
       <p className={`font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[12px]'}`}>{compact ? 'No last wave. A boss every fifth, a card after every third.' : 'No last wave. Each costs them more than the one before, every fifth brings a boss, and after every third you are dealt a War Card. New ground every time.'}</p>
     </div>
-    <div className={`flex-1 grid grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+    <div className={`flex-1 grid grid-cols-7 ${compact ? 'gap-1' : 'gap-2'}`}>
       {Object.values(MapType).map(map => (
         <button key={map} data-testid="endless-map" data-map={map} onClick={() => onStart(map)} className="group relative overflow-hidden rounded border-2 border-stone-600 hover:border-fuchsia-300 transition-colors text-left">
           <MapThumb map={map} className={`w-full ${compact ? 'h-10' : 'h-20'} group-hover:scale-105 transition-transform`} />
@@ -82,7 +82,7 @@ export const OperationsBoard: React.FC<{ log: OpLog; endless: EndlessLog; compac
         <span className="font-display text-amber-300 tracking-widest whitespace-nowrap">★ {opStars(log)}/{FULL}</span>
         <button data-testid="operations-close" onClick={onClose} className="px-3 py-1 rounded border border-stone-500 text-stone-200 text-xs font-display font-bold uppercase hover:border-stone-300">Menu</button>
       </div>
-      <div className={`grid ${compact ? 'grid-cols-4 gap-1.5' : 'grid-cols-2 lg:grid-cols-4 gap-3'}`}>
+      <div className={`grid ${compact ? 'grid-cols-5 gap-1.5' : 'grid-cols-2 lg:grid-cols-5 gap-3'}`}>
         {OPERATIONS.map((op, i) => <Mission key={op.id} op={op} no={i + 1} open={isOpen(log, i)} log={log} compact={compact} onStart={() => onStart(op)} />)}
       </div>
       <EndlessRow log={endless} compact={compact} onStart={onEndless} />

@@ -16,6 +16,9 @@
  *   - An APC and its squad, unopposed on bare ground, bring in anything but 4
  *     points, or the men are not on foot before the vehicle crosses: the README
  *     and the buy panel promise a point for each of them, earned by walking.
+ *   - A squad, a stick of paratroopers or a jeep brings back anything but half of
+ *     its price: the README says 50% of the cost, and a squad used to bring 144%
+ *     because every man of it was paid half of what all three had cost.
  * Counts come from __ewDebug.fxStats, which tallies particles CREATED (alive
  * particle counts decay every tick and cannot measure one event).
  */
@@ -27,7 +30,7 @@ const puppeteer = require('puppeteer-core');
   const errors = [];
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   await p.setViewport({ width: 1280, height: 800 });
-  await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-fx', 'high'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE' })); });
+  await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-hint-troopctl', '1'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-forces', '0'); localStorage.setItem('ewv-cards', '0'); localStorage.setItem('ewv-fx', 'high'); localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE' })); });
   await p.goto((process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/') + '?seed=101&speed=8', { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
   await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
@@ -91,10 +94,24 @@ const puppeteer = require('puppeteer-core');
   });
   if (apc.points !== 4) fails.push(`an APC and its squad brought in ${apc.points} points, not 4`);
   if (apc.onFoot !== 3) fails.push(`${apc.onFoot} men were on foot before the APC crossed, not 3`);
+  // Half its price, however many men that price buys
+  const paid = await p.evaluate(() => {
+    const purse = () => { const a = __ewDebug.fastForward(0).money.WEST; return () => __ewDebug.fastForward(0).money.WEST - a; };
+    const over = (type, n) => {
+      __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); __ewDebug.fastForward(5);
+      const idle = purse(); __ewDebug.fastForward(1100); const income = idle();
+      const from = __ewDebug.fastForward(0).score.WEST, got = purse();
+      for (let i = 0; i < n; i++) __ewDebug.spawn('WEST', type, 770, 220 + i * 40);
+      __ewDebug.fastForward(1100);
+      return [__ewDebug.fastForward(0).score.WEST - from, Math.round(got() - income)];
+    };
+    return { squad: over('SOLDIER', 3), stick: over('AIRBORNE', 1), jeep: over('JEEP', 1) };
+  });
+  for (const [who, men, half] of [['squad', 3, 12.5], ['stick', 4, 35], ['jeep', 1, 30]]) if (!(paid[who][0] >= men) || Math.abs(paid[who][1] - half) > 5) fails.push(`a ${who} (${paid[who][0]} points) brought back $${paid[who][1]}, not about $${half}`);
   if (errors.length) fails.push(`page errors: ${errors.join(' | ')}`);
   await b.close();
 
-  console.log(JSON.stringify({ jeep, tank, clean, apc }));
+  console.log(JSON.stringify({ jeep, tank, clean, apc, paid }));
   if (fails.length) { console.log('FAIL\n - ' + fails.join('\n - ')); process.exit(1); }
   console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });

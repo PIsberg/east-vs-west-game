@@ -1,6 +1,8 @@
 import type { BossType } from './bosses';
 import type { ForceKind } from './forces';
+import type { LandmarkKind } from './landmarks';
 import type { Rail } from './goldTrain';
+import type { Leap } from './lunar';
 import type { CommanderId, Cue } from './commanders';
 
 export enum Team {
@@ -50,6 +52,7 @@ export enum MapType {
   ARCHIPELAGO = 'ARCHIPELAGO',
   WINTER = 'WINTER',
   VOLCANO = 'VOLCANO',
+  MOON = 'MOON',
 }
 
 export enum UnitState {
@@ -68,7 +71,7 @@ export interface TerrainObject {
   id: string;
   x: number;
   y: number;
-  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail';
+  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail' | 'bed'; // 'bed': a river gone dry (landmarks.ts), which is land to everybody
   size: number;
   width?: number;
   height?: number;
@@ -76,7 +79,11 @@ export interface TerrainObject {
   health?: number; // Burn time or durability
   frozen?: boolean; // river segment iced over (Winter): infantry cross anywhere, boats can't anchor
   lava?: boolean;   // river of lava (Volcano): nobody fords it, whoever ends up in it burns, boats can't anchor
-  natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks
+  chasm?: boolean;  // a gap in the ground (Moon): men leap it, machines need a bridge, whoever is over it without one falls
+  natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks. Or a crater older than the war
+  breach?: boolean;  // 'bridge' only: the rubble of the wall tower, a way through the wall (landmarks.ts)
+  thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
+  landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
@@ -110,6 +117,7 @@ export interface Unit {
   rotation?: number; // Visual rotation (radians)
   aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn; the sim reads it only while byHand
   aimAt?: number;
+  sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic
   coverId?: string | null; // ID of tree/rock
@@ -119,7 +127,9 @@ export interface Unit {
   coverDuration?: number; // How long to stay
   lastCoverId?: string | null; // Don't reuse same cover immediately
   isOnHill?: boolean;
-  buriedUntil?: number; // under an avalanche: neither moves nor shoots until then (sim ms)
+  downUntil?: number; // under an avalanche, or its engine killed by a solar flare: neither moves nor shoots until then (sim ms)
+  leap?: Leap;          // in the air over a chasm (lunar.ts)
+  falling?: number;     // ticks since it went into one
   suppressedUntil?: number; // under fire: keeps its head down (slower, shoots worse)
   squadId?: string;
   planeAltitudeAtDrop?: number;
@@ -213,6 +223,7 @@ export interface Particle {
   isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
+  isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
   fallen?: { type: UnitType; team: Team };
   toss?: number;
@@ -276,7 +287,8 @@ export interface GameState {
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
-  op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
+  op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; lineMin?: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
+  landmark?: { guard?: { name: string; icon: string; text: string }; kind: LandmarkKind; hp: number; marked: Record<Team, boolean>; fell: boolean; left?: number }; // the one thing here worth bringing down (landmarks.ts): hp 0..1, whose guns are on it, and for the lava how many seconds the crust still carries
   bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
@@ -387,6 +399,7 @@ export interface SmokeZone {
   life: number;    // ticks remaining
   maxLife: number;
   radius: number;  // targeting through the cloud is blocked beyond point-blank range
+  dark?: boolean;  // burning oil, not a smoke shell
 }
 
 export interface LaserStrike {

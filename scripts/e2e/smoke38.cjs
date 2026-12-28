@@ -36,7 +36,7 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
   };
 
   // The line is clear on every map
-  for (const map of ['COUNTRYSIDE', 'URBAN', 'DESERT', 'ARCHIPELAGO', 'WINTER', 'VOLCANO']) for (const seed of [1, 2, 3]) {
+  for (const map of ['COUNTRYSIDE', 'URBAN', 'DESERT', 'ARCHIPELAGO', 'WINTER', 'VOLCANO', 'MOON']) for (const seed of [1, 2, 3]) {
     const p = await open(map, seed);
     const blocked = await p.evaluate(() => __ewDebug.railX(275) === null ? ['no line'] : __ewDebug.onTrack());
     check(!blocked.length, `${map} seed ${seed}: ${blocked.join(' ')} on the track`);

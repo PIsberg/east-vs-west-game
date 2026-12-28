@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { MapType, Unit } from '../types';
+import { MapType, TerrainObject, Unit } from '../types';
 import { CANVAS_HEIGHT, HORIZON_Y, SIM_MS_PER_TICK } from '../constants';
-import { BOMB_FLIGHT, FORCE_OF, Force, POOL_R, SNOW_FROM, SNOW_HALF, SNOW_TICKS, SNOW_TO, SLAM_R, TWISTER_R, WORM_R, snowAt, twisterAt } from '../forces';
+import { shadesOf } from '../lunar';
+import { MOOD } from './Weather';
+import { BOMB_FLIGHT, FLARE_SWEEP, FORCE_OF, Force, POOL_R, SNOW_FROM, SNOW_HALF, SNOW_TICKS, SNOW_TO, SLAM_R, TWISTER_R, WORM_R, flareAt, snowAt, twisterAt } from '../forces';
 import { Flame } from './FireFx';
 import { lcg } from './groundTexture';
 import { Kit } from './kit';
@@ -14,7 +16,7 @@ import { FURY, VOLCANO } from './Lava';
 // one costs no shader compile. Everything here reads the engine's refs and
 // writes nothing back; the moment is the sim's tick, so a pause stops it too.
 
-type Props = { forceRef: React.MutableRefObject<Force | null>; tickRef: React.MutableRefObject<number>; units: Unit[]; lift: (x: number, z: number) => number };
+type Props = { forceRef: React.MutableRefObject<Force | null>; tickRef: React.MutableRefObject<number>; units: Unit[]; terrain: TerrainObject[]; lift: (x: number, z: number) => number };
 const HIDE = new THREE.Matrix4().makeTranslation(0, -900, 0);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const ease = (v: number) => { const p = clamp01(v); return p * p * (3 - 2 * p); };
@@ -210,7 +212,7 @@ const Avalanche = (p: Props) => {
         // Whoever is up to the neck in it
         let n = 0;
         for (const u of units) {
-            const left = (u.buriedUntil ?? 0) / SIM_MS_PER_TICK - tick;
+            const left = (u.downUntil ?? 0) / SIM_MS_PER_TICK - tick;
             if (left <= 0 || n >= MOUNDS) continue;
             const k = u.width * 0.62 * (0.55 + 0.45 * ease(left / 90));
             d.position.set(u.position.x, lift(u.position.x, u.position.y) + k * 0.1, u.position.y); d.rotation.set(0, u.position.x, 0); d.scale.set(k * 1.25, k * 0.75, k); d.updateMatrix();
@@ -472,6 +474,51 @@ const Eruption = (p: Props & { crater: number }) => {
     );
 };
 
+// ── Solar flare ─────────────────────────────────────────────────────────────
+// The light itself does most of it (MOOD.flare, Weather.tsx). What the player has
+// to see is where an engine is safe: the shade, marked in blue from the warning on.
+
+const MAX_SHADES = 72;
+const Flare = (p: Props) => {
+    const { forceRef, tickRef, terrain, lift } = p;
+    const { root, look } = useStage(forceRef, tickRef, 0);
+    const rims = useRef<THREE.InstancedMesh>(null!), pools = useRef<THREE.InstancedMesh>(null!), front = useRef<THREE.Mesh>(null!);
+    const made = useMemo(() => ({ m: new THREE.Matrix4(), curtain: new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uShow: { value: 0 }, uTime: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform float uShow, uTime; varying vec2 vUv; ${NOISE}
+            void main() { float ray = fn(vec2(vUv.x * 60.0, uTime * 3.0)) * 0.6 + 0.4; float a = pow(1.0 - vUv.y, 2.6) * ray * smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+                gl_FragColor = vec4(vec3(1.6, 0.95, 0.35) * a * uShow, 1.0); }`,
+    }) }), []);
+    useEffect(() => () => { made.curtain.dispose(); MOOD.flare = 0; }, [made]);
+    useFrame(() => {
+        const f = look(), tick = tickRef.current;
+        if (!f) { MOOD.flare = 0; return; }
+        const on = tick >= f.live, warn = ease((tick - f.born) / 200);
+        MOOD.flare = on ? (0.88 + 0.12 * Math.sin(tick * 0.13)) * ease((f.end - tick) / 90) : warn * (0.16 + 0.14 * Math.sin(tick * 0.09));
+        const show = ease((f.end - tick) / 40) * warn, beat = on ? 1 : 0.94 + 0.06 * Math.sin(tick * 0.16);
+        let n = 0;
+        for (const s of shadesOf(terrain)) {
+            if (n >= MAX_SHADES) break;
+            const y = Math.max(lift(s.x, s.y), lift(s.x - s.r * 0.8, s.y), lift(s.x, s.y - s.r * 0.8), Math.min(9, lift(s.x + s.r * 0.6, s.y + s.r * 0.6))) + 1.5, r = s.r * show * beat;
+            rims.current.setMatrixAt(n, made.m.makeScale(r, 1, r).setPosition(s.x, y + 0.2, s.y));
+            pools.current.setMatrixAt(n++, made.m.makeScale(r, 1, r).setPosition(s.x, y, s.y));
+        }
+        rims.current.count = pools.current.count = n;
+        rims.current.instanceMatrix.needsUpdate = pools.current.instanceMatrix.needsUpdate = true;
+        front.current.visible = on && tick < f.live + FLARE_SWEEP;
+        front.current.position.z = flareAt(f, tick);
+        made.curtain.uniforms.uShow.value = 1; made.curtain.uniforms.uTime.value = tick / 75;
+    });
+    return (
+        <group ref={root} name="flare">
+            <instancedMesh ref={pools} args={[GEO_THIN, undefined, MAX_SHADES]} frustumCulled={false} renderOrder={2}><meshBasicMaterial color="#0b3a63" transparent opacity={0.42} depthWrite={false} fog={false} /></instancedMesh>
+            <instancedMesh ref={rims} name="shades" args={[GEO_RING, undefined, MAX_SHADES]} frustumCulled={false} renderOrder={3}><meshBasicMaterial color="#6fd3ff" transparent opacity={0.9} depthWrite={false} toneMapped={false} fog={false} /></instancedMesh>
+            <mesh ref={front} material={made.curtain} position={[400, 75, -900]} frustumCulled={false} renderOrder={8}><planeGeometry args={[1500, 150]} /></mesh>
+        </group>
+    );
+};
+
 export const Forces = ({ mapType, crater, ...p }: Props & { mapType: MapType, crater: number }) => {
     switch (FORCE_OF[mapType]) {
         case 'twister': return <Twister {...p} />;
@@ -479,6 +526,7 @@ export const Forces = ({ mapType, crater, ...p }: Props & { mapType: MapType, cr
         case 'worm': return <Worm {...p} />;
         case 'kraken': return <Kraken {...p} />;
         case 'avalanche': return <Avalanche {...p} />;
+        case 'flare': return <Flare {...p} />;
         case 'eruption': return <Eruption {...p} crater={crater} />;
     }
 };

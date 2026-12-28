@@ -1,6 +1,7 @@
 import { MapType, UnitType } from './types';
 import { UNIT_CONFIG } from './constants';
 import { mulberry32, deriveSeed, type Rng } from './utils/rng';
+import { airless } from './lunar';
 import { OPERATIONS, type Group, type Operation, type Wave } from './operations';
 
 // Endless: the director of the Special Operations, and no last wave. Five waves
@@ -22,19 +23,20 @@ export const purseOf = (n: number) => (130 + 58 * n + 5.5 * n * n) * 1.08 ** Mat
 /** What you are paid when it comes. By the wave and not by the clock, so a clear field is no loss */
 export const payOf = (n: number) => n ? 60 + 14 * n : 0;
 
-interface Kind {
+export interface Kind {
   say: string;
   sub: string;
+  moon?: string;                   // the same advice where nothing burns
   from: number;                    // the first round it turns up in
   mix: [UnitType, number][];       // shares of the purse
 }
-const KINDS: Kind[] = [
-  { say: 'Infantry', sub: 'On every lane. Jeeps, flame and mortars mow them down', from: 0, mix: [[T.SOLDIER, 0.8], [T.MEDIC, 0.2]] },
+export const KINDS: Kind[] = [
+  { say: 'Infantry', sub: 'On every lane. Jeeps, flame and mortars mow them down', moon: 'On every lane. Jeeps and mortars mow them down', from: 0, mix: [[T.SOLDIER, 0.8], [T.MEDIC, 0.2]] },
   { say: 'Raiders', sub: 'Fast and thin. Tanks and rifles', from: 0, mix: [[T.JEEP, 0.55], [T.FLAMETHROWER, 0.25], [T.SOLDIER, 0.2]] },
   { say: 'Armor', sub: 'Tanks. Artillery, Tesla coils and mines', from: 0, mix: [[T.TANK, 0.7], [T.SOLDIER, 0.3]] },
   { say: 'From the air', sub: 'Anti-air and fighters', from: 0, mix: [[T.HELICOPTER, 0.55], [T.DRONE, 0.25], [T.SOLDIER, 0.2]] },
-  { say: 'Siege guns', sub: 'They outrange you. Go and get them', from: 1, mix: [[T.ARTILLERY, 0.4], [T.MORTAR, 0.25], [T.SOLDIER, 0.35]] },
-  { say: 'Commandos', sub: 'Few, and good. Flame, and anything that explodes', from: 1, mix: [[T.SPECIAL_FORCES, 0.6], [T.SNIPER, 0.2], [T.FLAMETHROWER, 0.2]] },
+  { say: 'Siege guns', sub: 'They outrange you. Go and get them', from: 1, mix: [[T.ARTILLERY, 0.25], [T.MORTAR, 0.2], [T.TANK, 0.2], [T.SOLDIER, 0.35]] }, // with more guns than this nobody moves, on either side
+  { say: 'Commandos', sub: 'Few, and good. Flame, and anything that explodes', moon: 'Few, and good. Anything that explodes', from: 1, mix: [[T.SPECIAL_FORCES, 0.6], [T.SNIPER, 0.2], [T.FLAMETHROWER, 0.2]] },
   { say: 'Combined arms', sub: 'Some of everything', from: 1, mix: [[T.TANK, 0.3], [T.APC, 0.25], [T.HELICOPTER, 0.2], [T.SOLDIER, 0.15], [T.ANTI_AIR, 0.1]] },
 ];
 const BOSSES: { say: string; send: UnitType[]; hp: number }[] = [
@@ -66,31 +68,45 @@ const buy = (type: UnitType, money: number, hp: number, rnd: Rng): Group[] => {
   return out;
 };
 
+/** So much money's worth of a kind. Past the cap it buys tougher men, not more */
+export const spend = (kind: Kind, money: number, rnd: Rng, tough = Math.max(1, money / PURSE_CAP)) => kind.mix.flatMap(([type, share]) => buy(type, Math.min(money, PURSE_CAP) * share, tough, rnd));
+
 export function endlessWave(seed: number, n: number): Wave {
   const rnd = mulberry32(deriveSeed(seed, 1024 + n)), purse = purseOf(n), tough = Math.max(1, purse / PURSE_CAP);
-  const spend = (kind: Kind, money: number) => kind.mix.flatMap(([type, share]) => buy(type, Math.min(money, PURSE_CAP) * share, tough, rnd));
   const common = { pay: payOf(n), hand: n > 0 && n % HAND_EVERY === 0, mend: n > 0 && n % ROUND === 0 ? 4 : 0 };
   if (n % ROUND === ROUND - 1) {
     const round = Math.floor(n / ROUND), boss = BOSSES[Math.min(round, BOSSES.length - 1)], more = Math.max(0, round - BOSSES.length + 1);
     return {
       ...common, after: 38, say: boss.say, sub: 'And an escort',
-      send: [...boss.send.map((type): Group => ({ type, hp: boss.hp * (1 + 0.35 * more) })), ...spend(KINDS[0], purse * 0.45)],
+      send: [...boss.send.map((type): Group => ({ type, hp: boss.hp * (1 + 0.35 * more) })), ...spend(KINDS[0], purse * 0.45, rnd, tough)],
     };
   }
   const kind = kindOf(seed, n);
-  return { ...common, after: n ? 30 : 25, say: `Wave ${n + 1}: ${kind.say}`, sub: kind.sub, send: spend(kind, purse) };
+  return { ...common, after: n ? 30 : 25, say: `Wave ${n + 1}: ${kind.say}`, sub: kind.sub, send: spend(kind, purse, rnd) };
 }
+
+// Where there is no air, others come instead, for the same money
+const STAND_IN: Partial<Record<UnitType, UnitType>> = { [T.HELICOPTER]: T.FIGHTER, [T.DRONE]: T.FIGHTER, [T.FLAMETHROWER]: T.SPECIAL_FORCES, [T.ZEPPELIN]: T.LEVIATHAN };
+export const onMoon = (w: Wave): Wave => ({
+  ...w,
+  say: w.say === 'Zeppelin' ? 'Leviathan' : w.say === 'Both of them' ? 'Two Leviathans' : w.say, sub: KINDS.find(k => k.sub === w.sub)?.moon ?? w.sub,
+  send: w.send.map(g => {
+    const type = STAND_IN[g.type];
+    return type ? { ...g, type, ...(g.n ? { n: Math.max(1, Math.round(g.n * UNIT_CONFIG[g.type].cost / UNIT_CONFIG[type].cost)) } : {}) } : g;
+  }),
+});
 
 const ID = 'endless:';
 /** An endless battle as the engine takes it: an operation without a last wave */
 export function endless(map: MapType, seed: number): Operation {
+  const wave = (n: number) => airless(map) ? onMoon(endlessWave(seed, n)) : endlessWave(seed, n);
   const op: Operation = {
     id: ID + map, name: 'Endless', icon: '♾️', map, seed, level: 2, endless: true,
     brief: 'Wave after wave, each worse than the last.', goal: 'Hold out for as long as you can', tip: '', stars: ['', '', ''],
     cash: 1000, crowd: 1, income: 1, line: 20, trains: 80, forces: true,
-    wave: n => endlessWave(seed, n),
+    wave,
     judge: (s, run) => {
-      const next = endlessWave(seed, run.wave).say.replace(/^Wave \d+: /, '');
+      const next = wave(run.wave).say.replace(/^Wave \d+: /, '');
       return {
         done: run.wave % ROUND / ROUND, note: `Next: ${next}`,
         over: s.line <= 0 ? { won: false, stars: 0, why: 'The headquarters has fallen' } : undefined,

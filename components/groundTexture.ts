@@ -15,15 +15,35 @@ export const lcg = (seed: number) => () => { seed = (seed * 1664525 + 1013904223
 export const GROUND_TILE = 1000;
 // `contrast` scales every blotch's alpha: snow wants whisper-soft shading
 // (strong patches read as dirty slush), turf can take more.
-export const GROUND_PALETTE: Record<MapType, { base: string; light: string; dark: string; accent: string; grain: number; contrast: number; streaks?: boolean }> = {
+export const GROUND_PALETTE: Record<MapType, { base: string; light: string; dark: string; accent: string; grain: number; contrast: number; streaks?: boolean; craters?: number }> = {
     [MapType.COUNTRYSIDE]: { base: '#4a7d25', light: '#65a035', dark: '#32591a', accent: '#7d8c38', grain: 14, contrast: 1.1 },
     [MapType.URBAN]:       { base: '#666d76', light: '#777f89', dark: '#525962', accent: '#7c807f', grain: 10, contrast: 0.8 },
     [MapType.DESERT]:      { base: '#bf8a4e', light: '#dcab6c', dark: '#9a6a36', accent: '#d29a58', grain: 12, contrast: 0.9, streaks: true },
     [MapType.ARCHIPELAGO]: { base: '#2c8449', light: '#3fa359', dark: '#1f6937', accent: '#c9ab69', grain: 12, contrast: 1.0 },
     [MapType.WINTER]:      { base: '#dfe6ec', light: '#f4f8fb', dark: '#c6d2dc', accent: '#d3dde5', grain: 5, contrast: 0.45, streaks: true },
     [MapType.VOLCANO]:     { base: '#6a605c', light: '#83776f', dark: '#4a4240', accent: '#8f5c46', grain: 14, contrast: 1.0 },
+    [MapType.MOON]:        { base: '#8a8b90', light: '#9fa0a5', dark: '#717277', accent: '#97989c', grain: 12, contrast: 0.7, craters: 230 },
 };
 
+
+/** An impact seen from above, sun in the south-east: the far wall is lit, the near one dark, and the rim the other way round */
+export const paintCrater = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a = 1) => {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(Math.PI / 4); // +x is where the sun is now
+    const disc = (cx: number, rad: number, stops: [number, string][]) => {
+        const g = ctx.createRadialGradient(cx, 0, 0, cx, 0, rad);
+        for (const [at, c] of stops) g.addColorStop(at, c);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 1.42, 0, 6.2832); ctx.fill();
+    };
+    ctx.globalAlpha = a;
+    disc(0, r * 1.42, [[0, 'rgba(214,215,220,0)'], [0.62, 'rgba(214,215,220,0)'], [0.72, 'rgba(214,215,220,0.5)'], [1, 'rgba(214,215,220,0)']]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.2832); ctx.clip();
+    const bowl = ctx.createLinearGradient(-r, 0, r, 0);
+    bowl.addColorStop(0, 'rgba(226,227,232,0.95)'); bowl.addColorStop(0.3, 'rgba(150,151,156,0.8)'); bowl.addColorStop(0.55, 'rgba(84,85,90,0.85)'); bowl.addColorStop(1, 'rgba(24,25,30,0.96)');
+    ctx.fillStyle = bowl; ctx.fillRect(-r, -r, r * 2, r * 2);
+    disc(-r * 0.12, r * 0.62, [[0, 'rgba(112,113,118,0.9)'], [0.6, 'rgba(112,113,118,0.65)'], [1, 'rgba(112,113,118,0)']]);
+    ctx.restore();
+};
 
 // One small greyscale noise tile, painted over each ground texture through a
 // repeating pattern. Built once for every map.
@@ -89,6 +109,8 @@ export const groundTexture = (map: MapType): THREE.CanvasTexture | null => {
             if (p.streaks)
                 for (let i = 0; i < 70; i++)
                     blot(rnd() * S, rnd() * S, 40 + rnd() * 90, rnd() < 0.5 ? p.light : p.dark, 0.18 + rnd() * 0.18, 2.2 + rnd() * 1.6, 0.18);
+            // Four thousand million years of small impacts
+            for (let i = 0; i < (p.craters ?? 0); i++) paintCrater(ctx, 20 + rnd() * (S - 40), 20 + rnd() * (S - 40), 1.6 + rnd() ** 4 * 12, 0.2 + rnd() * 0.3);
             // Fine grain, painted through a small cached noise tile rather than
             // a per-pixel pass: the old loop walked 1M pixels (plus a
             // getImageData/putImageData round trip) on the first mount of a
