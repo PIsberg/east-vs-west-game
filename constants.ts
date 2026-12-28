@@ -793,6 +793,8 @@ export const spreadAtRange = (t: UnitType, dist: number, range: number, rnd: num
 
 export interface RoundFx { len: number; girth: number; color: string }
 export const DEFAULT_ROUND_FX: RoundFx = { len: 3.4, girth: 0.65, color: '#fbbf24' };
+// A hand grenade: a pale dot with its fuse lit, as long as it is thick
+export const GRENADE_FX: RoundFx = { len: 0.95, girth: 0.8, color: '#fef3c7' };
 export const getRoundFx = (t: UnitType): RoundFx => {
   const w = shotWeight(t);
   return {

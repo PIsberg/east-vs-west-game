@@ -153,6 +153,7 @@ export interface Unit {
   deployed?: boolean;     // APC has already put its squad on the ground
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
   scored?: boolean;       // broke through: leaves the field this tick without dying
+  grenadeAt?: number;     // tick from which he can throw the next grenade (gunnery.ts)
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
@@ -205,6 +206,7 @@ export interface Projectile {
   // where in the arc it currently is; `arcH` is the apex.
   flightDist?: number;
   arcH?: number;
+  grenade?: boolean;  // thrown by hand (gunnery.ts)
   overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
   altFrom?: number; // drawn climbing or falling from one height to another over `flightDist` (15 where unset):
   altTo?: number;   // to and from the airship, which flies far above everything else

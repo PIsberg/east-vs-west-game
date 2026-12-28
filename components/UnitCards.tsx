@@ -13,7 +13,7 @@ const T = UnitType;
  * fight for the same money and names every entry here that is not borne out.
  */
 const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?: UnitType[] }>> = {
-  [T.SOLDIER]: { role: 'Three riflemen. They take houses, man bunkers and rob trains.', beats: [T.SNIPER, T.ANTI_AIR, T.TANK], fears: [T.HELICOPTER, T.SPECIAL_FORCES, T.FLAMETHROWER] },
+  [T.SOLDIER]: { role: 'Three riflemen. They take houses, man bunkers and rob trains. Up close they throw grenades.', beats: [T.SNIPER, T.ANTI_AIR, T.TANK], fears: [T.HELICOPTER, T.SPECIAL_FORCES, T.FLAMETHROWER] },
   [T.SNIPER]: { role: 'One shot from very far away. Told to hold in the woods, he vanishes.', beats: [T.FIGHTER], fears: [T.SOLDIER, T.APC, T.TESLA] },
   [T.SPECIAL_FORCES]: { role: 'Fires almost three times as fast as a rifleman and takes five times the punishment.', beats: [T.ARTILLERY, T.FLAMETHROWER, T.SOLDIER], fears: [T.HELICOPTER, T.TANK, T.TESLA] },
   [T.FLAMETHROWER]: { role: 'Has to get close. Cover is no help against fire, and neither is a house.', beats: [T.ARTILLERY, T.SOLDIER], fears: [T.TANK, T.SPECIAL_FORCES, T.HELICOPTER] },

@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { FireLayer, Flame } from './FireFx';
 import { leanRig, type Stiff } from './rig';
 import { bumpTexture, lcg } from './groundTexture';
@@ -2667,7 +2667,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
             // Stretch into a tracer along the flight direction. Size and color come
             // from the shot: a tank shell is a fat glowing slug, a sniper round a
             // thin pale streak — they used to be the same 3.4x0.65 dash.
-            const round = proj.sourceType ? getRoundFx(proj.sourceType) : DEFAULT_ROUND_FX;
+            const round = proj.grenade ? GRENADE_FX : proj.sourceType ? getRoundFx(proj.sourceType) : DEFAULT_ROUND_FX;
             dummy.rotation.set(0, -Math.atan2(proj.velocity.y, proj.velocity.x), 0);
             dummy.scale.set(round.len, round.girth, round.girth);
             dummy.updateMatrix();

@@ -41,4 +41,29 @@ export const choose = (list: Unit[], score: (u: Unit) => number | null): Unit | 
   return pick;
 };
 
+// ── Hand grenades ───────────────────────────────────────────────────────────
+// A rifle does four damage to a man behind a rock, so two squads in cover used
+// to shoot at each other until somebody bought a tank. Now whoever gets close
+// enough digs the others out himself. Distances in px, times in ticks.
+export const GRENADE = {
+  reach: 85, short: 26,    // not further than he can throw, not at his own feet
+  blast: 28, damage: 26,   // a rifleman has 20 health; it falls off toward the edge
+  bunker: 2.5, house: 60,  // through the slit, and what a held house loses to one
+  every: 700, windup: 30,  // nine seconds between two, and the rifle hangs meanwhile
+  speed: 2.4, arc: 26,     // slow enough to see it coming
+};
+export const THROWERS = new Set<UnitType>([UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE]);
+/**
+ * Whom a grenade is for: men a rifle does little to (dug in, in cover, in a
+ * bunker), or three and more standing together. `foes` are the ones on foot and
+ * the bunkers in reach. Null is no reason to throw one.
+ */
+export const grenadeFor = (man: Unit, foes: Unit[], reach: number): Unit | null => choose(foes, o => {
+  const d = gap(man, o);
+  if (d > reach || d < GRENADE.short) return null;
+  const dug = o.isInCover || o.isEntrenched || o.type === UnitType.BUNKER;
+  const together = foes.filter(f => gap(f, o) < GRENADE.blast * 0.8).length;
+  return dug || together >= 3 ? d / reach - together - (dug ? 1 : 0) : null;
+});
+
 export const gap = (a: Unit, b: Unit): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);

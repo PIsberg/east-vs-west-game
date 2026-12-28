@@ -145,7 +145,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
-import { appeal, choose, gap } from '../gunnery';
+import { appeal, choose, gap, GRENADE, grenadeFor, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
@@ -2478,7 +2478,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // FX telemetry: particles ALIVE decays every tick, so sampling it cannot tell
   // you how big one shot was. These are monotonic counts of what was created.
-  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
+  const fxStatsRef = useRef({ grenades: 0, shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
 
   // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
   // the radius of the burning ball in world units. Cosmetic, never sim state.
@@ -3152,6 +3152,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       else if (unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER) soundService.playRocketSound(unit.position.x);
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
+    };
+    // One grenade: over everybody's head, down where the man stood when it was thrown
+    const throwGrenade = (man: Unit, x: number, y: number) => {
+      const dist = Math.hypot(x - man.position.x, y - man.position.y), a = Math.atan2(y - man.position.y, x - man.position.x) + (srand() - 0.5) * 0.24;
+      projectilesRef.current.push({
+        id: simId(), team: man.team, position: { ...man.position }, velocity: { x: Math.cos(a) * GRENADE.speed, y: Math.sin(a) * GRENADE.speed },
+        damage: GRENADE.damage * (man.dmgMult ?? 1), maxRange: dist, distanceTraveled: 0, targetType: 'ground', explosionRadius: GRENADE.blast,
+        sourceType: man.type, sourceUnitId: man.id, grenade: true, overhead: true, flightDist: dist, arcH: GRENADE.arc * (airless(mapType) ? LOB.height : 1),
+      });
+      man.grenadeAt = tickCountRef.current + GRENADE.every;
+      man.attackCooldown = GRENADE.windup;
+      pointGun(man, a);
+      fxStatsRef.current.grenades++;
+      soundService.playMortarThunk(man.position.x);
     };
     // The round just fired is drawn going from one height to another over its flight
     const climb = (dist: number, from: number, to: number) => {
@@ -6098,6 +6112,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (found) target = { position: { x: bx, y: by }, type: UnitType.SOLDIER } as unknown as Unit;
             }
 
+            // Close enough to throw: men who hide or stand together get a grenade,
+            // and so does a house they hold
+            if (target && THROWERS.has(unit.type) && tickCountRef.current >= (unit.grenadeAt ?? 0)) {
+              const reach = GRENADE.reach * currentScale * (lowGravity ? LOB.range : 1);
+              const at = grenadeFor(unit, potentialTargets.filter(o => o.team !== unit.team && o.health > 0 && gap(unit, o) < reach + GRENADE.blast &&
+                (o.type === UnitType.BUNKER || isSuppressible(o.type)) && !smokeBlocked(unit, o)), reach);
+              const house = at ? undefined : terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant != null && b.occupant !== unit.team && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < reach);
+              if (at || house) {
+                throwGrenade(unit, at ? at.position.x : house!.x, at ? at.position.y : house!.y);
+                target = null;
+              }
+            }
+
             // Overdrive trade-off: the sprint locks the main gun
             if (unit.type === UnitType.TANK && (unit.abilityUntil ?? 0) > tickCountRef.current) target = null;
 
@@ -6631,12 +6658,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 40, color: '#57534e', size: 6, alt: 10, altVel: 0.6 });
         }
 
+        // A grenade is a small bang: no camera shake and no ring, dozens go off in a
+        // close fight. Bridges and landmarks shrug it off, a held house does not.
+        if (p.grenade) {
+          fireball(p.position.x, p.position.y, GRENADE.blast * 0.4);
+          for (let k = 0; k < 7; k++) {
+            const a = Math.random() * Math.PI * 2, s = 0.5 + Math.random() * 1.3;
+            particlesRef.current.push({ id: generateId(), position: { ...p.position }, velocity: { x: Math.cos(a) * s, y: Math.sin(a) * s }, drag: 0.9, life: 18 + Math.random() * 14, color: k % 3 ? '#78716c' : '#44403c', size: 3 + Math.random() * 4, alt: 3, altVel: 0.5 + Math.random() * 0.5 });
+          }
+          for (const b of terrainRef.current) {
+            if (b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant != null && b.occupant !== p.team &&
+                Math.abs(b.x - p.position.x) < (b.width || b.size * 2.6) / 2 + 6 && Math.abs(b.y - p.position.y) < (b.height || b.size * 2.0) / 2 + 6) damageBuilding(b, GRENADE.house, p.position.x, p.position.y);
+            else if (b.type === 'barrel' && b.state !== 'broken' && Math.hypot(b.x - p.position.x, b.y - p.position.y) < GRENADE.blast) breakProp(b);
+          }
+        }
+
         // Area Damage (Explosion Radius)
         if (p.explosionRadius) {
-          shakeRef.current = Math.max(shakeRef.current, Math.min(5, p.explosionRadius * 0.06));
-          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 14, color: '#fdba74', size: p.explosionRadius * 1.2, isShockwave: true });
-          fireball(p.position.x, p.position.y, p.explosionRadius * 0.42);
-          damageBridges(p.position.x, p.position.y, p.explosionRadius, p.damage, false, false, p.team);
+          if (!p.grenade) {
+            shakeRef.current = Math.max(shakeRef.current, Math.min(5, p.explosionRadius * 0.06));
+            particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 14, color: '#fdba74', size: p.explosionRadius * 1.2, isShockwave: true });
+            fireball(p.position.x, p.position.y, p.explosionRadius * 0.42);
+            damageBridges(p.position.x, p.position.y, p.explosionRadius, p.damage, false, false, p.team);
+          }
           // Artillery / Heavy Weapon Scorch Mark
           if (p.sourceType === UnitType.ARTILLERY || p.sourceType === UnitType.MISSILE_STRIKE) {
             particlesRef.current.push({
@@ -6653,7 +6697,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (u.team !== p.team && u.health > 0) {
               const d = Math.sqrt((u.position.x - p.position.x) ** 2 + (u.position.y - p.position.y) ** 2);
               if (d < p.explosionRadius!) {
-                u.health -= p.damage * (1 - d / p.explosionRadius!);
+                u.health -= p.damage * (1 - d / p.explosionRadius!) * (p.grenade && u.type === UnitType.BUNKER ? GRENADE.bunker : 1);
                 u.blown = { ...p.position, at: simNow() };
                 // Attribution matters: without it the blast kills nobody as far as
                 // the game is concerned — no veterancy for the gunner, and the
@@ -6680,7 +6724,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         // Tree Ignition Logic
-        if (p.explosionRadius || p.isHeavy || p.damage > 30) {
+        if (!p.grenade && (p.explosionRadius || p.isHeavy || p.damage > 30)) {
           terrainRef.current.forEach(t => {
             if (t.type === 'tree' && t.state !== 'burnt' && t.state !== 'broken') {
               if (Math.abs(t.x - p.position.x) < 30 && Math.abs(t.y - p.position.y) < 30) {
@@ -7450,6 +7494,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         projectiles: projectilesRef.current.length,
         fxStats: { ...fxStatsRef.current },       // monotonic: particles CREATED by fire/impact, per shot and hit
         entrenched: unitsRef.current.filter(u => u.isEntrenched).length,
+        grenades: () => fxStatsRef.current.grenades, // thrown so far, read now
         suppressed: unitsRef.current.filter(u => u.suppressedUntil && simNow() < u.suppressedUntil).length,
         music: { ...musicDebugRef.current }, // adaptive-march probe: calls is monotonic, level post-hysteresis
         // Ability probes

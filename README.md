@@ -136,6 +136,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **The Gold Train**: every minute and a half or so a train whistles and rolls through the front with $360 in three open wagons. Riflemen, medics, anyone on foot near a wagon lifts $20 at a time. A mine on the rails derails it at once, and so does enough heavy fire: what is left spills on the ground for whoever fetches it. It is also a moving wall that stops flat fire. Units wait at the line while it passes.
 - **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation.
 - **Battle heroes**: every side's top-scoring single unit is tracked all match. Reaching ACE (rank 3, 12 kills) is announced in the battle feed, and the victory screen names each side's hero with its rank, kill count and whether it survived.
+- **Hand grenades**: riflemen, special forces and paratroopers throw one, over everybody's heads, at men in cover or a foxhole, at three or more standing together, at a bunker and at a house the enemy holds. It takes a throw's distance (two or three lengths of a tank) and nine seconds until the next one. Spread your men out, or keep the others at rifle range.
 - **Field Repairs**: Wounded units heal slowly near their own edge when out of combat — pull damaged veterans back with **Fall Back** instead of feeding kills to the enemy.
 - **Battle Feed**: Key events (big-unit kills, bridges, supply drops, capture point, nukes) scroll by in the lower-left corner.
 - **Sound & Music**: Toggle SFX mute and the procedural battle-march from the top bar; settings and your menu choices (map, side, CPU level, win mode) are remembered between visits.
@@ -161,9 +162,9 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 ### Infantry
 | Unit | Role | Weakness |
 | :--- | :--- | :--- |
-| **Squad** | Basic grunts. Cheap & swarmable. | Helicopters, Special Forces, Flamers. |
+| **Squad** | Basic grunts. Cheap & swarmable. Up close they throw hand grenades. | Helicopters, Special Forces, Flamers. |
 | **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. | Swarms, APCs, Tesla. |
-| **Special Forces** | Hero unit. Rapid fire minigun. | Helicopters, Tanks, Tesla. |
+| **Special Forces** | Hero unit. Rapid fire minigun, and hand grenades. | Helicopters, Tanks, Tesla. |
 | **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
