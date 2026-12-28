@@ -3243,8 +3243,10 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
             const rh = Math.min(14, h * 0.28);
             const live = occ && item.state !== 'burnt';
             const rubbleLabel = live ? labelMaterial(`${filled}/${capv}`, flagColor) : null;
+            // The key: a city block's wall is a shared geometry, and taking that from a mesh
+            // React keeps leaves it with none. The pile was there and nobody saw it.
             return (
-                <ClickableGroup position={[item.x, rh / 2, item.y]} onCanvasClick={onCanvasClick}>
+                <ClickableGroup key="rubble" position={[item.x, rh / 2, item.y]} onCanvasClick={onCanvasClick}>
                     <mesh castShadow receiveShadow>
                         <boxGeometry args={[w, rh, d]} />
                         <meshStandardMaterial color="#292524" roughness={1} />
