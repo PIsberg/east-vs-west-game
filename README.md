@@ -137,6 +137,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation.
 - **Battle heroes**: every side's top-scoring single unit is tracked all match. Reaching ACE (rank 3, 12 kills) is announced in the battle feed, and the victory screen names each side's hero with its rank, kill count and whether it survived.
 - **Hand grenades**: riflemen, special forces and paratroopers throw one, over everybody's heads, at men in cover or a foxhole, at three or more standing together, at a bunker and at a house the enemy holds. It takes a throw's distance (two or three lengths of a tank) and nine seconds until the next one. Spread your men out, or keep the others at rifle range.
+- **Thrown tracks**: a heavy hit (a tank shell, a sniper's round) in the side or the back of a vehicle can knock a track off. It stands leaning for five seconds, still shooting, and an **Engineer** beside it has it moving again at once. Hits on the front plate never do it, so go round a tank, and keep yours pointed at the enemy.
 - **Field Repairs**: Wounded units heal slowly near their own edge when out of combat — pull damaged veterans back with **Fall Back** instead of feeding kills to the enemy.
 - **Battle Feed**: Key events (big-unit kills, bridges, supply drops, capture point, nukes) scroll by in the lower-left corner.
 - **Sound & Music**: Toggle SFX mute and the procedural battle-march from the top bar; settings and your menu choices (map, side, CPU level, win mode) are remembered between visits.
@@ -168,7 +169,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
-| **Engineer** | Detects & defuses enemy mines, repairs bridges, and welds damaged vehicles & bunkers back to health anywhere on the map. Unarmed. | Everything that shoots. |
+| **Engineer** | Detects & defuses enemy mines, repairs bridges, welds damaged vehicles & bunkers back to health anywhere on the map, and puts a thrown track back on. Unarmed. | Everything that shoots. |
 | **Mortar** | Indirect splash fire at long range. Stops to shoot. | Any vehicle that reaches it. |
 
 ### Vehicles

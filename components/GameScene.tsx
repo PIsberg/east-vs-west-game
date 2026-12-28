@@ -803,19 +803,21 @@ const bountyMaterial = (text: string): THREE.SpriteMaterial => {
         g.fillStyle = 'rgba(6,20,12,0.8)';
         g.fill();
         g.lineWidth = 4;
-        g.strokeStyle = '#22c55e';
+        const pay = text.startsWith('+'); // money is green, bad news amber
+        g.strokeStyle = pay ? '#22c55e' : '#f59e0b';
         g.stroke();
         g.font = `bold ${font}px system-ui, sans-serif`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillStyle = '#7ef0a6';
+        g.fillStyle = pay ? '#7ef0a6' : '#fcd34d';
         g.fillText(text, c.width / 2, c.height / 2 + 1);
         const tex = new THREE.CanvasTexture(c);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
         // World size for the sprite, scaled off the canvas aspect
-        m.userData = { w: (c.width / c.height) * 15, h: 15 };
+        const h = pay ? 15 : 8;
+        m.userData = { w: (c.width / c.height) * h, h };
         BOUNTY_CACHE.set(text, m);
     }
     return m;
@@ -1249,10 +1251,11 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
     // Gone over the edge of a chasm: smaller and smaller, end over end
     const fall = unit.falling !== undefined ? Math.min(1, unit.falling / FALL_TICKS) : 0;
     const turn = unit.team === Team.WEST ? 0 : Math.PI;
+    const list = (unit.lamedUntil ?? 0) > SIM_NOW ? 0.16 : 0; // a track off: it leans on that side
     return (
         <ClickableGroup
             position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y]}
-            rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [0, turn, 0]}
+            rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [list, turn, 0]}
             scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
             onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
         >

@@ -1,5 +1,5 @@
 import { Unit, UnitType } from './types';
-import { UNIT_CONFIG } from './constants';
+import { isMechanical, MOVE_CLASS, UNIT_CONFIG } from './constants';
 
 // Whom a gun picks, pure data-in/data-out. Every weapon that chooses for itself
 // asks here, so both sides fight by the same rule. They did not for a long time:
@@ -65,5 +65,20 @@ export const grenadeFor = (man: Unit, foes: Unit[], reach: number): Unit | null 
   const together = foes.filter(f => gap(f, o) < GRENADE.blast * 0.8).length;
   return dug || together >= 3 ? d / reach - together - (dug ? 1 : 0) : null;
 });
+
+// ── Thrown tracks ───────────────────────────────────────────────────────────
+// A heavy hit in the flank or the back can cost a vehicle a track or an axle: it
+// stands where it is, its gun still works, and the crew needs a while. Which
+// makes the side of a tank worth driving round for, and a lone tank a bad idea.
+export const LAME = {
+  bite: 45,        // damage that has to land: a tank shell, a sniper's round, a rocket
+  chance: 0.4,
+  ms: 5000,        // until the crew has it going again, or an engineer gets there
+  mended: 8000,    // and so long nothing happens to it after that
+};
+/** Can this hit take the wheels from under it? `facing` is what armorFacingMult said: above 1 is flank or rear. */
+export const canLame = (u: Unit, damage: number, facing: number, now: number): boolean =>
+  isMechanical(u.type) && MOVE_CLASS[u.type] !== undefined && u.type !== UnitType.LEVIATHAN && facing > 1 &&
+  damage >= LAME.bite && u.health > 0 && now >= (u.lamedUntil ?? -Infinity) + LAME.mended;
 
 export const gap = (a: Unit, b: Unit): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);

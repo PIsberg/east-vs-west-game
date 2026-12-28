@@ -145,7 +145,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
-import { appeal, choose, gap, GRENADE, grenadeFor, THROWERS } from '../gunnery';
+import { appeal, canLame, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
@@ -5482,7 +5482,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           else if (way === 'back') moveX = -dir * config.speed * weatherMovePenalty;
         }
         // Up to the neck in snow, or the engine dead in a solar flare
-        const buried = !!unit.downUntil && simNow() < unit.downUntil;
+        // or a track shot off: that one still shoots
+        const buried = (!!unit.downUntil && simNow() < unit.downUntil) || (!!unit.lamedUntil && simNow() < unit.lamedUntil);
         if (buried) { moveX = 0; moveY = 0; toldToStand = true; if (unit.vel) { unit.vel.x = 0; unit.vel.y = 0; } }
 
         // Inertia: a tank leans into a turn, a soldier just turns. Smoothing the
@@ -5894,7 +5895,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     !(m.buildUntil && simNow() < m.buildUntil) &&
                     Math.sqrt((m.position.x - unit.position.x) ** 2 + (m.position.y - unit.position.y) ** 2) < ENGINEER_REPAIR_RANGE);
                 if (wrecks.length > 0) {
-                  const patient = wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
+                  const patient = wrecks.find(m => (m.lamedUntil ?? 0) > simNow()) ?? wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
+                  if ((patient.lamedUntil ?? 0) > simNow()) patient.lamedUntil = simNow(); // track back on
                   patient.health = Math.min(patient.maxHealth, patient.health + ENGINEER_REPAIR);
                   // Welding sparks, so a repair reads at a glance
                   for (let s = 0; s < 3; s++) {
@@ -6619,6 +6621,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (isMechanical(target.type) && !(UNIT_CONFIG[target.type] as any).isFlying) {
               const facing = armorFacingMult(roundDir, facingOf(target));
               damage *= target.type === UnitType.LEVIATHAN ? plateMult(facing) : facing;
+              if (canLame(target, damage, facing, simNow()) && target.health > damage && srand() < LAME.chance) {
+                target.lamedUntil = simNow() + LAME.ms;
+                soundService.playMineExplosion(target.position.x);
+                particlesRef.current.push({ id: generateId(), position: { ...target.position }, velocity: { x: 0, y: 0.5 }, life: 90, color: '#f59e0b', size: 8, text: 'TRACK OFF' });
+                for (let k = 0; k < 10; k++) particlesRef.current.push({ id: generateId(), position: { ...target.position }, velocity: { x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 2 }, drag: 0.9, life: 22 + Math.random() * 14, color: k % 2 ? '#fbbf24' : '#57534e', size: 3 + Math.random() * 3, alt: 4, altVel: 0.7 });
+              }
             }
 
             target.health -= damage;
@@ -7620,7 +7628,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return !!u;
         },
         // Read now, not at the last UI tick: for probes that fast-forward
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,

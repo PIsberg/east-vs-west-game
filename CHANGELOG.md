@@ -4,6 +4,7 @@
 
 - **Every gun looks before it shoots.** The East's guns used to fire at the enemy furthest away of all they could reach, past the men in front of them, and the West's at the nearest. Now both sides go by the same rule: the nearest is the danger, but a tank shell is not wasted on one rifleman while a tank stands behind him, and whoever is nearly down gets finished.
 - **Hand grenades.** Riflemen, special forces and paratroopers throw one when they get close: at men behind a rock or in a foxhole, at three or more in a bunch, at a bunker, and through the window of a house the enemy holds. Two squads in cover no longer shoot at each other until somebody buys a tank.
+- **Thrown tracks.** A tank shell or a sniper's round in the side or the back of a vehicle can knock a track off: it stands for five seconds, leaning and still shooting, unless an engineer is there to put it back on. The front plate never gives, so it pays to go round.
 
 ## Cooler laptops (December 2026)
 

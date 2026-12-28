@@ -9,6 +9,9 @@
  *   - Men in a foxhole, men in a bunch or men in a house that nobody throws a
  *     grenade at; one thrown at a lone man in the open, at a tank or further than
  *     an arm can throw; and one that hurts the thrower's own side.
+ *   - A tank shot in the side again and again that keeps its tracks, one that loses
+ *     them to a shot on the front plate, one that drives on without, that stops
+ *     shooting, or that an engineer beside it does not get going sooner.
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
@@ -101,6 +104,57 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     check(g.bunch.n === 1 && g.bunch.hurt > 0, `${side}: three men in a bunch got ${g.bunch.n} grenades, ${g.bunch.hurt} badly hurt`);
     check(g.bunch.mate === 0, `${side}: the grenade cost his own side ${-g.bunch.mate}`);
     check(g.alone + g.tank + g.far === 0, `${side}: grenades wasted: ${JSON.stringify(g)}`);
+  }
+
+  // A track shot off: by a hit in the side, never by one on the front plate
+  out.lame = await p.evaluate(() => {
+    const res = {};
+    for (const side of ['WEST', 'EAST']) {
+      const s = side === 'WEST' ? 1 : -1, foe = side === 'WEST' ? 'EAST' : 'WEST';
+      // A tank under fire from one gun until it loses a track, dies or time is up
+      const hunt = (dx, dy, after) => {
+        clear();
+        const tank = put(foe, 'TANK', 400, 300);
+        put(side, 'TANK', 400 - s * dx, 300 + dy);
+        for (let t = 0; t < 900 && who(tank); t += 3) { go(3); if (who(tank)?.lamed) return after ? after(tank) : true; }
+        return false;
+      };
+      let side_ = 0, front = 0;
+      for (let k = 0; k < 16; k++) { side_ += hunt(0, 70) ? 1 : 0; front += hunt(80, 0) ? 1 : 0; }
+      // Told to advance it stands for five seconds, then it drives; with an
+      // engineer beside it, it drives much sooner. How many ticks until it is off?
+      const mend = engineer => {
+        for (let k = 0; k < 12; k++) {
+          const n = hunt(0, 70, tank => {
+            __ewDebug.kill(side); go(1);
+            const { x, y } = who(tank);
+            if (engineer) put(foe, 'ENGINEER', x, y + 18);
+            __ewDebug.stance(foe, 'advance');
+            for (let t = 0; t < 900; t += 5) { go(5); if (!who(tank)) return false; if (Math.abs(who(tank).x - x) > 6) return t; }
+            return 900;
+          });
+          if (n) return n;
+        }
+        return null;
+      };
+      // ...and it still shoots
+      let shots = null;
+      for (let k = 0; k < 12 && !shots; k++) shots = hunt(0, 70, tank => {
+        __ewDebug.kill(side); go(1);
+        const { x, y } = who(tank), mark = put(side, 'TRANSPORT', x + s * -90, y), full = who(mark).health;
+        go(200);
+        return who(tank)?.lamed ? { hurt: full - (who(mark)?.health ?? 0) } : false;
+      });
+      res[side] = { side: side_, front, alone: mend(false), helped: mend(true), shots };
+    }
+    return res;
+  });
+  for (const [side, l] of Object.entries(out.lame)) {
+    check(l.side >= 5, `${side}: ${l.side} of 16 tanks shot in the side lost a track`);
+    check(l.front === 0, `${side}: ${l.front} of 16 tanks lost a track to a shot on the front plate`);
+    check(l.alone >= 300 && l.alone < 600, `${side}: a tank without a track drove off after ${l.alone} ticks`);
+    check(l.helped !== null && l.helped < 200, `${side}: with an engineer beside it, it took ${l.helped} ticks`);
+    check(l.shots?.hurt > 0, `${side}: a tank without a track does not shoot: ${JSON.stringify(l.shots)}`);
   }
 
   await b.close();
