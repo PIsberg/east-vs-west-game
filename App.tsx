@@ -21,6 +21,7 @@ import { OPERATIONS, fileOp, loadOps, notHere, saveOps, type Operation } from '.
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
 import { COUNTER_STEP, COUNTER_MIN_GAP, ESCALATION_TEXT } from './counterOffensive';
 import { SACK_VALUE } from './goldTrain';
+import { abilityOf } from './gunnery';
 import { fileReport, graduate, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
@@ -131,7 +132,7 @@ const App: React.FC = () => {
   const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
-  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'wheel' }[]>([]);
+  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[]>([]);
   // Service record (career.ts), and what the battle just fought added to it
   const [career, setCareer] = useState(loadCareer);
   const [debrief, setDebrief] = useState<Debriefing | null>(null);
@@ -1511,20 +1512,21 @@ const App: React.FC = () => {
             if (liveIds.length === 0) return null;
             const isWest = selection.team === Team.WEST;
             const issue = (order: Stance | null) => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, order }]);
-            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell') => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability }]);
+            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell' | 'charge') => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability }]);
             const btn = 'hud-chip px-2 py-1 rounded border text-[10px] font-display font-bold uppercase tracking-wide transition-colors active:scale-95';
             // Ability buttons appear when the selection contains a capable type;
             // disabled (with a countdown) while every such unit is on cooldown
             const selUnits = gameState.units.filter(u => liveIds.includes(u.id));
             const tick = gameState.tick ?? 0;
-            const abilityState = (type: UnitType) => {
-              const capable = selUnits.filter(u => u.type === type);
+            const abilityState = (ability: 'overdrive' | 'c4' | 'charge') => {
+              const capable = selUnits.filter(u => abilityOf(u.type) === ability);
               if (capable.length === 0) return null;
               const soonest = Math.min(...capable.map(u => u.abilityReadyAt ?? 0));
               return { ready: soonest <= tick, waitSec: Math.max(0, Math.ceil((soonest - tick) / 60)) };
             };
-            const od = abilityState(UnitType.TANK);
-            const c4 = abilityState(UnitType.ENGINEER);
+            const od = abilityState('overdrive');
+            const c4 = abilityState('c4');
+            const rush = abilityState('charge');
             const hasBunker = selUnits.some(u => u.type === UnitType.BUNKER);
             return (
               <div className={`absolute ${humanTeams.length === 1 && gameState.cards?.[humanTeams[0]].offer ? (compact ? 'bottom-[84px]' : 'bottom-[168px]') : 'bottom-[70px]'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl`}>
@@ -1534,6 +1536,12 @@ const App: React.FC = () => {
                 <button data-order="advance" onClick={() => issue('advance')} title="Selected troops push toward the enemy edge" className={`${btn} border-green-600 text-green-400 hover:bg-green-900/60`}>⚔ Attack</button>
                 <button data-order="hold" onClick={() => issue('hold')} title="Selected troops stop and defend (infantry can entrench)" className={`${btn} border-amber-600 text-amber-400 hover:bg-amber-900/60`}>⛨ Hold</button>
                 <button onClick={() => issue('retreat')} title="Selected troops withdraw toward your edge (they heal there)" className={`${btn} border-red-600 text-red-400 hover:bg-red-900/60`}>⏪ Fall Back</button>
+                {rush && (
+                  <button data-testid="ability-charge" disabled={!rush.ready} onClick={() => issueAbility('charge')}
+                    title="Charge: riflemen, special forces, paras and flamers leave their cover and run at the enemy for 3s, a grenade in hand. Fire does not pin them, but nothing shields them either"
+                    className={`${btn} ${rush.ready ? 'border-rose-500 text-rose-300 hover:bg-rose-900/60' : 'border-stone-700 text-stone-600'}`}>
+                    📯 Charge{!rush.ready && rush.waitSec > 0 ? ` ${rush.waitSec}s` : ''}</button>
+                )}
                 {od && (
                   <button data-testid="ability-overdrive" disabled={!od.ready} onClick={() => issueAbility('overdrive')}
                     title="Tank Overdrive: +40% speed for 6s, main gun locked — flank or fall back"
@@ -1606,6 +1614,7 @@ const App: React.FC = () => {
             <li><strong className="text-white">Entrench:</strong> Foot soldiers holding still under <span className="text-amber-400">Hold</span> orders dig in after ~6s: <span className="text-amber-400">-45% direct fire damage</span> until they move. Explosives ignore foxholes.</li>
             <li><strong className="text-white">Grenades:</strong> Riflemen, special forces and paras throw them at men <span className="text-amber-400">in cover, in foxholes or in a bunch</span>, at bunkers and at held houses. Only from close up.</li>
             <li><strong className="text-white">Thrown Tracks:</strong> A heavy hit in a vehicle's <span className="text-amber-400">side or back</span> can stop it for 5s. It still shoots, and an engineer gets it going at once.</li>
+            <li><strong className="text-white">Charge:</strong> Select foot soldiers and press <span className="text-rose-300">📯 Charge</span>: 3s at a run, a grenade in hand, and fire doesn't pin them. Bring numbers.</li>
             <li><strong className="text-white">Landmarks:</strong> A dam, a tower, a refinery: every battlefield has one thing that changes it for good when it falls. The panel top left says what happens. <span className="text-amber-400">Click it</span> or press Open fire and your heavy guns turn on it.</li>
             <li><strong className="text-white">Strongpoints:</strong> Line infantry (riflemen, snipers, special forces, paras) <span className="text-amber-400">occupy buildings</span> — the first team to reach one raises its flag. Men inside are sheltered and fire from the windows; a <span className="text-amber-400">5/30 counter</span> shows how full it is (bigger houses hold more). <span className="text-amber-400">Each damage stage throws the garrison out</span> and leaves the house up for grabs, so an assault can seize it without felling it. If it <span className="text-red-400">collapses</span> most of the garrison dies — so burn the enemy out before you storm past. Rifles and artillery only hurt a <em>manned</em> house, but an <span className="text-amber-400">airstrike, missile or nuke levels any building</span> (occupied or empty) — the way to crack a strongpoint you can't storm.</li>
             <li><strong className="text-white">Economy:</strong> Invest in up to 3 income upgrades (<span className="text-amber-400">+25% each</span>) — units now vs. money later.</li>

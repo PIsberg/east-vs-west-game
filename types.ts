@@ -169,7 +169,7 @@ export interface Unit {
   garrison?: number;      // infantry manning it — more guns in the slits, capped
   buildHp?: number;       // integrity gained from curing so far (kept separate from battle damage)
   // Active abilities (tick-based like the Air Command clock, so pause/2× behave)
-  abilityUntil?: number;  // tick the active effect ends (tank overdrive)
+  abilityUntil?: number;  // tick the active effect ends (tank overdrive, a charge)
   abilityReadyAt?: number;// tick the ability may fire again
   // Sniper camouflage: builds while motionless under 'hold' in forest cover,
   // broken (and locked out) by firing
@@ -328,7 +328,7 @@ export type SimCommand =
   // and checks the placement, so neither side has to trust the other's numbers.
   | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot' }
   | { kind: 'command'; team: Team; cmd: TeamCommand }
-  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
+  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' | 'charge' }
   // Per-team on purpose: online, each client commands one side — a whole-record
   // stance write from the guest would stomp the host's stance and vice versa.
   | { kind: 'stance'; team: Team; stance: Stance }

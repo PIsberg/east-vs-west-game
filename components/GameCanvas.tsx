@@ -145,7 +145,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
-import { appeal, canLame, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
+import { appeal, canLame, CHARGE, CHARGERS, charging, abilityOf, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
@@ -547,7 +547,7 @@ interface GameCanvasProps {
   commandQueue: { team: Team, cmd: TeamCommand }[];
   clearCommandQueue: () => void;
   // Per-unit orders: null order = clear the override (follow team stance)
-  orderQueue: { team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'wheel' }[];
+  orderQueue: { team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[];
   clearOrderQueue: () => void;
   /** Somebody at this screen climbed into a unit of theirs, or got out (null) */
   onSeat?: (team: Team | null) => void;
@@ -2270,6 +2270,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (ability === 'overdrive' && u.type === UnitType.TANK) {
               u.abilityUntil = now + OVERDRIVE_DURATION_TICKS;
               u.abilityReadyAt = now + OVERDRIVE_COOLDOWN_TICKS;
+            } else if (ability === 'charge' && CHARGERS.has(u.type)) {
+              u.abilityUntil = now + CHARGE.ticks;
+              u.abilityReadyAt = now + CHARGE.every;
+              u.grenadeAt = 0; // one in the hand
+              u.isInCover = false; u.entrench = 0; u.isEntrenched = false; u.suppressedUntil = undefined;
+              soundService.playWhistle(u.position.x);
+              for (let k = 0; k < 3; k++) particlesRef.current.push({ id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 10, y: u.position.y + 4 }, velocity: { x: (Math.random() - 0.5) * 0.8, y: 0.2 }, drag: 0.92, life: 20 + Math.random() * 10, color: '#a8a29e', size: 4 + Math.random() * 3, alt: 2, altVel: 0.25 });
             } else if (ability === 'c4' && u.type === UnitType.ENGINEER) {
               // Resolve the demolition target NOW: nearest among enemy-half
               // bridges, enemy bunkers and enemy-held strongpoints. Restricting
@@ -4925,7 +4932,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // Pinned by incoming fire: he crawls until he gets a moment's peace
-      const suppressed = !byHand && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
+      const onCharge = charging(unit, tickCountRef.current);
+      const suppressed = !byHand && !onCharge && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
 
       if (unit.type !== UnitType.BUNKER && (unit.state === UnitState.MOVING || (unit.type === UnitType.ARTILLERY && !unit.isInCover)) && !isDescent) {
         const weatherMovePenalty = config.isFlying
@@ -4936,7 +4944,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Stance orders: per-unit overrides beat the team-wide setting. Hold
         // stops the advance, retreat pulls back toward your own edge (units
         // still fight, seek cover and keep separation).
-        const stance = unit.orders ?? stancesRef.current[unit.team];
+        const stance = onCharge ? 'advance' : unit.orders ?? stancesRef.current[unit.team];
         let toldToStand = stance === 'hold';
         if (stance === 'hold') {
           moveX = 0;
@@ -5183,17 +5191,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // FLAMETHROWER: charge aggressively at the nearest enemy, no cover
-          if (!movingToHill && unit.type === UnitType.FLAMETHROWER) {
+          // and so does everybody on a charge, as long as it is not back the way he came
+          if (!movingToHill && (unit.type === UnitType.FLAMETHROWER || onCharge)) {
             const nearby = spatialHash.current.query(unit.position.x, unit.position.y, 220);
             const nearEnemy = choose(nearby, o =>
               o.team !== unit.team && o.type !== UnitType.NAPALM &&
+              !(onCharge && ((UNIT_CONFIG[o.type] as any).isFlying || (o.position.x - unit.position.x) * (unit.team === Team.WEST ? 1 : -1) < -20)) &&
               o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK ? gap(unit, o) : null);
             if (nearEnemy) {
               const dx = nearEnemy.position.x - unit.position.x;
               const dy = nearEnemy.position.y - unit.position.y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              moveX = (dx / dist) * config.speed * 1.15;
-              moveY = (dy / dist) * config.speed * 1.15;
+              const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+              const pace = unit.type === UnitType.FLAMETHROWER ? 1.15 : dist > 20 ? 1 : 0; // right in front of him is close enough
+              moveX = (dx / dist) * config.speed * pace;
+              moveY = (dy / dist) * config.speed * pace;
               movingToHill = true; // skip cover
             }
           }
@@ -5208,7 +5219,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // Hill seeking — forward-biased (don't retreat to hills behind you)
-          if (!movingToHill && !unit.isOnHill && hasEnemies && isSearchTick(unit)) {
+          if (!movingToHill && !onCharge && !unit.isOnHill && hasEnemies && isSearchTick(unit)) {
             const fwdBias = unit.team === Team.WEST ? unit.position.x - 20 : unit.position.x + 20;
             const hill = terrainRef.current.find(t => {
               if (t.type !== 'hill') return false;
@@ -5254,7 +5265,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // Suppression: infantry slows to a near-stop when recently hit
-          if (isUnderFire && !isVehicle && !movingToHill) {
+          if (isUnderFire && !isVehicle && !movingToHill && !onCharge) {
             moveX *= 0.22;
             moveY *= 0.22;
           }
@@ -5279,7 +5290,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 } else {
                   moveX = 0; moveY = 0;
                 }
-              } else if (isSearchTick(unit)) {
+              } else if (!onCharge && isSearchTick(unit)) {
                 // Under fire: search wider radius and allow retreating to cover
                 const coverBackBias = isUnderFire ? 60 : 30;
                 const coverSearchRadius = isUnderFire ? 240 : 175;
@@ -5443,6 +5454,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (unit.type === UnitType.TANK && (unit.abilityUntil ?? 0) > tickCountRef.current) {
           moveX *= OVERDRIVE_SPEED_MULT; moveY *= OVERDRIVE_SPEED_MULT;
         }
+        if (onCharge) { moveX *= CHARGE.speed; moveY *= CHARGE.speed; }
         // Doctrine speed delta (asymmetric mode) — same commit point as rally
         if (unit.speedMult) { moveX *= unit.speedMult; moveY *= unit.speedMult; }
         if (!config.isFlying) { // Blitz Orders
@@ -7628,7 +7640,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return !!u;
         },
         // Read now, not at the last UI tick: for probes that fast-forward
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,
@@ -7900,7 +7913,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           team={seat} chase={chaseRef} look={seatView} paused={paused} compact={compact} touch={TOUCH}
           send={s => scheduleInput({ kind: 'stick', team: seat, ...s })}
           strike={targetingInfo && targetingInfo.team === seat ? onCanvasClick : null}
-          onAbility={(id, type) => scheduleInput({ kind: 'order', team: seat, ids: [id], ability: type === UnitType.TANK ? 'overdrive' : 'c4' })}
+          onAbility={(id, type) => scheduleInput({ kind: 'order', team: seat, ids: [id], ability: abilityOf(type) ?? undefined })}
           onNext={nextWheel} onLeave={getOut}
         />
       )}

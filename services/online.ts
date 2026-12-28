@@ -74,7 +74,7 @@ export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): 
     case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']);
     case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
     case 'order': return Array.isArray(cmd.ids) && cmd.ids.every(id => typeof id === 'string')
-      && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell']);
+      && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell', 'charge']);
     case 'stance': return oneOf(cmd.stance, STANCES);
     case 'focus': return typeof cmd.targetId === 'string';
     case 'card': return Number.isInteger(cmd.stage) && Number.isInteger(cmd.index);

@@ -81,4 +81,19 @@ export const canLame = (u: Unit, damage: number, facing: number, now: number): b
   isMechanical(u.type) && MOVE_CLASS[u.type] !== undefined && u.type !== UnitType.LEVIATHAN && facing > 1 &&
   damage >= LAME.bite && u.health > 0 && now >= (u.lamedUntil ?? -Infinity) + LAME.mended;
 
+// ── Charge! ─────────────────────────────────────────────────────────────────
+// The one order a player can give men who are pinned behind their rocks: up and
+// at them. Nothing pins them while it lasts, but cover does not help them either,
+// and they are spent for a good while after.
+export const CHARGE = {
+  ticks: 225,      // three seconds: about 200 px for a rifleman, a quarter of the field
+  every: 1800,     // twenty-four from one charge to the next
+  speed: 1.7,
+};
+export const CHARGERS = new Set<UnitType>([...THROWERS, UnitType.FLAMETHROWER]);
+export const charging = (u: Unit, tick: number): boolean => CHARGERS.has(u.type) && (u.abilityUntil ?? 0) > tick;
+/** What a unit can do on command, for the panel, the driver's seat and the engine. */
+export const abilityOf = (t: UnitType): 'overdrive' | 'c4' | 'charge' | null =>
+  t === UnitType.TANK ? 'overdrive' : t === UnitType.ENGINEER ? 'c4' : CHARGERS.has(t) ? 'charge' : null;
+
 export const gap = (a: Unit, b: Unit): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);

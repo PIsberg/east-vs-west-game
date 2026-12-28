@@ -12,6 +12,9 @@
  *   - A tank shot in the side again and again that keeps its tracks, one that loses
  *     them to a shot on the front plate, one that drives on without, that stops
  *     shooting, or that an engineer beside it does not get going sooner.
+ *   - A charge that is no faster than a walk, that fire pins, that leaves a man in
+ *     his foxhole, that can be given twice in a row, or that a medic obeys; and one
+ *     the other player of an online match could order for my men.
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
@@ -156,6 +159,52 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     check(l.helped !== null && l.helped < 200, `${side}: with an engineer beside it, it took ${l.helped} ticks`);
     check(l.shots?.hurt > 0, `${side}: a tank without a track does not shoot: ${JSON.stringify(l.shots)}`);
   }
+
+  // Charge: out of the foxhole, through the fire, faster than they walk
+  out.charge = await p.evaluate(() => {
+    const res = {};
+    for (const side of ['WEST', 'EAST']) {
+      const s = side === 'WEST' ? 1 : -1, foe = side === 'WEST' ? 'EAST' : 'WEST';
+      const way = (type, order) => { // how far in three seconds, with nobody in the way and the railway far off
+        clear(order ? 'hold' : 'advance');
+        const id = put(side, type, 400 - s * 350, 300), from = who(id).x;
+        go(1); if (order) __ewDebug.ability(side, [id], 'charge');
+        go(220);
+        return Math.round((who(id).x - from) * s);
+      };
+      const men = Object.fromEntries(['SOLDIER', 'SPECIAL_FORCES', 'FLAMETHROWER'].map(t => [t, [way(t, false), way(t, true)]]));
+      const idle = [way('MEDIC', true), way('SNIPER', true)];
+      // Under a jeep's fire: pinned where he walks, not while he charges
+      const pinned = order => {
+        clear('advance'); __ewDebug.stance(foe, 'hold');
+        const jeep = put(foe, 'JEEP', 400 + s * 60, 300), id = put(side, 'SPECIAL_FORCES', 400 - s * 60, 300);
+        go(1); if (order) __ewDebug.ability(side, [id], 'charge');
+        const from = who(id).x; let n = 0;
+        for (let t = 0; t < 90; t += 3) { go(3); if (!who(id)) return null; if (who(id).pinned) n++; }
+        return { way: Math.round((who(id).x - from) * s), n };
+      };
+      // Dug in for seven seconds, then up; a second one only after the wait
+      clear();
+      const id = put(side, 'SOLDIER', 400 - s * 350, 300); go(520);
+      const home = who(id).x; __ewDebug.ability(side, [id], 'charge'); go(400);
+      const first = Math.round((who(id).x - home) * s), after = who(id).charging;
+      __ewDebug.ability(side, [id], 'charge'); go(2); const again = who(id).charging;
+      go(1450); __ewDebug.ability(foe, [id], 'charge'); go(2); const theirs = who(id).charging; // nobody orders the other side's men about
+      __ewDebug.ability(side, [id], 'charge'); go(2); const rested = who(id).charging;
+      res[side] = { men, idle, walk: pinned(false), run: pinned(true), first, after, again, theirs, rested };
+    }
+    const { peerMayIssue } = __ewDebug;
+    res.peer = [peerMayIssue({ kind: 'order', team: 'EAST', ids: ['a'], ability: 'charge' }, 'EAST'), peerMayIssue({ kind: 'order', team: 'WEST', ids: ['a'], ability: 'charge' }, 'EAST'), peerMayIssue({ kind: 'order', team: 'EAST', ids: ['a'], ability: 'nuke' }, 'EAST')];
+    return res;
+  });
+  for (const side of ['WEST', 'EAST']) {
+    const c = out.charge[side];
+    for (const [t, [walk, run]] of Object.entries(c.men)) check(run > walk * 1.4, `${side} ${t}: ${run} px on a charge, ${walk} at a walk`);
+    check(c.idle.every(d => d < 25), `${side}: medics and snipers do not charge: ${c.idle}`);
+    check(c.walk && c.run && c.walk.n > 5 && c.walk.way < 40 && c.run.way > 90, `${side}: under fire ${JSON.stringify(c.run)} on a charge, ${JSON.stringify(c.walk)} at a walk`);
+    check(c.first > 60 && !c.after && !c.again && !c.theirs && c.rested, `${side}: out of the foxhole ${c.first} px, charging after it ${c.after}, again at once ${c.again}, on the enemy's word ${c.theirs}, rested ${c.rested}`);
+  }
+  check(String(out.charge.peer) === 'true,false,false', `what the other player may order: ${out.charge.peer}`);
 
   await b.close();
   console.log(JSON.stringify(out));

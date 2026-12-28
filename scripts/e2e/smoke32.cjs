@@ -4,7 +4,8 @@
  * What each assertion would have to see to fail:
  *   - A left-drag across the field selects units and opens the panel.
  *   - Overdrive reaches the selected tanks (the engine reports them), and not
- *     the other side's tanks standing in the same box.
+ *     the other side's tanks standing in the same box. Charge reaches the rifleman
+ *     in it, not the enemy's and not the tanks, and then counts down.
  *   - The engine sets the price itself. Twenty tanks ordered in one breath with
  *     $1200 in the bank yield ten; a Squad is one $25 purchase of three men.
  */
@@ -30,8 +31,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await p.evaluate(() => {
     __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
     __ewDebug.spawn('WEST', 'TANK', 250, 260); __ewDebug.spawn('WEST', 'TANK', 250, 330); __ewDebug.spawn('EAST', 'TANK', 560, 300);
+    __ewDebug.spawn('WEST', 'SOLDIER', 250, 295); __ewDebug.spawn('EAST', 'SOLDIER', 575, 330);
   });
-  await p.waitForFunction(() => __ewDebug.unitList.length === 3, { timeout: 30000 });
+  await p.waitForFunction(() => __ewDebug.unitList.length === 5, { timeout: 30000 });
   const box = await p.evaluate(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   await p.mouse.move(box.x + box.w * 0.04, box.y + box.h * 0.25);
   await p.mouse.down();
@@ -44,6 +46,11 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await p.waitForFunction(() => __ewDebug.overdrive > 0, { timeout: 15000 }).catch(() => {});
   const over = await p.evaluate(() => __ewDebug.overdrive);
   if (over !== 2) fails.push(`Overdrive is running on ${over} of the 3 tanks in the box, want West's 2`);
+  await p.evaluate(() => document.querySelector('[data-testid=ability-charge]')?.click());
+  await p.waitForFunction(() => __ewDebug.roster().some(u => u.charging), { timeout: 15000 }).catch(() => {});
+  const rush = await p.evaluate(() => __ewDebug.roster().filter(u => u.charging).map(u => u.team + ' ' + u.type).join());
+  if (rush !== 'WEST SOLDIER') fails.push(`Charge sent off: ${rush || 'nobody'}, want West's one rifleman`);
+  await p.waitForFunction(() => { const x = document.querySelector('[data-testid=ability-charge]'); return x?.disabled && /\d+s/.test(x.textContent); }, { timeout: 8000 }).catch(() => fails.push('the Charge button does not count down'));
   await p.close();
 
   // The till: orders go through the same route the buttons use

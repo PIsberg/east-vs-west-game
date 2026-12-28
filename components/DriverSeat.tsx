@@ -24,7 +24,7 @@ const NAME: Partial<Record<UnitType, string>> = {
   [UnitType.ANTI_AIR]: 'Anti-Air', [UnitType.APC]: 'APC', [UnitType.FLAMETHROWER]: 'Flamer',
 };
 const nameOf = (t: UnitType) => NAME[t] ?? t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, ' ');
-const ABILITY: Partial<Record<UnitType, string>> = { [UnitType.TANK]: 'Overdrive', [UnitType.ENGINEER]: 'C4' };
+const ABILITY: Partial<Record<UnitType, string>> = { [UnitType.TANK]: 'Overdrive', [UnitType.ENGINEER]: 'C4', [UnitType.SOLDIER]: 'Charge', [UnitType.SPECIAL_FORCES]: 'Charge', [UnitType.AIRBORNE]: 'Charge', [UnitType.FLAMETHROWER]: 'Charge' };
 const DRIVE: Record<string, [number, number]> = {
   KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyD: [0, 1], ArrowRight: [0, 1], KeyA: [0, -1], ArrowLeft: [0, -1],
 };
