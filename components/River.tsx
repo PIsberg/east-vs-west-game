@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
 import { MOOD } from './Weather';
+import { DEPTH } from './kit';
 import { Embers, LavaFlow, LavaGlow, TIDE } from './Lava';
 export { TIDE };
 import { Chasm } from './Moon';
@@ -335,7 +336,7 @@ const CityWall = ({ x, width, gap }: { x: number, width: number, gap?: number })
                     <meshStandardMaterial color="#666e79" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
                 </mesh>
             ))}
-            <instancedMesh ref={ref} args={[undefined as any, undefined as any, n]} frustumCulled={false} castShadow receiveShadow>
+            <instancedMesh ref={ref} args={[undefined as any, undefined as any, n]} frustumCulled={false} customDepthMaterial={DEPTH.instanced} castShadow receiveShadow>
                 <boxGeometry args={[width * 0.72, 5, step - 1.4]} />
                 <meshStandardMaterial color="#8b939e" roughness={0.95} bumpMap={bumpTexture()} bumpScale={0.4} />
             </instancedMesh>

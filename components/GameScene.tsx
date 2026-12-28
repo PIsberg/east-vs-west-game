@@ -1,5 +1,5 @@
 
-import React, { Suspense, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera, Environment, SoftShadows, useTexture, ContactShadows, useGLTF, useAnimations } from '@react-three/drei';
 import { SkeletonUtils, mergeBufferGeometries } from 'three-stdlib';
@@ -9,9 +9,12 @@ import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { FireLayer, Flame } from './FireFx';
+import { leanRig, type Stiff } from './rig';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
+import { Baked, SceneryLayer, settle } from './Scenery';
+import { DEPTH } from './kit';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
@@ -84,20 +87,12 @@ interface GameSceneProps {
 // A goldmine dig site: rock mound with glinting ore, a timber portal, and the
 // same capture ring/progress conventions as the flags. Emissive nuggets ride
 // bloom instead of a light (see GroundGlow: no light may come and go).
-const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
-    const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
-    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
-    const pct = Math.min(1, Math.abs(cap.progress) / 300);
-    return (
-        <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
-            <Drape cx={cap.x} cz={cap.y} r0={cap.radius - 3} r1={cap.radius} y={0.3} segs={32}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={cap.owner ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
+const MineWorks = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
+    <Baked>
+        <group position={[x, lift(x, y), y]}>
+            <Drape cx={x} cz={y} r0={r - 3} r1={r} y={0.3} segs={32}>
+                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
             </Drape>
-            {pct > 0.02 && (
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
-                </Drape>
-            )}
             {/* Rock mound */}
             {([[0, 0], [7, -5], [-6, 4], [3, 6], [-5, -6]] as const).map(([lx, lz], i) => (
                 <mesh key={i} position={[lx, 2 + (i % 3), lz]} rotation={[i, i * 2, 0]} castShadow>
@@ -120,43 +115,67 @@ const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
                 <mesh position={[-0.6, 3.5, 0]}><boxGeometry args={[1, 7, 8]} /><meshBasicMaterial color="#0c0a09" /></mesh>
             </group>
             {/* Holder's pennant */}
-            {cap.owner && (
+            {held && (
                 <group position={[-10, 0, -8]}>
                     <mesh position={[0, 7, 0]} castShadow><cylinderGeometry args={[0.4, 0.4, 14]} /><meshStandardMaterial color="#57534e" /></mesh>
                     <mesh position={[3.2, 11.5, 0]}><boxGeometry args={[6, 4, 0.4]} /><meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.3} side={THREE.DoubleSide} /></mesh>
                 </group>
             )}
         </group>
-    );
+    </Baked>
+));
+
+const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
+    const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
+    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
+    const pct = Math.min(1, Math.abs(cap.progress) / 300);
+    return <>
+        <MineWorks x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} />
+        {pct > 0.02 && (
+            <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
+                    <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
+                </Drape>
+            </group>
+        )}
+    </>;
 };
 
 const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) => {
     const ownerColor = cap.owner === Team.WEST ? '#1d4ed8' : cap.owner === Team.EAST ? eastColor('#b91c1c') : '#a8a29e';
     const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
     const pct = Math.min(1, Math.abs(cap.progress) / 300);
+    return <>
+        <FlagSite x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} small={!!small} />
+        {pct > 0.02 && (
+            <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
+                    <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
+                </Drape>
+            </group>
+        )}
+    </>;
+};
+
+const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, y: number, r: number, ownerColor: string, held: boolean, small: boolean }) => {
     const poleH = small ? 40 : 58;
     const bannerW = small ? 9 : 13, bannerH = small ? 6 : 8.5;
     // Sandbag ring around the foot: the objective reads as a dug-in position
     const bags = small ? 6 : 8;
     return (
-        <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+        <Baked><group position={[x, lift(x, y), y]}>
             {/* Held ground: a faint owner-tinted wash inside the zone */}
-            <Drape cx={cap.x} cz={cap.y} r0={0} r1={cap.radius - 2} y={0.2} segs={40}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={cap.owner ? 0.13 : 0.05} depthWrite={false} />
+            <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
+                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
             </Drape>
             {/* Zone marker */}
-            <Drape cx={cap.x} cz={cap.y} r0={cap.radius - 3.5} r1={cap.radius} y={0.3} segs={48}>
+            <Drape cx={x} cz={y} r0={r - 3.5} r1={r} y={0.3} segs={48}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
             </Drape>
             {/* Capture dial: an unlit track with the leader's arc filling it */}
-            <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.4} segs={40}>
+            <Drape cx={x} cz={y} r0={r * 0.34} r1={r * 0.34 + 5} y={0.4} segs={40}>
                 <meshBasicMaterial color="#0c0a09" transparent opacity={0.35} depthWrite={false} />
             </Drape>
-            {pct > 0.02 && (
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
-                </Drape>
-            )}
             {/* Earth berm + sandbags at the foot of the pole */}
             <mesh position={[0, 1, 0]} castShadow receiveShadow>
                 <cylinderGeometry args={[small ? 6 : 8, small ? 7.5 : 10, 2.4, 12]} />
@@ -193,15 +212,15 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
                     <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
                 </mesh>
             </group>
-        </group>
+        </group></Baked>
     );
-};
+});
 
 // Jitters the whole world with an absolute, decaying offset. Absolute offsets
 // (not camera deltas) stay compatible with OrbitControls — nothing accumulates.
 const ShakeRig = ({ shake, children }: { shake?: React.MutableRefObject<number>, children: React.ReactNode }) => {
     const ref = useRef<THREE.Group>(null!);
-    useFrame(() => {
+    useFrame(({ invalidate }) => {
         if (!ref.current) return;
         const mag = shake?.current || 0;
         if (mag > 0.05) {
@@ -210,12 +229,16 @@ const ShakeRig = ({ shake, children }: { shake?: React.MutableRefObject<number>,
                 (Math.random() - 0.5) * mag * 0.4,
                 (Math.random() - 0.5) * mag
             );
+            ref.current.updateMatrix();
             if (shake) shake.current = mag * 0.88;
+            invalidate(); // a pause in the middle of it must not leave the world askew
         } else if (ref.current.position.lengthSq() > 0) {
             ref.current.position.set(0, 0, 0);
+            ref.current.updateMatrix();
         }
     });
-    return <group ref={ref}>{children}</group>;
+    // By hand: a parent that recomputes its matrix every frame makes everything under it do the same
+    return <group ref={ref} matrixAutoUpdate={false}>{children}</group>;
 };
 
 // Shell-shock post effects: constructed directly from `postprocessing` and
@@ -259,14 +282,14 @@ const makeShockFx = (): ShockFx => ({
     vig: new VignetteEffect({ offset: 0.32, darkness: GRADE_VIGNETTE }),
 });
 const ShockDriver = ({ shock, fx }: { shock?: React.MutableRefObject<number>, fx: ShockFx }) => {
-    useFrame(() => {
+    useFrame(({ invalidate }) => {
         const s = shock?.current || 0;
         fx.chroma.offset.set(0.0016 * s, 0.001 * s);
         const sat = fx.hue.uniforms.get('saturation');
         if (sat) sat.value = GRADE_SATURATION - (0.55 + GRADE_SATURATION) * s;
         const dark = fx.vig.uniforms.get('darkness');
         if (dark) dark.value = GRADE_VIGNETTE + (0.5 - GRADE_VIGNETTE) * Math.min(1, s * 1.25);
-        if (shock && s > 0.002) shock.current = s * 0.975; // ~2s clear
+        if (shock && s > 0.002) { shock.current = s * 0.975; invalidate(); } // ~2s clear
         else if (shock) shock.current = 0;
     });
     return null;
@@ -428,7 +451,7 @@ const flashMaterial = (color: string) => {
         // solid it read as an opaque orange leaf lying on the hull from the
         // default top-down camera.
         // Pushed past 1.0 so the grade rolls it off to white-hot and bloom sees it.
-        m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#fff3d6'), 0.35).multiplyScalar(2.4), map: flashTexture(), transparent: true, side: THREE.DoubleSide, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
+        m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#fff3d6'), 0.35).multiplyScalar(2.4), map: flashTexture(), transparent: true, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
         FLASH_MAT_CACHE.set(key, m);
     }
     return m;
@@ -640,14 +663,30 @@ const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow = 1, ca
 // a battle of 80 units used to allocate ~4 cloned materials each.
 const coatKey = (r: TintRule) => [r.color, r.strength, r.rim, r.camo, r.skin].join();
 const TINT_CACHE = new Map<string, THREE.Material>();
-const tintedMaterial = (base: THREE.Material, rule: TintRule): THREE.Material => {
-    const key = `${base.uuid}|${coatKey(rule)}`;
+// A tank's hull is skinned and its gun is not: one material for both would look
+// its program up again on every step from one to the other.
+const tintedMaterial = (base: THREE.Material, rule: TintRule, skinned: boolean): THREE.Material => {
+    const key = `${base.uuid}|${coatKey(rule)}|${skinned}`;
     let m = TINT_CACHE.get(key);
     if (!m) {
         m = withTeamPaint(base.clone(), rule);
         TINT_CACHE.set(key, m);
     }
     return m;
+};
+
+// The renderer walks every visible object looking for something to draw, and most
+// of what a unit is made of is bones. A bone nothing hangs on need not be asked;
+// it moves the skin all the same.
+const restBones = (o: THREE.Object3D): boolean => {
+    let holds = !!(o as any).isMesh || !!(o as any).isSprite;
+    for (const c of o.children) if (restBones(c)) holds = true;
+    if ((o as any).isBone) o.visible = holds;
+    return holds;
+};
+const hang = (bone: THREE.Object3D, thing: THREE.Object3D) => {
+    bone.add(thing);
+    for (let b: THREE.Object3D | null = bone; b && (b as any).isBone; b = b.parent) b.visible = true;
 };
 
 function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3D) {
@@ -659,13 +698,15 @@ function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3
         root.traverse((o: any) => {
             if (o.isMesh || o.isSkinnedMesh) {
                 o.castShadow = true;
-                o.frustumCulled = false; // skinned bounds lag the armature
+                if (o.isSkinnedMesh) o.customDepthMaterial = DEPTH.skinned;
+                o.frustumCulled = !!o.boundingSphere; // skinned bounds lag the armature, except where leanRig left room
                 if (o.material) {
                     const rule = rules.find(r => r.materials.some(m => m === '*' || o.material.name.includes(m)));
-                    if (rule) o.material = tintedMaterial(o.material, rule);
+                    if (rule) o.material = tintedMaterial(o.material, rule, !!o.isSkinnedMesh);
                 }
             }
         });
+        restBones(root);
         return root;
     }, [src, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -683,107 +724,8 @@ function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3
     return obj;
 }
 
-// One shared soldier template, merged. The GLB is four skinned meshes
-// (body/head/legs/feet) split across ~8 primitives, each carrying its own skin —
-// so a cloned soldier used to bring 8 skeletons, 8 bone textures and 8 draw
-// calls with it. All four skins list the same joints in the same order and share
-// a skeleton root, so the geometry can be merged and bound to a single skeleton:
-// one mesh, one skeleton, one draw call per soldier.
-const SOLDIER_TEMPLATE = new WeakMap<THREE.Object3D, THREE.Object3D>();
-
-// Normalize a skinned primitive so several of them can be merged: the pack's
-// primitives disagree on index/attribute types, and — crucially — the GLBs are
-// KHR_mesh_quantization: positions/normals arrive as NORMALIZED Int16, uv as
-// normalized Uint16 and skin weights as normalized Uint8. Attributes must be
-// rebuilt through the accessors (getX/getY/... apply the normalization), NOT
-// by copying the raw integer arrays: the raw copy produced positions in the
-// tens of thousands and skin weights of 0..255, which exploded the merged
-// soldier off-screen while its bone indices stayed perfectly sane — so the
-// sanity guard passed and every infantry model rendered as just the bolt-on
-// rifle dangling from an invisible wrist.
-const toFloatAttr = (att: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): THREE.Float32BufferAttribute => {
-    const out = new Float32Array(att.count * size);
-    for (let i = 0, j = 0; i < att.count; i++) {
-        out[j++] = att.getX(i);
-        if (size > 1) out[j++] = att.getY(i);
-        if (size > 2) out[j++] = att.getZ(i);
-        if (size > 3) out[j++] = att.getW(i);
-    }
-    return new THREE.Float32BufferAttribute(out, size);
-};
-const normalizeSkinned = (g: THREE.BufferGeometry): THREE.BufferGeometry | null => {
-    const src = g.index ? g.toNonIndexed() : g;
-    const pos = src.getAttribute('position'), nrm = src.getAttribute('normal');
-    const uv = src.getAttribute('uv');
-    const si = src.getAttribute('skinIndex'), sw = src.getAttribute('skinWeight');
-    if (!pos || !nrm || !uv || !si || !sw) return null;
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', toFloatAttr(pos, 3));
-    out.setAttribute('normal', toFloatAttr(nrm, 3));
-    out.setAttribute('uv', toFloatAttr(uv, 2));
-    // Bone indices are plain integers (never normalized) — keep them integral
-    const idx = new Uint16Array(si.count * 4);
-    for (let i = 0, j = 0; i < si.count; i++) {
-        idx[j++] = si.getX(i); idx[j++] = si.getY(i); idx[j++] = si.getZ(i); idx[j++] = si.getW(i);
-    }
-    out.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4));
-    out.setAttribute('skinWeight', toFloatAttr(sw, 4));
-    return out;
-};
-
-const soldierTemplate = (scene: THREE.Object3D): THREE.Object3D => {
-    let t = SOLDIER_TEMPLATE.get(scene);
-    if (t) return t;
-    t = SkeletonUtils.clone(scene);
-    const skinned: THREE.SkinnedMesh[] = [];
-    t.traverse((o: any) => { if (o.isSkinnedMesh) skinned.push(o); });
-
-    // The GLB splits the soldier into four skinned meshes (body/head/legs/feet)
-    // across ~11 primitives — 11 draw calls per soldier, doubled by the shadow
-    // pass. Every primitive of a given mesh shares that mesh's skin and material,
-    // so their geometry can be merged safely: 11 meshes become 4.
-    //
-    // Merging across the four *meshes* is NOT safe: each skin bakes its own node
-    // scale into its inverse bind matrices (feet 0.26, legs 0.50, head 0.18), so
-    // binding them all to one skeleton tears the model apart. Left alone.
-    const byParent = new Map<THREE.Object3D, THREE.SkinnedMesh[]>();
-    for (const m of skinned) {
-        if (!m.parent) continue;
-        const group = byParent.get(m.parent) ?? [];
-        group.push(m);
-        byParent.set(m.parent, group);
-    }
-    for (const [parent, group] of byParent) {
-        if (group.length < 2) continue;
-        const first = group[0];
-        // Same skin only — different skins have incompatible bind matrices.
-        const sameSkin = group.every(m => m.skeleton === first.skeleton || m.skeleton.boneInverses[0].equals(first.skeleton.boneInverses[0]));
-        if (!sameSkin) continue;
-        const parts = group.map(m => normalizeSkinned(m.geometry));
-        if (!parts.every(Boolean)) continue;
-        const merged = mergeBufferGeometries(parts as THREE.BufferGeometry[], false);
-        if (!merged) continue;
-
-        // A bad merge silently deforms the model rather than failing, so only
-        // adopt it when every bone index still addresses a real bone.
-        const bones = first.skeleton.bones.length;
-        const idx = merged.getAttribute('skinIndex');
-        const arr = idx?.array as ArrayLike<number> | undefined;
-        let sane = !!arr && Number.isInteger(merged.getAttribute('position').count);
-        if (sane && arr) for (let i = 0; i < arr.length; i++) if (arr[i] >= bones) { sane = false; break; }
-        if (!sane) continue;
-
-        const one = new THREE.SkinnedMesh(merged, first.material);
-        one.name = `${first.name}_merged`;
-        one.castShadow = true;
-        one.frustumCulled = false;
-        parent.add(one);
-        one.bind(first.skeleton, first.bindMatrix);
-        for (const m of group) m.removeFromParent();
-    }
-    SOLDIER_TEMPLATE.set(scene, t);
-    return t;
-};
+// The hands of the rig hold a rifle in every clip, so the fingers can stay on it
+const GRIP: Stiff = { bones: /^(Index|Middle|Ring|Pinky|Thumb)\d/, clip: 'CharacterArmature|Idle_Gun' };
 
 // GLTF sanitizes node names ('Wrist.R' can arrive as 'Wrist_R'), so match loosely.
 const findBone = (root: THREE.Object3D, want: string): THREE.Object3D | undefined => {
@@ -1078,6 +1020,7 @@ const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
 // fires using the model's own clips.
 const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: number }) => {
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
+    const lean = leanRig(scene, animations, GRIP);
     const accent = INFANTRY_ACCENT[unit.type];
     // The model has one atlas material, so the team colour rides on it directly;
     // the role accent goes on the rifle, which keeps specialists readable up
@@ -1089,7 +1032,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
         // #ccdcfd — practically white, i.e. no visible tint at all. Both sides
         // read as the same khaki and only the ground ring told them apart.
         [{ materials: ['*'], color: teamTint(unit.team), strength: 0.8, skin: true }],
-        soldierTemplate(scene),
+        lean.scene,
     );
     // Kit the clone out once: a weapon on the right wrist (so it tracks the hand
     // through the run/aim/fire clips), and the Special Forces headband on the skull.
@@ -1114,13 +1057,12 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
             // or the gun ends up longer than he is tall.
             const k = (isSpecialForces ? RIFLE_LENGTH * 1.05 : RIFLE_LENGTH) / boneScale(wrist);
             const gun = new THREE.Mesh(isSpecialForces ? GEO_HMG : GEO_RIFLE, rifleMaterial(accent ?? '#2f3437'));
-            gun.name = 'Rifle';
-            gun.castShadow = true;
+            gun.name = 'Rifle'; // throws no shadow: it would be half a shadow texel wide
             gun.frustumCulled = false;
             gun.scale.setScalar(k);
             gun.position.set(0.05 * k, 0.02 * k, 0);
             gun.rotation.set(0, 0, -Math.PI / 2);
-            wrist.add(gun);
+            hang(wrist, gun);
         }
 
         const skull = AIRLESS ? findBone(obj, 'Head') : undefined;
@@ -1131,7 +1073,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
             helmet.frustumCulled = false;
             helmet.scale.setScalar(k);
             helmet.position.set(0, 0.07 * k, 0);
-            skull.add(helmet);
+            hang(skull, helmet);
         }
 
         // Red bandana: the silhouette cue that survives a pulled-back camera.
@@ -1144,7 +1086,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
             band.frustumCulled = false;
             band.scale.setScalar(k);
             band.position.set(0, 0.10 * k, 0);
-            head.add(band);
+            hang(head, band);
 
             const tail = new THREE.Mesh(GEO_BANDANA_TAIL, MAT_BANDANA);
             tail.name = 'BandanaTail';
@@ -1152,11 +1094,11 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
             tail.scale.setScalar(k);
             tail.position.set(-0.10 * k, 0.06 * k, 0);
             tail.rotation.set(0, 0, 0.35);
-            head.add(tail);
+            hang(head, tail);
         }
     }, [obj, accent, isSpecialForces]);
     const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(animations, group);
+    const { actions } = useAnimations(lean.clips, group);
     // What he does is read off what he is doing: the sim has no state for it
     // (everybody on the field counts as MOVING, so they all used to run on the spot).
     const pace = unit.vel ? Math.hypot(unit.vel.x, unit.vel.y) : 0;
@@ -1195,12 +1137,13 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 const TANK_GUN = ['Tank_Gun'], CANNON_GUN = ['_Gun_', '_Mid_'];
 const TANK_PIVOT: [number, number, number] = [1.45, 0, -0.043]; // the turret ring, in the model's own units
 const TankModel = ({ unit, gunYaw }: { unit: Unit, gunYaw?: { current: number } }) => {
-    const { animations } = useGLTF(MODEL_URL.tank);
-    const obj = useTintedClone(MODEL_URL.tank, [{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }]);
+    const { scene, animations } = useGLTF(MODEL_URL.tank);
+    const lean = leanRig(scene, animations);
+    const obj = useTintedClone(MODEL_URL.tank, [{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }], lean.scene);
     useTurret(obj, TANK_GUN, TANK_PIVOT, gunYaw);
     const rolling = !!unit.vel && Math.hypot(unit.vel.x, unit.vel.y) > 0.1;
     const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(animations, group);
+    const { actions } = useAnimations(lean.clips, group);
     useEffect(() => {
         const a = actions['TankArmature|Tank_Forward'];
         if (!a) return;
@@ -1262,34 +1205,70 @@ const ReachRing = ({ unit, y, r }: { unit: Unit, y: number, r: number }) => {
     );
 };
 
-const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }: { unit: Unit, terrain: TerrainObject[], onCanvasClick: (x: number, y: number) => void, onUnitClick?: (unit: Unit) => void, focused?: boolean, selected?: boolean }) => {
-    const config = UNIT_CONFIG[unit.type] as any;
-    const terrainH = lift(unit.position.x, unit.position.y);
-
-    const position = [unit.position.x, terrainH, unit.position.y];
-
-    const isHit = !!(unit.lastHitTime && (SIM_NOW - unit.lastHitTime) < 140);
-
-    // Height offset for different units
-    let yOffset = 0;
+/** How far above the ground a unit is drawn */
+const altitudeOf = (unit: Unit): number => {
     if (unit.type === UnitType.AIRBORNE) {
         const lifeTime = SIM_NOW - (unit.spawnTime || 0);
-        if (lifeTime < 3000) {
-            yOffset = 200 * (1 - Math.min(1, lifeTime / 3000));
-        }
-    } else if (unit.type === UnitType.DRONE) {
-        yOffset = 25;
-    } else if (unit.type === UnitType.FIGHTER) {
-        yOffset = 42;
-    } else if (unit.type === UnitType.ZEPPELIN) {
-        yOffset = ZEPPELIN_ALT + Math.sin(SIM_NOW * 0.0009) * 2.4;
-    } else yOffset = unitYOffset(unit);
+        return lifeTime < 3000 ? 200 * (1 - Math.min(1, lifeTime / 3000)) : 0;
+    }
+    if (unit.type === UnitType.DRONE) return 25;
+    if (unit.type === UnitType.FIGHTER) return 42;
+    if (unit.type === UnitType.ZEPPELIN) return ZEPPELIN_ALT + Math.sin(SIM_NOW * 0.0009) * 2.4;
+    return unitYOffset(unit);
+};
+
+// Units whose looks change only when something happens to them. All the others
+// have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
+const CALM = new Set<UnitType>([
+    UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC,
+]);
+let restless = 0;
+// Everything UnitBody and the models in it read off a calm unit while rendering,
+// in one string: while it stays the same, React has nothing to do but move the
+// unit. Where he looks and points, his clip and his flash run in useFrame.
+// Read another field of the unit in there, and it has to be named here.
+const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
+    if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined
+        || (u.suppressedUntil ?? 0) > SIM_NOW || (u.type === UnitType.AIRBORNE && SIM_NOW - (u.spawnTime || 0) < 3100)) return 'r' + restless++;
+    const pace = u.vel ? Math.hypot(u.vel.x, u.vel.y) : 0;
+    const firing = u.attackCooldown > ((UNIT_CONFIG[u.type] as any).attackSpeed - flashTicks(u.type));
+    return [
+        pace > 0.36 ? 4 : pace > 0.26 ? 3 : pace > 0.2 ? 2 : pace > 0.1 ? 1 : 0, // where InfantryModel and TankModel change their minds
+        isShooting(u) ? 1 : 0,
+        isPointing(u) && u.vel && Math.cos(u.aim! - Math.atan2(u.vel.y, u.vel.x)) < -0.3 ? 1 : 0,
+        firing ? u.attackCooldown : '', // recoil
+        u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0,
+        u.isInCover ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0,
+        u.jobX !== undefined ? 1 : 0, u.passengers?.length ?? 0, u.width, u.height,
+        u.type === UnitType.SNIPER && Date.now() % 2400 < 180 ? 1 : 0, // the glint of his scope
+    ].join();
+};
+
+const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit: Unit, onCanvasClick: (x: number, y: number) => void, onUnitClick?: (unit: Unit) => void, focused?: boolean, selected?: boolean }) => {
     // Gone over the edge of a chasm: smaller and smaller, end over end
     const fall = unit.falling !== undefined ? Math.min(1, unit.falling / FALL_TICKS) : 0;
+    const turn = unit.team === Team.WEST ? 0 : Math.PI;
+    return (
+        <ClickableGroup
+            position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y]}
+            rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [0, turn, 0]}
+            scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
+            onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
+        >
+            <UnitBody unit={unit} focused={!!focused} selected={!!selected} looks={looksOf(unit, !!focused, !!selected)} />
+        </ClickableGroup>
+    );
+};
+
+const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused: boolean, selected: boolean, looks: string }) => {
+    const config = UNIT_CONFIG[unit.type] as any;
+    const terrainH = lift(unit.position.x, unit.position.y);
+    const isHit = !!(unit.lastHitTime && (SIM_NOW - unit.lastHitTime) < 140);
+    const yOffset = altitudeOf(unit);
 
     const color = unit.team === Team.WEST ? config.colorWest : config.colorEast;
     const isWest = unit.team === Team.WEST;
-    const rotation = [0, isWest ? 0 : Math.PI, 0];
     // An aircraft's heading is a direction on the map, but East's units already
     // stand in a frame turned about. Their models have the nose at -Z.
     const heading = (unit.rotation ?? (isWest ? 0 : Math.PI)) - Math.PI / 2 - (isWest ? 0 : Math.PI);
@@ -1313,12 +1292,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
     const matProps = { color, transparent, opacity };
 
     return (
-        <ClickableGroup
-            position={[position[0], position[1] + yOffset, position[2]]}
-            rotation={fall ? [fall * 1.9, rotation[1], fall * 2.6] : rotation as any}
-            scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
-            onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
-        >
+        <>
             <group ref={hull} name={'hull:' + unit.id}>
                 {/* Health bar, team ring and aircraft shadow blob are drawn by
                     <InstancedUnitOverlays> — one draw call each for the whole
@@ -1595,7 +1569,7 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                             </group>
                             <mesh position={[0, -1.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                                 <circleGeometry args={[19, 24]} />
-                                <meshBasicMaterial color="#94a3b8" transparent opacity={0.13} side={THREE.DoubleSide} depthWrite={false} />
+                                <meshBasicMaterial color="#94a3b8" transparent opacity={0.13} side={THREE.DoubleSide} forceSinglePass depthWrite={false} />
                             </mesh>
 
                             {/* Muzzle Flashes (Missiles/Guns) */}
@@ -2039,9 +2013,9 @@ const Unit3D = ({ unit, terrain, onCanvasClick, onUnitClick, focused, selected }
                 )}
 
             </group>
-        </ClickableGroup >
+        </>
     );
-};
+});
 
 // Smoke screen: a slowly-churning clump of soft grey billows. Deterministic
 // per-zone layout (seeded by id) so puffs don't jump between frames.
@@ -2365,7 +2339,7 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
 const MAX_UNIT_INSTANCES = 400;
 const GEO_RING_FLAT = new THREE.RingGeometry(0.89, 1, 32).rotateX(-Math.PI / 2); // slim team ring — a marker, not a hula hoop
 const GEO_BLOB_FLAT = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-const MAT_INST_RING = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+const MAT_INST_RING = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
 const MAT_INST_BLOB = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
 const MAT_INST_BAR = new THREE.MeshBasicMaterial();
 
@@ -2720,11 +2694,20 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
 // A soldier going down: he used to be a flat box in his team's colour. The model
 // has a death animation, a blast throws him first, and he sinks away at the end.
 const TOSS_TICKS = 44;
-const Fallen = ({ p }: { p: Particle }) => {
+/** Stops the clockwork of a model that keeps its pose, or starts it again */
+const hold = (o: THREE.Object3D, on: boolean) => {
+    if (on) { o.updateMatrixWorld(true); settle(o); } else delete (o as any).updateMatrixWorld;
+    o.traverse((c: any) => {
+        if (!c.isSkinnedMesh) return;
+        if (on) { c.skeleton.update(); c.skeleton.update = () => {}; } else delete c.skeleton.update;
+    });
+};
+const Fallen = React.memo(({ p }: { p: Particle }) => {
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
-    const obj = useTintedClone(MODEL_URL.soldier, [{ materials: ['*'], color: teamTint(p.fallen!.team), strength: 0.8, rim: 0.5, skin: true }], soldierTemplate(scene));
+    const lean = leanRig(scene, animations, GRIP);
+    const obj = useTintedClone(MODEL_URL.soldier, [{ materials: ['*'], color: teamTint(p.fallen!.team), strength: 0.8, rim: 0.5, skin: true }], lean.scene);
     const rig = useRef<THREE.Group>(null!), tumble = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(animations, rig);
+    const { actions } = useAnimations(lean.clips, rig);
     useEffect(() => {
         const a = actions['CharacterArmature|Death'];
         if (!a) return;
@@ -2734,22 +2717,28 @@ const Fallen = ({ p }: { p: Particle }) => {
         a.play();
         return () => { a.stop(); };
     }, [actions]);
+    const site = useRef<THREE.Group>(null!), lies = useRef(false);
     useFrame(() => {
         const g = tumble.current;
         if (!g) return;
+        // Once he lies there he is scenery until he sinks: no matrices, no bones
+        const a = actions['CharacterArmature|Death'];
+        const rest = !!a?.paused && p.life > 70 && FALLEN_LIFE - p.life > TOSS_TICKS;
+        if (rest !== lies.current) { lies.current = rest; hold(site.current, rest); }
+        if (rest) return;
         const t = Math.min(1, (FALLEN_LIFE - p.life) / TOSS_TICKS);
         g.position.y = (p.toss ? 4 * p.toss * t * (1 - t) : 0) - Math.max(0, 1 - p.life / 70) * 7;
         g.rotation.x = p.toss ? -t * Math.PI * 2 : 0; // one somersault, back on his feet as the fall ends
     });
     const scale = SOLDIER_SCALE * (p.fallen!.type === UnitType.SPECIAL_FORCES ? 1.18 : 1);
     return (
-        <group position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]} rotation={[0, Math.PI / 2 - (p.rot ?? 0), 0]}>
+        <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]} rotation={[0, Math.PI / 2 - (p.rot ?? 0), 0]}>
             <group ref={tumble}>
                 <group ref={rig} scale={scale}><primitive object={obj} /></group>
             </group>
         </group>
     );
-};
+});
 
 // What a dead vehicle leaves: its own model, burnt black, off its springs, the
 // turret unseated. They used to be two boxes and a tube whatever had died.
@@ -2763,11 +2752,12 @@ const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw
 };
 const CHARRED: TintRule[] = [{ materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 }];
 const HulkTank = ({ seed }: { seed: number }) => {
-    const { animations } = useGLTF(MODEL_URL.tank);
-    const obj = useTintedClone(MODEL_URL.tank, CHARRED);
+    const { scene, animations } = useGLTF(MODEL_URL.tank);
+    const lean = leanRig(scene, animations);
+    const obj = useTintedClone(MODEL_URL.tank, CHARRED, lean.scene);
     const head = useTurret(obj, TANK_GUN, TANK_PIVOT);
     const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(animations, group);
+    const { actions } = useAnimations(lean.clips, group);
     useEffect(() => {
         const a = actions['TankArmature|Tank_Forward']; // the tracks need a pose
         if (a) { a.play(); a.paused = true; }
@@ -2882,7 +2872,7 @@ const RepairMarker = () => {
         }
     });
     return (
-        <group ref={ref} position={[0, 28, 0]}>
+        <group ref={ref} position={[0, 28, 0]} userData={{ moves: true }}>
             {/* Wrench: open ring head + angled handle */}
             <mesh rotation={[0, 0, Math.PI / 4]}>
                 <torusGeometry args={[3, 1.1, 6, 12, Math.PI * 1.5]} />
@@ -3002,7 +2992,7 @@ const BridgePosts = ({ width, height }: { width: number, height: number }) => {
         m.count = i;
         m.instanceMatrix.needsUpdate = true;
     }, [width, height, n]);
-    return <instancedMesh ref={ref} args={[GEO_POST, MAT_POST, n * 2]} castShadow frustumCulled={false} />;
+    return <instancedMesh ref={ref} args={[GEO_POST, MAT_POST, n * 2]} castShadow customDepthMaterial={DEPTH.instanced} frustumCulled={false} />;
 };
 
 // Boulders belong to their country: field stone, concrete, sandstone, slate
@@ -3546,7 +3536,14 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
 // does not hang in the air.
 const TerrainItemInner = (props: TerrainItemProps) => {
     const { item } = props;
-    if (item.type === 'hill' || item.type === 'bridge') return <TerrainItemBody {...props} />;
+    if (item.type === 'hill') return <TerrainItemBody {...props} />;
+    // A wreck is a vehicle's model, and sinks at the end: it stays its own object
+    if (item.type === 'wreck') return <Seated {...props} />;
+    return <Baked><Seated {...props} /></Baked>;
+};
+const Seated = (props: TerrainItemProps) => {
+    const { item } = props;
+    if (item.type === 'bridge') return <TerrainItemBody {...props} />;
     let y = lift(item.x, item.y);
     if (item.type === 'building') {
         const w = (item.width || 30) / 2, d = (item.height || 30) / 2;
@@ -3579,6 +3576,28 @@ const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
 // their final sink (last 300 ticks); trees never read it.
 const renderedHealth = (t: TerrainObject) =>
     t.type === 'tree' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
+
+// The engine changes the ground in place, and this renders with every tick: two
+// hundred items are looked over here for less than React needs to do nothing.
+const useTerrainNews = (terrain: TerrainObject[]): number => {
+    const seen = useRef<{ list: TerrainObject[], was: unknown[], news: number }>({ list: [], was: [], news: 0 }).current;
+    let changed = seen.list !== terrain || seen.was.length !== terrain.length * 6;
+    if (changed) { seen.list = terrain; seen.was = new Array(terrain.length * 6); }
+    for (let i = 0, k = 0; i < terrain.length; i++, k += 6) {
+        const t = terrain[i], w = seen.was, health = renderedHealth(t), men = t.garrisonUnits?.length ?? 0, kind = t.breach ? 'breach' : t.type;
+        if (w[k] === t && w[k + 1] === t.state && w[k + 2] === health && w[k + 3] === t.occupant && w[k + 4] === men && w[k + 5] === kind) continue;
+        w[k] = t; w[k + 1] = t.state; w[k + 2] = health; w[k + 3] = t.occupant; w[k + 4] = men; w[k + 5] = kind;
+        changed = true;
+    }
+    if (changed) seen.news++;
+    return seen.news;
+};
+const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain: TerrainObject[], news: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }) => <>
+    {terrain.map(t => {
+        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway and Landmarks
+        return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
+    })}
+</>);
 
 const Flyover3D = ({ fly }: { fly: any }) => {
     const altitude = 120; // Plane flight height
@@ -3933,7 +3952,7 @@ const GEO_GRASS_TUFT = (() => {
     return mergeBufferGeometries([a, b]) ?? a;
 })();
 const MAT_GRASS_TUFT = new THREE.MeshStandardMaterial({
-    map: grassTuftTexture(), transparent: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1,
+    map: grassTuftTexture(), transparent: true, alphaTest: 0.42, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1,
 });
 
 // Static instanced ground scatter: grass tufts (countryside) / dry shrubs (desert)
@@ -4148,11 +4167,12 @@ const FinaleCam = ({ loser, terrain, controls }: { loser: Team | null, terrain: 
     const { camera } = useThree();
     const from = useRef<{ pos: THREE.Vector3, rot: THREE.Quaternion, fov: number, t: number, a: number } | null>(null);
     const goal = useMemo(() => ({ pos: new THREE.Vector3(), rot: new THREE.Quaternion(), m: new THREE.Matrix4() }), []);
-    useFrame((_, dt) => {
+    useFrame(({ invalidate }, dt) => {
         if (!loser) { from.current = null; return; }
         const cam = camera as THREE.PerspectiveCamera;
         const inward = loser === Team.WEST ? 1 : -1, x = loser === Team.WEST ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT;
         const f = from.current ??= { pos: cam.position.clone(), rot: cam.quaternion.clone(), fov: cam.fov, t: 0, a: clearAngle(terrain, x, inward) };
+        if (f.t < 4) invalidate();
         f.t += Math.min(dt, 0.25); // a slow machine sees fewer pictures, not a camera that arrives too late
         if (controls.current) controls.current.enabled = false;
         const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -4186,9 +4206,10 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     const arm = useRef(74);
     const spot = useRef<THREE.Mesh>(null!);
     const tmp = useMemo(() => ({ dir: new THREE.Vector3(), pos: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() }), []);
-    useFrame((_, dt) => {
+    useFrame(({ invalidate }, dt) => {
         const c = chase.current, ctl = controls.current, g = glide.current;
         if (!ctl) return;
+        if (c || left.current) invalidate(); // he looks about, and the view glides, between ticks too
         const from = () => { g.t = 0; g.pos.copy(cam.position); g.rot.copy(cam.quaternion); };
         const place = (pos: THREE.Vector3, rot: THREE.Quaternion, secs: number, fov: number) => {
             g.t = Math.min(1, g.t + Math.min(0.05, dt) / secs);
@@ -4248,6 +4269,30 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
             <meshBasicMaterial color="#fbbf24" transparent opacity={0.85} depthWrite={false} depthTest={false} toneMapped={false} />
         </mesh>
     );
+};
+
+// The picture is drawn on demand: once for every time the scene is rendered, which
+// the tick does while the battle runs, and whenever the camera moves (OrbitControls
+// asks for its own frames). Behind the menu, on pause and under the end screen
+// nothing moves, and nothing is drawn: those used to cost as much as a battle.
+// Whatever moves in useFrame without a tick has to call `invalidate` itself.
+const Redraw = () => {
+    const invalidate = useThree(s => s.invalidate);
+    // With the commit, not after the paint: an effect that waits misses the next frame on a busy machine
+    useLayoutEffect(() => { invalidate(); });
+    // A canvas that is new (or swapped under a pause) has its light and its view to settle
+    useEffect(() => { invalidate(60); }, [invalidate]);
+    return null;
+};
+// The scene's clock stands still while nothing is drawn, so water and flags go on
+// where they were, instead of getting a whole pause as one step.
+const steadyClock = (clock: THREE.Clock) => {
+    clock.getDelta = () => {
+        const now = performance.now(), dt = Math.min(0.25, Math.max(0, (now - clock.oldTime) / 1000));
+        clock.oldTime = now;
+        clock.elapsedTime += dt;
+        return dt;
+    };
 };
 
 export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
@@ -4348,7 +4393,13 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     // every render, so the warning came every frame, and in dev Vite forwards
     // it to the server, which kept networkidle-based e2e waits from settling.
     return (
-        <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: FOV, near: 1, far: 6000 }} gl={{ toneMappingExposure: 1.12 }} onCreated={(s) => { (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
+        <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: FOV, near: 1, far: 6000 }} frameloop="demand"
+            // With the effects on, the picture reaches the canvas as one flat copy: smoothing
+            // and a depth buffer there are memory nobody uses (the composer has its own)
+            gl={{ toneMappingExposure: 1.12, antialias: fx === 'low', depth: fx === 'low' }}
+            onCreated={(s) => { steadyClock(s.clock); s.scene.matrixAutoUpdate = false; // it never moves, see ShakeRig
+                (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
+            <Redraw />
             {/* Before everything that reads the weather: it sets the light of this frame */}
             <Atmosphere weather={weather} mapType={mapType} particles={particles} />
             {/* Framing extras are the first thing to go on a weak GPU: the dome
@@ -4362,13 +4413,14 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             {airless(mapType) && <MoonSky />}
 
             <ShakeRig shake={shake}>
+              <SceneryLayer>
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />
                 <GroundScatter mapType={mapType} terrain={terrain} />
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
                 {/* Dirt roads leading up to each bridge */}
                 {terrain.filter(t => t.type === 'bridge' && !t.breach).map(b => (
-                    <mesh key={'road-' + b.id} position={[b.x, 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <mesh key={'road-' + b.id} position={[b.x, 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-0.6}>
                         <planeGeometry args={[(b.width || 85) + 240, (b.height || 40) * 0.6]} />
                         <meshStandardMaterial
                             color={mapType === MapType.URBAN ? '#3f3f46' : mapType === MapType.DESERT ? '#a16207' : mapType === MapType.WINTER ? '#9fb0bc' : mapType === MapType.VOLCANO ? '#6a5d56' : mapType === MapType.MOON ? '#94959a' : '#6b4f2a'}
@@ -4388,12 +4440,9 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} terrain={terrain} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
                 {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
-                {terrain.map(t => {
-                    if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway and Landmarks
-                    return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
-                })}
+                <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
 
-                {units.map(u => <Unit3D key={u.id} unit={u} terrain={terrain} onCanvasClick={onCanvasClick} onUnitClick={onUnitClick} focused={focusIds?.includes(u.id)} selected={selectedIds?.includes(u.id)} />)}
+                {units.map(u => <Unit3D key={u.id} unit={u} onCanvasClick={onCanvasClick} onUnitClick={onUnitClick} focused={focusIds?.includes(u.id)} selected={selectedIds?.includes(u.id)} />)}
 
                 {projectiles.map(p => p.isMissile ? <Projectile3D key={p.id} proj={p} /> : null)}
                 <InstancedProjectiles projectiles={projectiles} />
@@ -4413,6 +4462,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {smokes?.map(s => <SmokeCloud3D key={s.id} smoke={s} />)}
 
                 {crates?.map(c => <SupplyCrate3D key={c.id} crate={c} />)}
+              </SceneryLayer>
             </ShakeRig>
 
             {/* Camera can tilt and swing across the front 180° arc, but never

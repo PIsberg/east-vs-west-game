@@ -71,5 +71,32 @@ Long matches once leaked ~8 bone textures per unit death; `useTintedClone`
 now disposes the skeleton, while geometry and materials stay shared with the
 template and must NOT be disposed. Tint rules use `'*'` to match the pack's
 single atlas material; `tintedMaterial` caches so a side shares one material.
-Merging the soldier's four skinned meshes is unsafe (each skin bakes its own
-node scale into its bind matrices) and is guarded against out-of-range bones.
+`leanRig` in `components/rig.ts` turns the soldier's four and the tank's seven
+skinned meshes into one each. Their skins differ by a constant matrix hidden in
+the bind matrices, so that is baked into the vertices first; binding them to one
+skeleton as they come tears the model apart.
+
+## Drawn on demand
+
+The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per
+render of the scene, so a paused battle, the menu and the end screen draw nothing.
+
+Whatever moves in `useFrame` without a tick (camera shake, shell shock, the
+finale and driver cameras) must call `invalidate()` itself, or a pause freezes it
+half way. See [[game-loop#The tick loop]] for what causes the renders.
+
+## Baked scenery
+
+`<Baked>` in `components/Scenery.tsx` copies static meshes into a few shared
+buffers, one per kind of material, and hides the originals, which clicks still hit.
+
+It bakes again on every render, so it belongs under something memoized. Groups
+with `userData.moves` are left out and drawn by themselves.
+
+## A unit's body
+
+`Unit3D` moves with every tick; the model inside, `UnitBody`, is memoized on the
+string `looksOf(unit)` and renders only when that changes.
+
+A field read while rendering the body has to be named in `looksOf`. `CALM` lists
+the unit types this applies to; the rest have parts that run on the clock.

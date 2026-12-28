@@ -5,7 +5,7 @@ import { MapType, TerrainObject } from '../types';
 import { CARS, GOLD_CARS, SACKS_PER_WAGON, GoldTrain, Rail, railX } from '../goldTrain';
 import { Channel, channelsOf, ribbon } from './River';
 import { countryHeight, TUNNEL } from './Landscape';
-import { Kit, type V3 } from './kit';
+import { DEPTH, Kit, type V3 } from './kit';
 import { mergeBufferGeometries } from 'three-stdlib';
 
 // ── Building blocks ─────────────────────────────────────────────────────────
@@ -109,7 +109,7 @@ const AXLES: { car: number; z: number; r: number }[] = [
 ];
 const RAIL_TOP = 2.3;
 
-export const Train = ({ trainRef }: { trainRef: React.MutableRefObject<GoldTrain | null> }) => {
+export const Train = React.memo(({ trainRef }: { trainRef: React.MutableRefObject<GoldTrain | null> }) => {
     const root = useRef<THREE.Group>(null!);
     const cars = useRef<(THREE.Group | null)[]>([]);
     const loads = useRef<(THREE.Mesh | null)[]>([]);
@@ -161,10 +161,10 @@ export const Train = ({ trainRef }: { trainRef: React.MutableRefObject<GoldTrain
                     {c.kind === 'engine' && [0, 1].map(k => <mesh key={k} ref={el => { rods.current[k] = el; }} geometry={GEO_ROD} material={MAT_ROD} frustumCulled={false} />)}
                 </group>
             ))}
-            <instancedMesh ref={axles} args={[g.axle, MAT_TRAIN, AXLES.length]} frustumCulled={false} castShadow />
+            <instancedMesh ref={axles} args={[g.axle, MAT_TRAIN, AXLES.length]} frustumCulled={false} customDepthMaterial={DEPTH.instanced} castShadow />
         </group>
     );
-};
+});
 
 // What a derailment leaves: the car on its side, burnt out
 export const TrainWreck = ({ of }: { of: 'locomotive' | 'wagon' }) => {
@@ -279,7 +279,7 @@ const Many = ({ at, geo, color, shadow }: { at: THREE.Matrix4[], geo: THREE.Buff
     }, [at]);
     if (!at.length) return null;
     return (
-        <instancedMesh key={at.length} ref={ref} args={[geo, undefined as any, at.length]} frustumCulled={false} castShadow={shadow} receiveShadow>
+        <instancedMesh key={at.length} ref={ref} args={[geo, undefined as any, at.length]} frustumCulled={false} customDepthMaterial={DEPTH.instanced} castShadow={shadow} receiveShadow>
             <meshStandardMaterial vertexColors={!color} color={color ?? '#ffffff'} roughness={1} />
         </instancedMesh>
     );
