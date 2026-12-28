@@ -13,13 +13,22 @@ npm run preview    # Preview production build
 
 Headless e2e suite: `node scripts/e2e/run-all.cjs` against a running dev server, or with `--url=… --jobs=4` against a frozen build, which takes half an hour instead of the best part of an hour and lets you go on editing; test names as arguments run only those (requires `puppeteer-core` on the resolve path and Edge — same setup as the balance harness; see the runner's header for coverage and test-writing gotchas). No unit-test runner or linter is configured.
 
-**Always run `npx tsc --noEmit` before committing.** `vite build` uses esbuild, which strips types without checking them — a missing import or type error passes the build but crashes at runtime (white screen). The codebase typechecks clean; keep it that way.
+**Always run `npx tsc --noEmit` before committing.** `vite build` strips types without checking them — a missing import or type error passes the build but crashes at runtime (white screen). The codebase typechecks clean; keep it that way.
 
 Note: `vite.config.ts` sets `base: '/east-vs-west-game/'` for GitHub Pages deployment (live at https://pisberg.github.io/east-vs-west-game/).
 
 ## Environment
 
 No API keys or environment variables are required.
+
+## Dependencies
+
+- **three is held below 0.188**, because `postprocessing` 6.39.6 declares `three >=0.168 <0.188`. When that range opens up, read the 187 → 188 notes first: ambient and hemisphere lights start to reflect off standard materials, and this scene has no environment map, so expect the picture to change. Look at every map and rerun smoke27.
+- `@types/three` follows three's minor version, TypeScript keeps its `~` (its minor versions break things).
+- **Capacitor majors go through `npx cap migrate`**, and the native files must have LF line endings while it runs: its text replacements look for `\n`, and with a Windows checkout they silently match nothing. It also needs a symlink for iOS, which Windows refuses without Developer Mode; then it stops before the Android half. Read the whole diff afterwards.
+- The mobile workflow only runs on pushes to `main`. After touching `android/`, `ios/` or a Capacitor version, start it on the branch: `gh workflow run mobile-build.yml --ref <branch>`. The iOS job needs the `xcode-27` runner.
+- `vite.config.ts` marks `n8ao` as free of side effects, or 44 kB of ambient occlusion nobody switches on would ship.
+- `puppeteer-core` is not in `package.json`, and every `npm install` removes it: `npm install --no-save puppeteer-core` before the e2e suite.
 
 ## Architecture
 

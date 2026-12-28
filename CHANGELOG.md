@@ -167,6 +167,7 @@
 
 - **Fixed: taking the centre flag could freeze the game for seconds.** The flag switched on a light nobody could see, and one more light makes the graphics card rebuild every shader. Missiles, lightning and the orbital laser did the same. They now paint their glow instead.
 - **The simulation costs half as much.** Looking up who stands near a bullet built a text key for every grid cell it touched. With whole-number keys a tick went from 1.6-2.3 ms to 0.7-1.0 ms on three maps, and the same battles still play out identically.
+- **Newer engines underneath.** React, three.js, the build tools and the mobile shell are on current versions, which closes every security advisory npm knew about. The mobile apps now need Android 8 or iOS 16 (they were 7 and 15); the web game runs where it always did.
 - **Whole matches can be measured.** `scripts/match-harness.cjs` plays CPU-vs-CPU battles from start to finish in seconds and reports how close they were.
 
 ## The Daily Operation (December 2026)
