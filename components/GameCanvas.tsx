@@ -4364,10 +4364,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const breakthroughValue = ((isBoss(unit.type) ? BOSSES[unit.type].points : unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
           (counterRulesRef.current ? escalationAt(simNow()) : 1);
         const big = unit.colossus || isBoss(unit.type) || unit.type === UnitType.TANK;
-        // 50% of cost comes back; full refunds let the winning side snowball
-        // Under orders the far edge is often open, and a squad that got the half of its
-        // price for every man of it was a way to print money
-        const share = !opRef.current ? 1 : unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
+        // 50% of cost comes back; full refunds let the winning side snowball. A squad and
+        // a stick are one purchase, so each man brings back his share of it and no more
+        const share = unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
         // On the march he has gone ahead: there again in the next battle, so not paid for
         const ahead = !!opRef.current?.op.march && unit.team === Team.WEST;
         if (ahead) aheadRef.current.push(...[unit, ...(unit.passengers ?? [])].map(u => ({ type: u.type, kills: u.kills ?? 0 })));

@@ -22,7 +22,7 @@ The first team to reach **100 Points** wins.
 ### Resources
 - **Money** generates automatically over time.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
-- **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost.
+- **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost. A squad is one purchase, so each of its men brings back his share.
 
 ### War Cards
 Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, artillery that never stops, or an airship; three of those four are dealt.
