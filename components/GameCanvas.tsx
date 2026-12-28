@@ -1873,7 +1873,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const m = opRef.current;
     if (!m) return undefined;
     const { op, standing } = m;
-    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next, wave: op.endless ? m.run.wave : undefined };
+    return { id: op.id, name: op.name, goal: op.goal, note: standing.note, done: standing.done, line: baseHPRef.current[Team.WEST], lineMax: op.line, lineMin: op.lineMin, left: op.limit ? Math.max(0, op.limit - simNow() / 1000) : null, next: m.next, wave: op.endless ? m.run.wave : undefined };
   };
   const landmarkState = (): GameState['landmark'] => {
     const lm = landmarkRef.current;
@@ -4377,7 +4377,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const spared = !!opRef.current && unit.team === Team.WEST; // nothing over there to damage
         if (gameModeRef.current === 'basehp') {
           const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
-          if (!spared) baseHPRef.current[defender] = Math.max(0, baseHPRef.current[defender] - breakthroughValue);
+          // On the march a column falls back before its headquarters is gone (`lost` in operations.ts)
+          const least = defender === Team.WEST ? opRef.current?.op.lineMin ?? 0 : 0;
+          if (!spared) baseHPRef.current[defender] = Math.max(least, baseHPRef.current[defender] - breakthroughValue);
           if (baseHPRef.current[defender] <= 0 && !gameOverRef.current) setGameOver(unit.team);
         } else {
           scoreRef.current[unit.team] += breakthroughValue;

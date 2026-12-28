@@ -129,9 +129,10 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
  *  the headquarters on one side, how far along the order is on the other. */
 const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; compact: boolean }> = ({ gs, op, compact }) => {
   const secs = Math.floor(op.left ?? (gs.simNowMs ?? 0) / 1000), low = op.left !== null && op.left < 30;
-  const bar = (id: string, frac: number, background: string, right: boolean, alarm: boolean, text: string) => (
+  const bar = (id: string, frac: number, background: string, right: boolean, alarm: boolean, text: string, mark = 0) => (
     <div className={`relative flex-1 rounded-sm overflow-hidden bg-black/60 border border-white/15 ${compact ? 'h-2' : 'h-3.5'} ${alarm ? 'bar-critical' : ''}`}>
       <div data-testid={id} className="absolute inset-y-0" style={{ [right ? 'right' : 'left']: 0, width: `${Math.max(0, Math.min(1, frac)) * 100}%`, background, transition: 'width 450ms cubic-bezier(.2,.9,.3,1)' }} />
+      {mark > 0 && <div data-testid="op-falls-back" title="Down to here, and the column falls back" className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: `${mark * 100}%` }} />}
       {!compact && <span className="absolute inset-y-0 px-1.5 flex items-center font-mono score-num text-[9px] font-bold text-white/90" style={{ [right ? 'left' : 'right']: 0, textShadow: '0 1px 2px #000' }}>{text}</span>}
     </div>
   );
@@ -140,7 +141,7 @@ const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; co
     <div data-testid="op-panel" data-op={op.id} className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center rounded-lg ${compact ? 'gap-1.5 px-2 py-0.5 w-[52%]' : 'gap-3 px-3 py-1 w-[56%] max-w-[660px]'}`}
       style={{ background: 'linear-gradient(180deg, rgba(12,10,9,0.78), rgba(12,10,9,0.5))', boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}>
       <span key={op.line} data-testid="op-line" title="Your headquarters" className={`score-pop ${big} ${teamText(Team.WEST)}`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{op.line}</span>
-      {bar('op-line-bar', op.line / op.lineMax, TEAM_BAR[Team.WEST], false, op.line < op.lineMax * 0.3, `$${Math.floor(gs.money[Team.WEST])}`)}
+      {bar('op-line-bar', op.line / op.lineMax, TEAM_BAR[Team.WEST], false, op.line - (op.lineMin ?? 0) < op.lineMax * 0.3, `$${Math.floor(gs.money[Team.WEST])}`, (op.lineMin ?? 0) / op.lineMax)}
       <div className="flex flex-col items-center leading-none">
         <span data-testid="op-clock" className={`font-mono score-num font-bold ${low ? 'text-red-400' : 'text-stone-200'} ${compact ? 'text-[10px]' : 'text-sm'}`}>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
         {!compact && <span className="font-display uppercase tracking-[0.18em] text-[9px] mt-0.5 whitespace-nowrap text-stone-400">{op.next !== null && op.next <= 12 ? `next in ${op.next}s` : op.left !== null ? 'left' : ' '}</span>}

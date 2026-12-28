@@ -75,7 +75,7 @@ export function route(seed: number): Stop[][] {
 // ── The march ───────────────────────────────────────────────────────────────
 // ── Oaths ───────────────────────────────────────────────────────────────────
 // Sworn before the first step, as many as you like, and kept to the last.
-export type OathId = 'hunted' | 'hurry' | 'walls' | 'pockets' | 'light' | 'blind';
+export type OathId = 'hunted' | 'hurry' | 'walls' | 'pockets' | 'light' | 'blind' | 'last';
 export const OATHS: Record<OathId, { name: string; icon: string; text: string }> = {
   hunted: { name: 'Hunted', icon: '🐺', text: 'Every enemy is 15% stronger' },
   hurry: { name: 'No rest', icon: '⏱️', text: 'The waves come 8 seconds sooner' },
@@ -83,10 +83,17 @@ export const OATHS: Record<OathId, { name: string; icon: string; text: string }>
   pockets: { name: 'Empty pockets', icon: '🕳️', text: 'No money comes along from one battle to the next' },
   light: { name: 'Light column', icon: '🎒', text: 'The army has 12 places instead of 18' },
   blind: { name: 'Slim pickings', icon: '🎲', text: 'Two things to choose from after a battle, not three' },
+  last: { name: 'No way back', icon: '🚫', text: 'A lost battle is the end of the march' },
 };
 const sworn = (m: March, o: OathId) => !!m.oaths?.includes(o);
 /** What the headquarters can have at most */
 export const lineOf = (m: March) => sworn(m, 'walls') ? 14 : LINE;
+/** What one battle can cost at most. Then the column falls back. Without this a broken line
+ *  was the end: 12 of 17 marches fell in one battle, from a headquarters as good as whole */
+export const WOUND = 12;
+/** They have bled as well: times what the next battle brings. Without it the second try was the
+ *  same battle with a smaller army, and nobody the computer led on normal ever came back */
+const BLED = 0.8;
 
 export interface March {
   v: 1;
@@ -175,6 +182,9 @@ export function camp(army: Veteran[]): Arrival[] {
 /** What one wave may cost at a stage, before the wave's own share. Tuned with
  *  scripts/march-harness.cjs: see there before you touch it */
 export const purseAt = (stage: number) => Math.min(3000, 520 + 440 * stage);
+/** Times all of it, bosses included: the dial `--crowd` turns. With 1 and the falling back, the
+ *  normal computer took the capital in 6 of 12 marches; with this in 4 of 12, the hard one in 7 of 12 */
+const CROWD = 1.15;
 const BOSS_HP = { gate: 0.9, [T.ZEPPELIN]: 1.2, [T.LEVIATHAN]: 1.5 };
 const FLIES: WarCardId[] = ['airwing', 'fortress', 'airship'];
 const LAST = { say: 'Their last reserves', sub: 'Nothing comes after this' };
@@ -204,7 +214,7 @@ export function battleOf(m: March): Operation | null {
   return {
     id: 'march', name: `March, stage ${stage + 1}${boss || capital ? `: ${stopName(at).toLowerCase()}` : ''}`, icon: '🥾', map, seed, level: 2, march: true,
     brief: main.sub, goal: `Beat back ${count} waves`, tip: '', stars: ['', '', ''],
-    cash: 550 + 35 * stage + m.cash, crowd: 1, income: at.twist === 'lean' ? 0.5 : 1, line: lineOf(m), lineNow: m.line,
+    cash: 550 + 35 * stage + m.cash, crowd: CROWD, income: at.twist === 'lean' ? 0.5 : 1, line: lineOf(m), lineNow: m.line, lineMin: sworn(m, 'last') ? 0 : Math.max(0, m.line - WOUND),
     trains: 80, forces: true, landmarks: true, grounded: at.twist === 'grounded', ...(at.twist === 'guns' ? { shells: 440 } : {}),
     cards: m.cards.filter(id => !moon || !FLIES.includes(id)), army: m.army.filter(v => !benched(m.army, map).includes(v)),
     wave: n => waves[n] ?? null, waves: count,
@@ -222,11 +232,14 @@ export function fought(m: March, f: Fought): March {
   const at = stopOf(m);
   if (m.phase !== 'stop' || !at || !isBattle(at.kind)) return m;
   const after = { ...m, kills: m.kills + f.kills, sec: m.sec + f.sec, alarm: 1 };
-  if (!f.won) return { ...after, phase: 'over', won: false, line: 0, army: [] };
+  if (!f.won && f.line <= 0) return { ...after, phase: 'over', won: false, line: 0, army: [] };
   const all = [...f.army.filter(v => canMarch(v.type)), ...benched(m.army, at.map!)], army = best(all, m.places);
   const left = all.length - army.length;
+  const on = { ...after, line: Math.max(1, Math.min(lineOf(m), f.line)), cash: sworn(m, 'pockets') ? 0 : Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army };
+  // Driven back to where the road forks: nothing gained, and every way is open again
+  if (!f.won) return { ...on, alarm: BLED, phase: 'road', stage: m.stage - 1, been: m.been.slice(0, -1), said: `Driven back. ${army.length ? `${army.length} got away` : 'Nobody got away but the staff'}, and the headquarters is down to ${on.line}.` };
   return {
-    ...after, line: Math.max(1, Math.min(lineOf(m), f.line)), cash: sworn(m, 'pockets') ? 0 : Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army,
+    ...on,
     phase: at.kind === 'capital' ? 'over' : 'spoils', ...(at.kind === 'capital' ? { won: true } : {}),
     said: left ? `${army.length} march on. There was no room for ${left} more, who stay as the garrison.` : army.length ? `${army.length} march on.` : 'Nobody is left to march on but the staff.',
   };

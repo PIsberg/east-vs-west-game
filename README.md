@@ -60,11 +60,11 @@ Under the ten operations is one without a last wave, on any of the seven battlef
 ### The Long March
 Eight stages to their capital, on the menu beside the Special Operations. You choose the road: every stop shows the ground, who holds it and what is hard about it, and leads on to two others. Battles are fought like Special Operations, in waves. What makes it a march is what comes along:
 - **Your army.** Whoever survives a battle marches into the next, with the rank he has earned. So does whoever crosses their edge of the field; he is not paid for, he has gone ahead. An army has 18 places, a machine takes three of them and a man one. When there are too many, the best march on. Bunkers, Tesla coils, boats and mines stay where they are.
-- **One headquarters.** It starts with 24 points and is only repaired where you are told so. When it falls, the march is over.
+- **One headquarters.** It starts with 24 points and is only repaired where you are told so. A battle costs 12 of them at most: then the column falls back with whoever got away, without spoils, to where the road forks, and has to win there or go another way, against an enemy who has bled as well (20% fewer in the next battle). When the headquarters is gone, the march is over.
 - **War Cards.** After every battle you choose one of three things: cards, money, repairs or men. A card is in play from the start of every battle that follows, so a War Chest is $400 each time.
 - **The road.** A **?** is something on the road, with a choice to make and the price said before you make it. A **depot** repairs, drills or recruits. A skull is a **hard road**: a fourth wave, one more thing against you, and a legend for whoever wins it. The gatekeeper waits halfway, with a boss.
 
-- **Oaths.** Before the first step you can swear up to six: every enemy 15% stronger, waves 8 seconds sooner, a headquarters of 14 points instead of 24, no money carried from one battle to the next, an army of 12 places instead of 18, two things to choose from after a battle instead of three. They hold to the end. The menu keeps the most oaths you took the capital under, and three earn a medal.
+- **Oaths.** Before the first step you can swear up to seven: every enemy 15% stronger, waves 8 seconds sooner, a headquarters of 14 points instead of 24, no money carried from one battle to the next, an army of 12 places instead of 18, two things to choose from after a battle instead of three, no falling back. They hold to the end. The menu keeps the most oaths you took the capital under, and three earn a medal.
 
 You pick one of three companies to start with. A march is saved after every step, so you can close the page and go on another day. Landmarks and forces of nature are on.
 

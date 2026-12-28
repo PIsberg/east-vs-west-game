@@ -17,7 +17,8 @@
 - **Every battle leaves a choice**: a War Card that is in play from then on, money, repairs or men. Hard roads and the gatekeeper halfway leave legends.
 - **Nine things that can happen on the road**, from a tank in a ditch to a village with a band, each with a price that is said before you pay it. Depots repair, drill or recruit.
 - **Three companies to start with**: the Old Guard, the Iron Column and the Quiet Ones. The march is saved after every step, and taking the capital earns a medal.
-- **Six oaths** to swear before you set out, for whoever has been there: a hunted army, thin walls, empty pockets and three more. Taking the capital under three of them earns another medal.
+- **A lost battle is not a lost war.** It costs 12 of the headquarters' 24 points, and the column falls back with whoever got away to where the road forks. The enemy bled as well: the next battle is 20% smaller.
+- **Seven oaths** to swear before you set out, for whoever has been there: a hunted army, thin walls, empty pockets, no way back and three more. Taking the capital under three of them earns another medal.
 
 ## Landmarks (December 2026)
 

@@ -6,7 +6,7 @@ import { airless } from '../lunar';
 import { WAR_CARDS, type WarCardId } from '../warCards';
 import { KINDS } from '../endless';
 import { clock } from '../dailyOp';
-import { benched, COMPANIES, EVENTS, OATHS, STAGES, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
+import { benched, COMPANIES, EVENTS, OATHS, STAGES, WOUND, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
 import { MapThumb } from './MapThumb';
 import { UnitPicture } from './UnitPicture';
 import { UnitType } from '../types';
@@ -113,7 +113,7 @@ const Ahead: React.FC<{ s: Stop; army: Veteran[]; compact: boolean; onGo: () => 
       <div className={`font-sans text-stone-300 ${compact ? 'text-[10px]' : 'text-[13px]'}`}>
         {s.kind === 'depot' ? 'No battle. Repair the headquarters, drill the army or recruit.' : s.kind === 'event' ? 'No battle, as far as anybody knows.'
           : s.kind === 'capital' ? 'Five waves, an airship and a battleship. Nothing comes after it.'
-          : <>{s.kind === 'boss' ? 'Four waves, and something very large among them. ' : ''}<strong className="text-stone-100">{KINDS[s.foe!].say}.</strong> {airless(s.map!) ? KINDS[s.foe!].moon ?? KINDS[s.foe!].sub : KINDS[s.foe!].sub}.</>}
+          : <>{s.kind === 'boss' ? 'Four waves, and something very large among them. If it gets through, the battle is lost. ' : ''}<strong className="text-stone-100">{KINDS[s.foe!].say}.</strong> {airless(s.map!) ? KINDS[s.foe!].moon ?? KINDS[s.foe!].sub : KINDS[s.foe!].sub}.</>}
         {s.twist && <span className="block text-red-300"><strong>{TWISTS[s.twist].name}:</strong> {(airless(s.map!) && TWISTS[s.twist].moon) || TWISTS[s.twist].text}. Worth a legend, if there is one left.</span>}
         {s.map && benched(army, s.map).length > 0 && <span className="block text-amber-200">{benched(army, s.map).length} of yours cannot fight without air. They wait behind and are back afterwards.</span>}
       </div>
@@ -133,10 +133,10 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
         <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <h2 className={`font-display hud-title font-bold uppercase tracking-[0.2em] leading-none ${compact ? 'text-sm' : 'text-2xl'}`}>The Long March</h2>
-            {!compact && <p className="font-sans text-sm text-stone-300 mt-1">One headquarters, one deck and one army, all the way to their capital. Whoever survives marches on.</p>}
+            {!compact && <p className="font-sans text-sm text-stone-300 mt-1">One headquarters, one deck and one army, all the way to their capital. Whoever survives marches on. A lost battle costs the headquarters {WOUND} points.</p>}
           </div>
           {m.phase !== 'company' && <>
-            <span data-testid="march-line" data-line={m.line} title="What is left of your headquarters. It is only repaired where you are told so" className="flex items-center gap-2 whitespace-nowrap font-display font-bold text-blue-300">
+            <span data-testid="march-line" data-line={m.line} title="What is left of your headquarters. It is only repaired where you are told so, and a lost battle costs 12 points" className="flex items-center gap-2 whitespace-nowrap font-display font-bold text-blue-300">
               <span className={compact ? 'text-xs' : 'text-lg'}>🏠 {m.line}/{line}</span>
               <span className={`block h-2.5 rounded-sm bg-black border border-white/20 overflow-hidden ${compact ? 'w-14' : 'w-28'}`}><span className={`block h-full ${m.line <= line / 3 ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${m.line / line * 100}%` }} /></span>
             </span>
@@ -159,7 +159,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
             ))}
           </div>
           <div className={title}>Swear an oath first, or several{oaths.length > 0 && <span className="text-orange-300 normal-case tracking-normal">: {oaths.length} sworn, three earn a medal</span>}</div>
-          <div className={`grid grid-cols-3 lg:grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+          <div className={`grid grid-cols-4 lg:grid-cols-7 ${compact ? 'gap-1' : 'gap-2'}`}>
             {(Object.keys(OATHS) as OathId[]).map(o => {
               const on = oaths.includes(o);
               return (
@@ -215,6 +215,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           </div>
         )}
         {!!m.oaths?.length && m.phase !== 'over' && <p data-testid="march-oaths" className={`${text} text-orange-200`}>{m.oaths.map(o => <span key={o} title={OATHS[o].text} className="mr-3 whitespace-nowrap">{OATHS[o].icon} {OATHS[o].name}</span>)}</p>}
+        {m.alarm < 0.99 && m.phase !== 'over' && <p data-testid="march-alarm" className={`${text} text-emerald-300`}>They have bled as well: the next enemy is {Math.round((1 - m.alarm) * 100)}% weaker.</p>}
         {m.alarm > 1.01 && m.phase !== 'over' && <p data-testid="march-alarm" className={`${text} text-red-300`}>They know you are coming: the next enemy is {Math.round((m.alarm - 1) * 100)}% stronger.</p>}
       </div>
     </div>
@@ -224,7 +225,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
 /** The end screen's half of a battle on the way */
 export const MarchResult: React.FC<{ march: March; compact: boolean }> = ({ march: m, compact }) => (
   <div data-testid="march-result" data-phase={m.phase} className={`w-full rounded-lg border border-amber-500/60 bg-amber-950/30 ${compact ? 'px-2 py-1' : 'px-4 py-3'}`}>
-    <span className="block font-display text-[10px] uppercase tracking-[0.15em] text-amber-400">The Long March, stage {m.stage + 1} of {STAGES}</span>
+    <span className="block font-display text-[10px] uppercase tracking-[0.15em] text-amber-400">The Long March, stage {m.phase === 'road' ? m.stage + 2 : m.stage + 1} of {STAGES}</span>
     {m.phase === 'over' && !m.won ? <span className="block font-sans text-sm text-stone-100">The march ends here.</span> : <>
       <span className="block font-sans text-sm text-stone-100">{m.won ? 'Their capital is yours.' : m.said}</span>
       <Column army={m.army} compact className="mt-1.5" />

@@ -86,6 +86,7 @@ export interface Operation {
   // A battle on the Long March (march.ts): what the column brings along
   march?: boolean;
   lineNow?: number;                // what is left of the headquarters; all of it if left out
+  lineMin?: number;                // down to this the column falls back and the battle is lost, the headquarters is not; 0 if left out
   cards?: WarCardId[];             // the West's, in play from the start
   army?: { type: UnitType; kills: number }[];
   landmarks?: boolean;             // the map has its landmark (landmarks.ts)
@@ -107,6 +108,7 @@ const truck = (k: number, after: number, sub: string, raid: Group[]): Wave => ({
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
 const lost = (s: Sight, op: Operation): Verdict | undefined => s.line <= 0 ? { won: false, stars: 0, why: 'The headquarters has fallen' }
+  : s.line <= (op.lineMin ?? 0) ? { won: false, stars: 0, why: 'The column falls back' }
   : op.limit && s.sec >= op.limit ? { won: false, stars: 0, why: 'Time is up' } : undefined;
 const foes = (s: Sight) => s.men.filter(m => m.team === Team.EAST && m.type !== T.MINE_TANK && m.type !== T.MINE_PERSONAL);
 /** Everything has been sent and nothing of it is left */

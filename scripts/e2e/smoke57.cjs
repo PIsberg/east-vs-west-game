@@ -9,6 +9,9 @@
  *     East holds too.
  *   - A headquarters that is whole again in the next battle, or a defeat that is not
  *     the end of the march.
+ *   - A lost battle that takes the whole headquarters with it, so that nothing the
+ *     column did before counts; one that costs nothing, or blows the building up; a
+ *     column that falls back and is not asked for its road again.
  *   - Survivors, whoever sits in a jeep or crossed the far edge left behind; bunkers
  *     that march; money back for a man who is there again in the next battle.
  *   - An oath that binds nobody, one that is forgotten on the way, or a medal for
@@ -88,7 +91,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       const m0 = M.enlist(M.newMarch(4), 'guard', oaths), b0 = M.goTo(m0, 0), op = M.battleOf(b0);
       const won = M.fought(b0, { won: true, line: m0.line - 5, cash: 400, army: crowd, kills: 0, sec: 0 });
       const worth = n => op.wave(n).send.reduce((s, g) => s + (g.n ?? 1) * (g.hp ?? 1), 0);
-      return { line: m0.line, cash: won.cash, army: won.army.length, spoils: M.spoils(won).length, whole: M.decide({ ...won, phase: 'stop', stage: 2, been: (() => { const r = M.route(4), row = r[2].findIndex(x => x.kind === 'depot'); return [0, 0, row]; })() }, 0).line, foes: worth(0) + worth(1) + worth(2), pace: op.wave(1).after };
+      return { line: m0.line, cash: won.cash, army: won.army.length, spoils: M.spoils(won).length, whole: M.decide({ ...won, phase: 'stop', stage: 2, been: (() => { const r = M.route(4), row = r[2].findIndex(x => x.kind === 'depot'); return [0, 0, row]; })() }, 0).line, foes: worth(0) + worth(1) + worth(2), pace: op.wave(1).after, floor: op.lineMin };
     };
     const free = under([]), bound = Object.fromEntries(Object.keys(M.OATHS).map(o => [o, under([o])]));
     return { free, bound, bad: bad.slice(0, 8), kinds, junk, kept: on.army.length, worst: Math.min(...on.army.map(v => v.kills)), concrete: on.army.some(v => v.type === 'BUNKER'), line: on.line };
@@ -98,8 +101,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(rules.kept === 18 && rules.worst === 12 && !rules.concrete && rules.line === 24, `who marches on: ${JSON.stringify(rules)}`);
 
   const { free, bound } = rules, changes = Object.entries(bound).map(([o, r]) => o + ':' + Object.keys(r).filter(k => r[k] !== free[k]).join('+')).join(' ');
-  check(changes === 'hunted:foes hurry:pace walls:line+whole pockets:cash light:army blind:spoils', `what the oaths change: ${changes}, ${JSON.stringify(rules)}`);
-  check(free.whole === 24 && bound.walls.line === 14 && bound.walls.whole === 14 && bound.light.army === 12 && bound.blind.spoils === 2 && bound.pockets.cash === 0 && bound.hunted.foes > free.foes, `the oaths: ${JSON.stringify(bound)}`);
+  check(changes === 'hunted:foes hurry:pace walls:line+whole+floor pockets:cash light:army blind:spoils last:floor', `what the oaths change: ${changes}, ${JSON.stringify(rules)}`);
+  check(free.whole === 24 && bound.walls.line === 14 && bound.walls.whole === 14 && bound.light.army === 12 && bound.blind.spoils === 2 && bound.pockets.cash === 0 && free.floor === 12 && bound.last.floor === 0 && bound.hunted.foes > free.foes, `the oaths: ${JSON.stringify(bound)}`);
 
   // ── From the menu into the first battle, under one oath and one thought better of ──
   await click('[data-testid=march-btn]');
@@ -162,11 +165,34 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await inBattle();
   const second = out.second = await p.evaluate(() => ({ line: op().line, column: op().column.length }));
   check(second.line === 7 && second.column === 2, `the second battle begins with ${JSON.stringify(second)}`);
-  // Lost once is lost
+  // With seven points there is nothing to fall back to
   await p.evaluate(() => { for (let n = 0; n < 60 && !go(0).decided; n++) { for (let k = 0; k < 4; k++) __ewDebug.spawn('EAST', 'TANK', 25, 180 + k * 50); go(60); } });
   await p.waitForSelector('[data-testid=march-result]');
   const fell = out.fell = await p.evaluate(() => ({ phase: __ewMarch.loadMarch().phase, won: __ewMarch.loadMarch().won, log: __ewMarch.loadMarchLog(), ops: localStorage.getItem('ewv-operations') }));
   check(fell.phase === 'over' && fell.won === false && fell.log.tries === 1 && fell.log.best === 1 && !fell.ops, `after the fall: ${JSON.stringify(fell)}`);
+
+  // ── A lost battle is a wound: the largest thing there is gets through, twice ──
+  await board(`M => { const m = M.enlist(M.newMarch(8), 'guard'); return M.goTo(m, 0); }`);
+  const breach = async () => {
+    await click('[data-testid=march-go]');
+    await inBattle();
+    await p.waitForSelector('[data-testid=op-line-bar]');
+    const mark = await p.$('[data-testid=op-falls-back]') !== null;
+    const end = await p.evaluate(() => { __ewDebug.spawn('WEST', 'TANK', 90, 300); __ewDebug.spawn('EAST', 'LEVIATHAN', 3, 250); go(120); return { over: op().over, line: op().line }; });
+    await p.waitForSelector('[data-testid=march-result]');
+    const m = await saved(), said = await p.$eval('[data-testid=march-result]', n => n.textContent);
+    return { ...end, mark, said, phase: m.phase, stage: m.stage, left: m.line, foe: m.alarm, tank: m.army.some(v => v.type === 'TANK'), won: m.won, tries: await p.evaluate(() => __ewMarch.loadMarchLog().tries) };
+  };
+  const once = out.once = await breach();
+  check(once.over && !once.over.won && /falls back/.test(once.over.why) && once.line === 12 && once.left === 12 && once.phase === 'road' && once.stage === -1 && once.foe === 0.8 && once.tank && once.mark && once.tries === 1 && /stage 1/.test(once.said) && /Driven back/.test(once.said), `driven back: ${JSON.stringify(once)}`);
+  if (once.phase !== 'road') throw new Error(fails.join('; ')); // the march is over, there is no road to go back to
+  await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.evaluate(() => [...document.querySelectorAll('[data-testid=end-screen] button')].find(x => /road back/.test(x.textContent)).click())]);
+  await p.waitForSelector('[data-testid=march-board][data-phase=road]');
+  check((await p.$$('[data-testid=march-stop][data-open=true]')).length === 3, 'no three roads after being driven back from the first stage');
+  check(/20% weaker/.test(await p.$eval('[data-testid=march-alarm]', n => n.textContent)), 'nobody says that they have bled as well');
+  await click('[data-testid=march-stop][data-open=true]');
+  const twice = out.twice = await breach();
+  check(twice.phase === 'over' && twice.won === false && twice.line === 0 && !twice.mark && twice.tries === 2, `driven back with nothing left to lose: ${JSON.stringify(twice)}`);
 
   // ── A stop without a battle, by the buttons ──
   await board(`M => { let m = { ...M.enlist(M.newMarch(8), 'guard'), line: 5 }; for (let s = 1; s < 400; s++) { m = { ...m, seed: s }; const r = M.route(s); const row = r[2].findIndex(x => x.kind === 'depot'), b = r[1].findIndex(x => x.to.includes(row)), a = r[0].findIndex(x => x.to.includes(b)); if (row >= 0 && b >= 0 && a >= 0) return { ...m, stage: 2, been: [a, b, row], phase: 'stop' }; } }`);
