@@ -50,7 +50,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await p.goto(BASE, { waitUntil: 'load' });
   await (await p.waitForSelector('[data-testid=operations-btn]')).evaluate(n => n.click());
   const row = await p.$$eval('[data-testid=endless-map]', ns => ns.map(n => [n.dataset.map, n.querySelector('[data-testid=endless-best]')?.textContent ?? '']));
-  check(row.length === 6 && row.filter(r => r[1]).length === 1 && row.find(r => r[0] === 'WINTER')[1] === '9', `the row of fields: ${JSON.stringify(row)}`);
+  check(row.length === 7 && row.filter(r => r[1]).length === 1 && row.find(r => r[0] === 'WINTER')[1] === '9', `the row of fields: ${JSON.stringify(row)}`);
   await p.evaluate(() => document.querySelector('[data-testid=endless-map][data-map=DESERT]').click());
   await ready();
   check(await p.evaluate(() => op().id) === 'endless:DESERT', 'another field than the one picked');

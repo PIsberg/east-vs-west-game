@@ -21,6 +21,7 @@ const LOOKS: Record<MapType, { wall: string; dark: string; roof: string; pad: st
     [MapType.ARCHIPELAGO]: { wall: '#b9b39d', dark: '#7d7a69', roof: '#99957f', pad: '#8f8b79', hut: '#6d7c68', bag: '#b6a276' },
     [MapType.WINTER]: { wall: '#9aa4af', dark: '#66717d', roof: '#eef3f8', pad: '#8b97a4', hut: '#dfe7ef', bag: '#97917f' },
     [MapType.VOLCANO]: { wall: '#8d8682', dark: '#524c4a', roof: '#6d6663', pad: '#55504d', hut: '#615c54', bag: '#94836a' },
+    [MapType.MOON]: { wall: '#c9ccd3', dark: '#7b818c', roof: '#dfe1e6', pad: '#85888f', hut: '#b7bbc4', bag: '#9a9ba0' },
 };
 const PIT = '#12161b', IRON = '#3a4048', RUST = '#5b4a3f', SOOT = '#2a2624';
 

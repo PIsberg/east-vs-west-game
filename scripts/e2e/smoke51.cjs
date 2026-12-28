@@ -141,12 +141,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       __ewDebug.flatten();
       const f = now(), y = 300, inside = put('WEST', 'SOLDIER', f.a, y), beside = put('WEST', 'SOLDIER', f.a + (f.a < 400 ? 140 : -140), y);
       const full = who(inside).health;
-      while (!who(inside)?.buried && now()) go(2);
+      while (!who(inside)?.down && now()) go(2);
       const hit = who(inside);
       __ewDebug.stance('WEST', 'advance');
       go(300); const later = who(inside);
       go(600); const free = who(inside);
-      return { full, hit: hit?.health, dx: later && hit && Math.round(later.x - hit.x), then: free ? Math.round(free.x - hit.x) : null, buriedAfter: free?.buried, beside: who(beside)?.health };
+      return { full, hit: hit?.health, dx: later && hit && Math.round(later.x - hit.x), then: free ? Math.round(free.x - hit.x) : null, buriedAfter: free?.down, beside: who(beside)?.health };
     });
     check(r.hit < r.full && r.hit > 0, `under the snow: ${r.hit} of ${r.full}`);
     check(Math.abs(r.dx) <= 2, `a buried man walked ${r.dx}`);
@@ -163,7 +163,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       while (go(0).tick < f.live - 60) go(5);
       __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(2);
       const east = [150, 210, 270, 330].map(y => put('EAST', 'SOLDIER', f.a + 135, y)), west = [150, 210, 270, 330].map(y => put('WEST', 'SOLDIER', f.a - 105, y + 25));
-      while (now()) { go(2); for (const u of __ewDebug.roster()) if (u.buried) { if (east.includes(u.id)) caught.EAST.add(u.id); if (west.includes(u.id)) caught.WEST.add(u.id); } }
+      while (now()) { go(2); for (const u of __ewDebug.roster()) if (u.down) { if (east.includes(u.id)) caught.EAST.add(u.id); if (west.includes(u.id)) caught.WEST.add(u.id); } }
       return { computer: caught.EAST.size, player: caught.WEST.size };
     });
     check(r.computer === 0, `${r.computer} of 4 computer soldiers walked into the snow`);
@@ -191,7 +191,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   }
   { // Same seed, same battle, on every map: two browsers' worth of CPU against CPU
     out.same = {};
-    for (const map of ['COUNTRYSIDE', 'URBAN', 'DESERT', 'ARCHIPELAGO', 'WINTER', 'VOLCANO']) {
+    for (const map of ['COUNTRYSIDE', 'URBAN', 'DESERT', 'ARCHIPELAGO', 'WINTER', 'VOLCANO', 'MOON']) {
       const runs = await Promise.all([0, 1].map(async () => {
         const ctx = await b.createBrowserContext(), p = await ctx.newPage();
         p.on('pageerror', e => errors.push(map + ': ' + String(e).slice(0, 200)));

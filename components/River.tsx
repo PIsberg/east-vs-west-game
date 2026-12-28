@@ -6,6 +6,7 @@ import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
 import { MOOD } from './Weather';
 import { Embers, LavaFlow, LavaGlow } from './Lava';
+import { Chasm } from './Moon';
 
 // ── Channels ────────────────────────────────────────────────────────────────
 // The engine lays a river as a column of segments a little longer than the
@@ -277,6 +278,7 @@ const BANK: Partial<Record<MapType, { color: string; reach: number }>> = {
     [MapType.ARCHIPELAGO]: { color: '#d8bd84', reach: 24 },
     [MapType.WINTER]: { color: '#b4c6d4', reach: 16 },
     [MapType.VOLCANO]: { color: '#191211', reach: 26 },
+    [MapType.MOON]: { color: '#a5a6ab', reach: 13 },
 };
 
 // Where the straits of the archipelago open into the sea
@@ -308,7 +310,7 @@ const CityWall = ({ x, width }: { x: number, width: number }) => {
     );
 };
 
-export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: TerrainObject[], mapType: MapType }) => {
+export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { terrain: TerrainObject[], mapType: MapType, fx?: 'high' | 'low' }) => {
     const channels = channelsOf(terrain);
     const parts = useMemo(() => {
         const sea = mapType === MapType.ARCHIPELAGO, lava = mapType === MapType.VOLCANO;
@@ -343,6 +345,8 @@ export const RiverRenderer = React.memo(({ terrain, mapType }: { terrain: Terrai
                     )}
                     {p.glow ? (
                         <group name="lava"><LavaGlow geo={p.glow} /><LavaFlow geo={p.water} width={channels[i].width} /><Embers channel={channels[i]} n={150} /></group>
+                    ) : mapType === MapType.MOON ? (
+                        <Chasm channel={channels[i]} fx={fx} />
                     ) : mapType === MapType.DESERT ? (
                         <mesh geometry={p.water} renderOrder={-1} receiveShadow>
                             <meshStandardMaterial map={bedTexture('silt')} roughness={1} />

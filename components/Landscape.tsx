@@ -36,6 +36,10 @@ const vnoise = (x: number, z: number) => {
 const fbm = (x: number, z: number) => 0.58 * vnoise(x, z) + 0.28 * vnoise(x * 2.1 + 17, z * 2.1 + 9) + 0.14 * vnoise(x * 4.3 + 5, z * 4.3 + 31);
 const ridge = (x: number, z: number) => 1 - Math.abs(2 * (0.7 * vnoise(x, z) + 0.3 * vnoise(x * 2.3 + 11, z * 2.3 + 4)) - 1);
 
+// Mountains run out beside the field: cut off at its south edge they ended in a
+// cliff, which the driver of a tank could see
+const northern = (z: number) => 1 - smoothstep(0, CANVAS_HEIGHT, z);
+
 // ── Material ────────────────────────────────────────────────────────────────
 // Every piece of land samples the ground texture by world position, so a hill
 // and the turf around it are one continuous surface. aTint paints over it where
@@ -132,6 +136,7 @@ const HILL_LOOK: Record<MapType, { crown: string; mix: number; flank: string; fl
     [MapType.ARCHIPELAGO]: { crown: '#7fbf62', mix: 0.42, flank: '#1f5c30', flankMix: 0.3 },
     [MapType.WINTER]:      { crown: '#ffffff', mix: 0.6, flank: '#a9bfd2', flankMix: 0.55 },
     [MapType.VOLCANO]:     { crown: '#b09f93', mix: 0.72, flank: '#2b2120', flankMix: 0.72 },
+    [MapType.MOON]:        { crown: '#c3c4c9', mix: 0.55, flank: '#5f6066', flankMix: 0.5 },
 };
 
 const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry => {
@@ -181,7 +186,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     const urban = map === MapType.URBAN;
     const rnd = lcg(Math.abs(Math.round(hill.x * 7919 + hill.y * 104729)));
     const base = urban ? BOX.toNonIndexed() : GEO_BOULDER;
-    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : map === MapType.VOLCANO ? ['#2f2a2a', '#4a413f'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
+    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : map === MapType.VOLCANO ? ['#2f2a2a', '#4a413f'] : map === MapType.MOON ? ['#8b8c91', '#a0a1a6'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
     const parts: THREE.BufferGeometry[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     for (let i = 0; i < (urban ? 34 : 7); i++) {
@@ -246,6 +251,18 @@ const coneHeight = (x: number, z: number, channels: Channel[], rail?: Rail): num
     return volcanoHeight(rx, z, cx) < TUNNEL ? h * smoothstep(12, 36, Math.abs(x - rx)) : h;
 };
 
+// One big crater to a square of the map, somewhere in it: a bowl inside a raised rim
+const CELL = 430;
+const impacts = (x: number, z: number) => {
+    let h = 0;
+    const ix = Math.floor(x / CELL), iz = Math.floor(z / CELL);
+    for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) {
+        const r = 70 + 120 * hash(i * 3 + 1, j), k = Math.hypot(x - (i + 0.2 + 0.6 * hash(i, j)) * CELL, z - (j + 0.2 + 0.6 * hash(i, j + 77)) * CELL) / r;
+        if (k < 2.2) h = Math.max(h, r * 0.34 * (k < 1 ? Math.pow(k, 4) : Math.exp(-(k - 1) * 3.6)));
+    }
+    return h;
+};
+
 const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rail?: Rail): number => {
     const d = outside(x, z);
     if (d <= 0) return 0;
@@ -278,15 +295,21 @@ const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rai
         // Broken lava country, kept low so that nothing stands beside the mountain
         const crags = smoothstep(6, 380, d) * (10 + 74 * Math.pow(ridge(x / 210 + 7, z / 210 + 3), 1.6));
         const back = Math.max(0, 34 - z) + Math.max(0, Math.abs(x - CANVAS_WIDTH / 2) - 700) * 0.7;
-        const range = z > CANVAS_HEIGHT ? 0 : smoothstep(520, 1350, back) * (60 + 260 * Math.pow(ridge(x / 520 + 3, z / 520 + 1), 1.5));
+        const range = northern(z) * smoothstep(520, 1350, back) * (60 + 260 * Math.pow(ridge(x / 520 + 3, z / 520 + 1), 1.5));
         return Math.max((crags + range) * south * valley, coneHeight(x, z, channels, rail));
+    }
+    if (map === MapType.MOON) {
+        // Worn round by impacts: old highlands to the north, and craters everywhere
+        const back = Math.max(0, 34 - z) + Math.max(0, Math.abs(x - CANVAS_WIDTH / 2) - 700) * 0.7;
+        const high = northern(z) * smoothstep(420, 1300, back) * (70 + 420 * Math.pow(fbm(x / 520 + 9, z / 520 + 2), 1.4));
+        return (smoothstep(6, 300, d) * 26 * fbm(x / 240 + 7, z / 240 + 3) + high + smoothstep(20, 190, d) * impacts(x, z)) * south * valley;
     }
     const cold = map === MapType.WINTER;
     const roll = smoothstep(6, 380, d) * (14 + (cold ? 92 : 80) * fbm(x / 270 + 7, z / 270 + 3));
     // Mountains to the north, coming forward on the flanks
     const back = Math.max(0, 34 - z) + Math.max(0, Math.abs(x - CANVAS_WIDTH / 2) - 700) * 0.7;
     const range = smoothstep(420, 1250, back) * (110 + 640 * Math.pow(ridge(x / 560 + 3, z / 560 + 1), 1.5) * (0.55 + 0.45 * vnoise(x / 130, z / 130)));
-    return (roll + range * (z > CANVAS_HEIGHT ? 0 : 1)) * south * valley;
+    return (roll + range * northern(z)) * south * valley;
 };
 
 const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Rail): THREE.BufferGeometry => {
@@ -304,6 +327,7 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     const rock = new THREE.Color(), pale = new THREE.Color(), c = new THREE.Color();
     if (map === MapType.DESERT) { rock.set('#a3613a'); pale.set('#cf9566'); }
     else if (map === MapType.VOLCANO) { rock.set('#2b2424'); pale.set('#7d6f69'); }
+    else if (map === MapType.MOON) { rock.set('#6b6c71'); pale.set('#b4b5ba'); }
     else if (map === MapType.ARCHIPELAGO) { rock.set('#dcc490'); pale.set('#6f7466'); }
     else { rock.set(map === MapType.WINTER ? '#6d7c8f' : '#6e7480'); pale.set('#f2f6fa'); }
 

@@ -189,6 +189,7 @@ const BALLAST: Record<MapType, { stone: string; sleeper: string }> = {
     [MapType.ARCHIPELAGO]: { stone: '#a59a82', sleeper: '#54402b' },
     [MapType.WINTER]: { stone: '#8e99a6', sleeper: '#41372f' },
     [MapType.VOLCANO]: { stone: '#7a716c', sleeper: '#2f2722' },
+    [MapType.MOON]: { stone: '#a3a4a9', sleeper: '#5a606b' },
 };
 const GEO_SLEEPER = new THREE.BoxGeometry(14.5, 1, 2.8);
 const GEO_SLEEPER_FLAT = new THREE.PlaneGeometry(14.5, 2.8).rotateX(-Math.PI / 2).translate(0, 0.5, 0);

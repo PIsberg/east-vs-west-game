@@ -5,6 +5,7 @@ import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { FORCE_OF, FORCE_TEXT } from './forces';
+import { uselessOn } from './lunar';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
 import { Choice, MenuLabel, MenuPanel, Switch } from './components/MenuParts';
@@ -375,11 +376,17 @@ const App: React.FC = () => {
   // tick 150" on the first real cross-machine match).
   const effMapType = onlinePlaying ? (online!.config!.map as MapType) : drill ? DRILL_MAP : mission?.map ?? daily?.map ?? mapType;
   const effGameMode = onlinePlaying ? (online!.config!.mode as GameMode) : drill ? 'points' : mission ? 'basehp' : daily?.mode ?? gameMode;
+  // The volcano's fog is ash, and what storms on the Moon is stones
+  const weatherName = (w: string) => effMapType === MapType.VOLCANO && w === 'fog' ? 'ASH' : effMapType === MapType.MOON && w === 'storm' ? 'METEORS' : w.toUpperCase();
   // Same for the rest of what the menu decides. A daily brings its own rules
   // and must not touch the player's saved settings.
   const effCpu = mission ? AUTO ?? ('off' as const) : drill ? 'off' as const : daily ? 'normal' as const : cpuLevel;
   const effAsym = onlinePlaying ? online!.config!.asymmetry : drill || mission ? false : daily?.asymmetry ?? asym;
-  const banned = useMemo(() => mission ? { [Team.WEST]: notHere(mission), [Team.EAST]: [] } : daily ? dailySides(daily) : campaignBattle?.banned, [mission, daily, campaignBattle]);
+  const banned = useMemo(() => {
+    const rules: Partial<Record<Team, UnitType[]>> | undefined = mission ? { [Team.WEST]: notHere(mission), [Team.EAST]: [] } : daily ? dailySides(daily) : campaignBattle?.banned;
+    const useless = uselessOn(effMapType); // what the battlefield itself rules out (the Moon has no air)
+    return useless.length ? { [Team.WEST]: [...(rules?.[Team.WEST] ?? []), ...useless], [Team.EAST]: [...(rules?.[Team.EAST] ?? []), ...useless] } : rules as Record<Team, UnitType[]> | undefined;
+  }, [mission, daily, campaignBattle, effMapType]);
 
   const playerSide = campaignBattle || daily || drill || mission ? Team.WEST : (onlineTeam ?? playerSidePref);
 
@@ -962,7 +969,7 @@ const App: React.FC = () => {
               { type: UnitType.SATELLITE, label: "SAT LASER", icon: <Satellite size={16} />, special: true },
               { type: UnitType.NUKE, label: "NUKE", icon: <Skull size={16} />, special: true },
             ] },
-          ].map(g => ({ ...g, units: g.units.filter(u => factionAllowed(team, u.type, effAsym)) }))}
+          ].map(g => ({ ...g, units: g.units.filter(u => factionAllowed(team, u.type, effAsym) && !uselessOn(effMapType).includes(u.type)) }))}
           team={team} cb={cb} compact={compact} money={money} hotkeys={team === playerSide ? HOTKEY_OF : {}}
           armed={targetingInfo?.team === team ? targetingInfo.type : null} airWait={t => AIR_OPS_UI.has(t) ? airWait : 0}
           isLocked={t => cpuTeam === team || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(t)) || (banned?.[team]?.includes(t) ?? false)}
@@ -1059,7 +1066,7 @@ const App: React.FC = () => {
           <div className={`grid grid-cols-1 items-stretch ${compact ? 'gap-1.5' : 'gap-3 lg:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)]'}`}>
             {/* The battle: where, how, against whom, go */}
             <MenuPanel compact={compact} className={`flex flex-col ${compact ? 'gap-1.5' : 'gap-3'}`}>
-              <div className={`grid grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+              <div className={`grid grid-cols-7 ${compact ? 'gap-1' : 'gap-1.5'}`}>
                 {([
                   { type: MapType.COUNTRYSIDE, label: 'Countryside', desc: 'Rivers and forests' },
                   { type: MapType.URBAN,       label: 'Urban',       desc: 'City walls and rubble' },
@@ -1067,13 +1074,14 @@ const App: React.FC = () => {
                   { type: MapType.ARCHIPELAGO, label: 'Islands',     desc: 'Channels and bridges' },
                   { type: MapType.WINTER,      label: 'Winter',      desc: 'Infantry crosses the ice' },
                   { type: MapType.VOLCANO,     label: 'Volcano',     desc: 'A river of lava, and three ways over it' },
+                  { type: MapType.MOON,        label: 'The Moon',    desc: 'No air, little weight: men leap the chasm, machines need its bridges, shells fly further' },
                 ] as const).map(m => (
                   <button
                     key={m.type} onClick={() => setMapType(m.type)} title={m.desc} aria-pressed={mapType === m.type}
                     className={`relative rounded-md border-2 overflow-hidden transition-all ${mapType === m.type ? 'border-amber-400' : 'border-transparent opacity-75 hover:opacity-100 hover:border-stone-300'}`}
                   >
                     <MapThumb map={m.type} className={`block w-full ${compact ? 'h-7' : 'h-[84px]'}`} />
-                    <span className={`absolute inset-x-0 bottom-0 font-display font-bold uppercase tracking-wider text-white bg-gradient-to-t from-black/90 to-transparent ${compact ? 'text-[9px] pt-1' : 'text-[13px] pt-4 pb-0.5'}`}>{m.label}</span>
+                    <span className={`absolute inset-x-0 bottom-0 font-display font-bold uppercase tracking-wider text-white bg-gradient-to-t from-black/90 to-transparent ${compact ? 'text-[8px] pt-1' : 'text-[12px] pt-4 pb-0.5'}`}>{m.label}</span>
                   </button>
                 ))}
               </div>
@@ -1330,12 +1338,12 @@ const App: React.FC = () => {
             )}
             {gameState.weather === 'rain'  && <div className="flex items-center gap-1 text-blue-300 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">RAIN</span></div>}
             {gameState.weather === 'snow'  && <div className="flex items-center gap-1 text-slate-200 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">SNOW</span></div>}
-            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{effMapType === MapType.VOLCANO ? 'ASH' : 'FOG'}</span></div>}
-            {gameState.weather === 'storm' && <div className="flex items-center gap-1 text-yellow-300 animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold">STORM</span></div>}
+            {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{weatherName('fog')}</span></div>}
+            {gameState.weather === 'storm' && <div className="flex items-center gap-1 text-yellow-300 animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold">{weatherName('storm')}</span></div>}
             {gameState.weather === 'clear' && gameState.weatherNext && gameState.weatherNext.type !== 'clear' && (
-              <div className="flex items-center gap-1 text-stone-400" title={`${effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'an ash cloud' : gameState.weatherNext.type} rolling in — plan around the combat penalties`}>
+              <div className="flex items-center gap-1 text-stone-400" title={effMapType === MapType.MOON ? 'A meteor shower on its way: stay off the rings' : `${weatherName(gameState.weatherNext.type).toLowerCase()} rolling in — plan around the combat penalties`}>
                 <Wind size={14} />
-                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{effMapType === MapType.VOLCANO && gameState.weatherNext.type === 'fog' ? 'ash' : gameState.weatherNext.type} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
+                <span className="text-[10px] font-display font-bold uppercase tracking-wide whitespace-nowrap">{weatherName(gameState.weatherNext.type)} in {Math.max(0, Math.ceil((gameState.weatherNext.at - (gameState.simNowMs ?? 0)) / 1000))}s</span>
               </div>
             )}
             {gameState.weather === 'clear' && !compact && (!gameState.weatherNext || gameState.weatherNext.type === 'clear') && <div className="flex items-center gap-1 opacity-0"><Wind size={14} /><span className="text-[10px] font-bold">CLEAR</span></div>}

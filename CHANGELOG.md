@@ -1,5 +1,14 @@
 # Changelog
 
+## The Moon (December 2026)
+
+- **A seventh battlefield, 384,000 km up.** A chasm runs from end to end. Men leap it wherever they stand, in one slow jump; machines have two bridges, and whoever drops one has cut the enemy's armor off from his infantry. A tank that stood on it is not coming back.
+- **There is no air, and you notice.** Helicopters, drones, gunships, paratroopers, cruise missiles, flame, napalm, smoke and gunboats are not for sale up there, to anybody. Shells climb higher and carry 35% further, so artillery owns the plain. What you hear is dull, as if through a helmet.
+- **It rains stones instead of water.** A meteor shower is announced like any other weather. Each one draws a ring first, and leaves a crater your infantry can lie in.
+- **Its force of nature is a solar flare.** Every engine in the sunlight stops for 8 seconds, with its gun. Behind hills, rocks and domes there is shade, and men on foot do not care, so a flare is when infantry goes hunting tanks.
+- The Moon is in the rotation of the Daily Operation and among the battlefields of Endless, where others stand in for what cannot fly. "World Tour" asks for seven maps now; whoever has it keeps it.
+- Mountains beside the field no longer end in a cliff at its southern edge, which a tank driver could see on every map that has them.
+
 ## Endless (December 2026)
 
 - **A battle without a last wave**, on any battlefield, under the Special Operations. Infantry, raiders, armor, aircraft, siege guns, commandos and all of it together, in a new order every time and dearer with every wave.

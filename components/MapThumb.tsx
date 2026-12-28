@@ -28,6 +28,12 @@ const SCENES: Record<MapType, { sky: [string, string]; far: string; ground: stri
     <path d="M36 8 H44 L42 13 L45 18 L39 24 Q50 28 44 34 H32 Q38 28 34 24 L40 17 L38 12Z" fill="#ff6a1c" />
     <path d="M39 9 L41 9 L40 13 L42.5 18 L37 24 Q46 28 40 34 H36 Q42 28 35.5 24 L41 17Z" fill="#ffd05a" />
   </> },
+  [MapType.MOON]: { sky: ['#020208', '#0d1020'], far: '#6f7076', ground: '#8f9095', art: <>
+    <path d="M6 5h1v1H6Z M22 3h1v1h-1Z M31 9h1v1h-1Z M46 4h1v1h-1Z M72 7h1v1h-1Z M66 12h1v1h-1Z M14 11h1v1h-1Z" fill="#fff" />
+    <circle cx="49" cy="9" r="4.6" fill="#2f6fc4" /><path d="M45.4 8 q3 -3 4.6 0 t3.4 1 q-1 3.4 -4.2 3.6 t-3.8 -4.6Z" fill="#dfeaf5" />
+    <path d="M37 19 L41 23 L36 27 L42 34 H48 L43 27 L47 23 L43 19Z" fill="#0a0b10" />
+    <ellipse cx="17" cy="27" rx="8" ry="2.6" fill="#5d5e64" /><ellipse cx="17" cy="27.8" rx="6.4" ry="1.7" fill="#b9babf" /><ellipse cx="66" cy="30" rx="5" ry="1.6" fill="#5d5e64" />
+  </> },
   [MapType.WINTER]: { sky: ['#9db9d4', '#eef5fb'], far: '#b9cbdc', ground: '#e8f0f7', art: <>
     <path d="M34 15 Q30 20 38 24 T36 34 L46 34 Q48 28 44 23 T39 15Z" fill="#b5d9ee" />
     <path d="M10 27 l4.5 -13 4.5 13Z M57 28 l4.5 -13 4.5 13Z" fill="#2f5d52" />

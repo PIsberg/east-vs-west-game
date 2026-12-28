@@ -2,7 +2,7 @@
 
 A real-time tug-of-war strategy game inspired by the classic Commodore Amiga title **[North & South](https://en.wikipedia.org/wiki/North_%26_South_(video_game))** (Infogrames, 1989). Command the West or East team, deploy units, and push to the enemy edge to claim victory! Available online here: https://pisberg.github.io/east-vs-west-game/
 
-Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Six battlefields, two win modes (**100 Points** or **Base HP**).
+Play solo against the computer (**Easy / Normal / Hard** — the hard AI counter-picks your army, invests in its economy and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Seven battlefields, two win modes (**100 Points** or **Base HP**).
 
 ![Battle on the countryside map: both armies meet at the bridges, the gold train is coming, and the sheep would rather be elsewhere](docs/screenshot-battle.png)
 
@@ -48,7 +48,7 @@ Eight battles with an order of their own, on the menu beside the Grand Campaign.
 There are no nukes, war cards or gold trains in them, except where the order is about a train. All eight won earns a medal.
 
 #### Endless
-Under the eight operations is one without a last wave, on any of the six battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
+Under the eight operations is one without a last wave, on any of the seven battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
 - Every wave is dearer than the one before. From the fifteenth on they compound, so every run ends.
 - Every fifth wave is a boss: a Zeppelin, then a Leviathan, then both. After it, 4 points of the headquarters are repaired.
 - After every third wave you are dealt a hand of **War Cards**, for as long as there are cards left. Every third hand is legends.
@@ -76,6 +76,7 @@ From 75 seconds on, and every minute and a half or so after that, the battlefiel
 | Archipelago | **Kraken**: settles beside the busiest bridge and takes it apart | Shoot it. Whoever did more of that when it leaves collects $300 |
 | Winter | **Avalanche**: a slope 190 wide comes down; whoever it catches loses half his health and is stuck in the snow for 7 seconds (vehicles: a fifth, and 4.5) | Clear the striped corridor, then shoot those who did not |
 | Volcano | **Eruption**: 14 lava bombs, each with a ring on the ground two seconds ahead, and burning ground after it | Stop short of a ring, and walk round what glows |
+| The Moon | **Solar flare**: for 8 seconds every engine in the sun stops, guns and all, and no strike aircraft or missile starts; Tesla coils reload twice as fast | Drive into the blue shade behind a hill, a rock or a dome. Men on foot carry on |
 
 Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
 
@@ -179,6 +180,7 @@ Turn them off with **Nature** on the menu. Challenges and Boot Camp are always p
 - **Bridges are destructible**: Artillery, missiles and mines collapse them — vehicles are blocked until the bridge is repaired (infantry can wade, slowly). A broken bridge shows a bobbing wrench marker: build an **Engineer** and he'll walk there and reopen it in seconds. Left alone, bridges slowly self-repair (~1 minute), so the front never stalls forever.
 - **Water Disadvantage**: Units wading in the river (not on bridge) have **-60% Range**.
 - **Volcano map — a river of lava**: Nobody fords it, on foot or on tracks, so the three crossings are the battle. The two timber bridges can be shot from under a column, and whoever is on one goes into the lava with it. The arch of rock in the middle grew there and stays. Paratroopers dropped too close burn, gunboats do not float on it, and instead of rain there are ash clouds that cut everybody's sight. The railway comes out of a tunnel in the mountain.
+- **The Moon — no air and a sixth of the weight**: A chasm splits the field from end to end. Men take a run and leap it wherever they stand; machines need one of the two bridges, and a tank whose bridge is shot from under it is gone. Artillery and mortars throw 35% further. Nothing that needs air is for sale: no helicopters, drones, gunships, paratroopers, flame, napalm or smoke (the fighter is a rocket and flies). The old craters are cover. When meteors are announced, rings on the ground show where each one will hit about a second later.
 - **Winter map — frozen river**: The channel is iced over. Infantry walk **straight across the ice anywhere** (slowed, and caught in the open), while vehicles still funnel over the bridges — hold the crossings or get flanked over the ice. Gunboats can't anchor in a frozen channel, and it snows instead of raining.
 - **Battlefield wear**: Supply crates splinter and fuel barrels cook off (small blast!) when caught in explosions or crushed by vehicles; tanks and jeeps leave faint tread marks. Debris and marks fade away on their own.
 - **Wrecks are cover**: A destroyed tank doesn't vanish — it burns where it died. The hulk is real terrain: your infantry duck behind it like a boulder, vehicles drive around it, and it smolders for the better part of a minute before sinking away. The battlefield ends up telling the story of the fight — and a knocked-out vehicle in a chokepoint changes the next push through it.

@@ -1,6 +1,7 @@
 import type { BossType } from './bosses';
 import type { ForceKind } from './forces';
 import type { Rail } from './goldTrain';
+import type { Leap } from './lunar';
 import type { CommanderId, Cue } from './commanders';
 
 export enum Team {
@@ -50,6 +51,7 @@ export enum MapType {
   ARCHIPELAGO = 'ARCHIPELAGO',
   WINTER = 'WINTER',
   VOLCANO = 'VOLCANO',
+  MOON = 'MOON',
 }
 
 export enum UnitState {
@@ -76,7 +78,8 @@ export interface TerrainObject {
   health?: number; // Burn time or durability
   frozen?: boolean; // river segment iced over (Winter): infantry cross anywhere, boats can't anchor
   lava?: boolean;   // river of lava (Volcano): nobody fords it, whoever ends up in it burns, boats can't anchor
-  natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks
+  chasm?: boolean;  // a gap in the ground (Moon): men leap it, machines need a bridge, whoever is over it without one falls
+  natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks. Or a crater older than the war
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
@@ -119,7 +122,9 @@ export interface Unit {
   coverDuration?: number; // How long to stay
   lastCoverId?: string | null; // Don't reuse same cover immediately
   isOnHill?: boolean;
-  buriedUntil?: number; // under an avalanche: neither moves nor shoots until then (sim ms)
+  downUntil?: number; // under an avalanche, or its engine killed by a solar flare: neither moves nor shoots until then (sim ms)
+  leap?: Leap;          // in the air over a chasm (lunar.ts)
+  falling?: number;     // ticks since it went into one
   suppressedUntil?: number; // under fire: keeps its head down (slower, shoots worse)
   squadId?: string;
   planeAltitudeAtDrop?: number;
@@ -213,6 +218,7 @@ export interface Particle {
   isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
+  isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
   fallen?: { type: UnitType; team: Team };
   toss?: number;

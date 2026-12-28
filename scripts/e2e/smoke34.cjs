@@ -60,7 +60,7 @@ const DAY = 86400000;
   check(year.every((y, i) => y.op.no === i + 1), 'days are not numbered 1, 2, 3...');
   check(new Set(year.map(y => y.op.seed)).size === 365, 'two days share a seed');
   const maps = {}; year.forEach(y => { maps[y.op.map] = (maps[y.op.map] || 0) + 1; });
-  check(Object.keys(maps).length === 6 && Object.values(maps).every(n => n === 60 || n === 61), `maps over a year: ${JSON.stringify(maps)}`);
+  check(Object.keys(maps).length === 7 && Object.values(maps).every(n => n === 52 || n === 53), `maps over a year: ${JSON.stringify(maps)}`);
   const twists = new Set(year.flatMap(y => y.op.twists.map(t => t.id)));
   check(twists.size === 12, `only ${twists.size} of 12 twists turn up in a year`);
   check(!year.some((y, i) => i > 1 && y.op.map === year[i - 1].op.map && y.op.map === year[i - 2].op.map), 'one map three days running');

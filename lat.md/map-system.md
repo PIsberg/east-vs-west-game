@@ -1,7 +1,7 @@
 # Map system
 
-`MapType` (`types.ts`) defines six maps — COUNTRYSIDE, URBAN, DESERT,
-ARCHIPELAGO, WINTER, VOLCANO — chosen pre-game in `App.tsx`. Terrain is generated
+`MapType` (`types.ts`) defines seven maps — COUNTRYSIDE, URBAN, DESERT,
+ARCHIPELAGO, WINTER, VOLCANO, MOON — chosen pre-game in `App.tsx`. Terrain is generated
 procedurally per map; visuals branch on `mapType` again in the renderer.
 
 ## Terrain generation
@@ -54,7 +54,16 @@ bridges and gunboats treat ice as dry land.
 
 The Volcano's `TerrainObject.lava`: nobody fords it, in either direction, and whoever ends up in it burns.
 
-`inLava(x, y)` answers for the whole engine. The place where a move is committed
+`inGulf(x, y)` answers for the whole engine. The place where a move is committed
 refuses a step into lava, so a unit gets in only when its bridge is shot from
 under it or it is dropped there. The middle crossing is `natural` and cannot be
 broken, so the map is never cut in two for good.
+
+## The chasm on the Moon
+
+The Moon's `TerrainObject.chasm`: men leap it anywhere, machines need a bridge, and whoever loses the bridge under them falls.
+
+`inGulf(x, y)` holds vehicles to the bridges as it does on the Volcano. Foot units
+get `Unit.leap` at the lip and are carried across at the top of the unit loop. The
+rules (`lunar.ts`) also say what cannot be bought where there is no air, how much
+further shells carry, and where a solar flare leaves shade.

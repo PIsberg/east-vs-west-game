@@ -41,7 +41,7 @@ const Mission: React.FC<{ op: Operation; no: number; open: boolean; log: OpLog; 
   );
 };
 
-const FIELD: Record<MapType, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter', VOLCANO: 'Volcano' };
+const FIELD: Record<MapType, string> = { COUNTRYSIDE: 'Countryside', URBAN: 'Urban', DESERT: 'Desert', ARCHIPELAGO: 'Islands', WINTER: 'Winter', VOLCANO: 'Volcano', MOON: 'The Moon' };
 /** No last wave: pick a field, and how far you got there */
 const EndlessRow: React.FC<{ log: EndlessLog; compact: boolean; onStart: (map: MapType) => void }> = ({ log, compact, onStart }) => (
   <section data-testid="endless" className={`rounded-lg border-2 border-fuchsia-500/60 bg-stone-900 flex ${compact ? 'gap-2 p-1.5' : 'gap-4 p-3'} items-center`}>
@@ -49,7 +49,7 @@ const EndlessRow: React.FC<{ log: EndlessLog; compact: boolean; onStart: (map: M
       <h3 className={`font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[11px]' : 'text-lg'}`}>♾️ Endless</h3>
       <p className={`font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[12px]'}`}>{compact ? 'No last wave. A boss every fifth, a card after every third.' : 'No last wave. Each costs them more than the one before, every fifth brings a boss, and after every third you are dealt a War Card. New ground every time.'}</p>
     </div>
-    <div className={`flex-1 grid grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+    <div className={`flex-1 grid grid-cols-7 ${compact ? 'gap-1' : 'gap-2'}`}>
       {Object.values(MapType).map(map => (
         <button key={map} data-testid="endless-map" data-map={map} onClick={() => onStart(map)} className="group relative overflow-hidden rounded border-2 border-stone-600 hover:border-fuchsia-300 transition-colors text-left">
           <MapThumb map={map} className={`w-full ${compact ? 'h-10' : 'h-20'} group-hover:scale-105 transition-transform`} />

@@ -4,6 +4,7 @@ import { shaderMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants';
 import { soundService } from '../services/audio';
+import { airless } from '../lunar';
 import { MapType, Particle } from '../types';
 
 // ── Sky, light and weather ──────────────────────────────────────────────────
@@ -37,6 +38,7 @@ export const MOOD = {
     wind: 0,    // leans the rain
     flash: 0,   // lightning, 1 at its brightest
     strikes: 0, // flashes so far, for the tests
+    flare: 0,   // the sun boiling over (Forces.tsx), 0..1
 };
 /** The ground's share of it: uniforms, because every piece of land has its own material (Landscape.tsx) */
 export const WET = { uWet: { value: 0 }, uPool: { value: new THREE.Color() }, uRainT: { value: 0 } };
@@ -61,6 +63,7 @@ const CLEAR_SKY: Record<MapType, [string, string]> = {
     [MapType.ARCHIPELAGO]: ['#6fd0e8', '#2a7fc4'],
     [MapType.WINTER]:      ['#b9cfdd', '#6d8fb4'],
     [MapType.VOLCANO]:     ['#cf9a78', '#5f5670'],
+    [MapType.MOON]:        ['#08090d', '#010103'],
 };
 // Under cloud the light comes from everywhere: less sun, so the shadows go
 // soft, and more fill, so the field stays readable. It used to be the sunny
@@ -72,7 +75,7 @@ const LOOKS: Record<Exclude<WeatherKind, 'clear'>, Look> = {
     snow:  { horizon: '#cbd5e1', zenith: '#8d9db0', cloud: '#e8edf2', sunTint: '#f3f4f8', fill: '#d3deea', sun: 1.1, ambient: 0.42, hemi: 0.62, near: 880, far: 2300, corona: 0.3, clouds: 0.8, gloom: 0.3, rain: 0, snow: 1, wind: 0.05 },
 };
 const EARTH: Record<MapType, string> = {
-    [MapType.COUNTRYSIDE]: '#3a4a1e', [MapType.URBAN]: '#3b4048', [MapType.DESERT]: '#8a5a2a', [MapType.ARCHIPELAGO]: '#2b5a3a', [MapType.WINTER]: '#9aa8b4', [MapType.VOLCANO]: '#5a3222',
+    [MapType.COUNTRYSIDE]: '#3a4a1e', [MapType.URBAN]: '#3b4048', [MapType.DESERT]: '#8a5a2a', [MapType.ARCHIPELAGO]: '#2b5a3a', [MapType.WINTER]: '#9aa8b4', [MapType.VOLCANO]: '#5a3222', [MapType.MOON]: '#5c5d62',
 };
 // Ash instead of water: over the volcano it drifts down in any weather, and the
 // clouds are brown underneath
@@ -82,13 +85,16 @@ const ASH: Record<WeatherKind, Partial<Look>> = {
     storm: { snow: 0.6, rain: 0, horizon: '#5f4f4c', zenith: '#2b2430', cloud: '#5d4c4a', fill: '#a8998f' },
     rain: {}, snow: {},
 };
+// No air: a black sky at noon, hard light, hardly any fill, and every weather is this one
+const VACUUM: Look = { ...CLEAR, horizon: CLEAR_SKY[MapType.MOON][0], zenith: CLEAR_SKY[MapType.MOON][1], sunTint: '#fffaf0', fill: '#8fa3c4', sun: 2.15, ambient: 0.3, hemi: 0.42, near: 1500, far: 4200, corona: 0.9, clouds: 0 };
 const lookOf = (weather: WeatherKind, map: MapType): Look => {
+    if (airless(map)) return VACUUM;
     const [horizon, zenith] = CLEAR_SKY[map];
     const look = weather !== 'clear' ? LOOKS[weather] : { ...CLEAR, horizon, zenith, fill: horizon };
     return map === MapType.VOLCANO ? { ...look, ...ASH[weather] } : look;
 };
 
-const NIGHT_SKY = new THREE.Color('#0b1026'), SUNSET = new THREE.Color('#ffc98a'), FLASH = new THREE.Color('#dfe8ff');
+const NIGHT_SKY = new THREE.Color('#0b1026'), SUNSET = new THREE.Color('#ffc98a'), FLASH = new THREE.Color('#dfe8ff'), FLARE = new THREE.Color('#ffc46a');
 const NUMBERS = ['sun', 'ambient', 'hemi', 'near', 'far', 'corona', 'clouds', 'gloom', 'rain', 'snow', 'wind'] as const;
 const COLORS = ['horizon', 'zenith', 'cloud', 'sunTint', 'fill'] as const;
 const CHANGE_SEC = 1.3; // the time constant: after three of these the new weather is there
@@ -123,7 +129,7 @@ export const Atmosphere = ({ weather, mapType, particles }: { weather: WeatherKi
         s.wet += ((look.rain > 0 ? 1 : 0) - s.wet) * (1 - Math.exp(-dt / (look.rain > 0 ? 3 : 9)));
 
         // Lightning: the bolts of the battle, and between them sheet lightning far off
-        if (weather === 'storm') {
+        if (weather === 'storm' && !airless(mapType)) {
             const seen = new Set<string>();
             for (const p of particles) if (p.isBolt) {
                 seen.add(p.id);
@@ -142,7 +148,7 @@ export const Atmosphere = ({ weather, mapType, particles }: { weather: WeatherKi
         const t = s.t - s.flashAt;
         const flash = s.power * (s.still ? 0.25 * Math.max(0, 1 - t) : flicker(t));
 
-        const day = getDayFactor(), noon = 0.3 + 0.7 * day;
+        const day = airless(mapType) ? 1 : getDayFactor(), noon = 0.3 + 0.7 * day;
         MOOD.horizon.copy(s.c.horizon).lerp(NIGHT_SKY, 1 - day).lerp(FLASH, flash * 0.45);
         MOOD.zenith.copy(s.c.zenith).lerp(NIGHT_SKY, 1 - day).lerp(FLASH, flash * 0.3);
         // Warm white at noon, amber in the late afternoon, neither under cloud
@@ -159,8 +165,8 @@ export const Atmosphere = ({ weather, mapType, particles }: { weather: WeatherKi
         ambient.current.intensity = s.ambient * noon + flash * 0.9;
         hemi.current.intensity = s.hemi * noon + flash * 1.1;
         hemi.current.color.copy(s.c.fill).lerp(FLASH, flash);
-        sun.current.intensity = s.sun * (0.18 + 0.82 * day);
-        sun.current.color.copy(MOOD.sun);
+        sun.current.intensity = s.sun * (0.18 + 0.82 * day) * (1 + 1.1 * MOOD.flare);
+        sun.current.color.copy(MOOD.sun).lerp(FLARE, 0.55 * MOOD.flare);
     });
 
     return (
