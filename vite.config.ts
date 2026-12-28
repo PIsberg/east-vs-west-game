@@ -13,9 +13,19 @@ export default defineConfig(() => {
       host: '0.0.0.0',
     },
     plugins: [react(), tailwindcss()],
+    build: {
+      rolldownOptions: {
+        treeshake: {
+          // Ambient occlusion we never switch on. The post-processing wrappers
+          // import it for their own N8AO component, and since it does not
+          // declare itself free of side effects, all of it would ship (44 kB).
+          moduleSideEffects: [{ test: /[\\/]node_modules[\\/]n8ao[\\/]/, sideEffects: false }],
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       }
     }
   };

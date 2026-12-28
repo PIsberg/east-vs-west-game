@@ -100,8 +100,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       go(155);
       return { dying, paid, mine: who(mine)?.health ?? 0, own: who(own)?.health ?? 0, far: who(far)?.health ?? 0, left: __ewDebug.bosses().throes.length, tank: !!who(tank) };
     });
-    await new Promise(r => setTimeout(r, 900)); // `wrecks` is from the last UI tick
-    out.death.wreck = await p.evaluate(() => __ewDebug.wrecks.filter(w => w.of === 'LEVIATHAN').length);
+    // `wrecks` is from the last UI tick, which is seconds ago on a loaded machine
+    out.death.wreck = await p.waitForFunction(() => __ewDebug.wrecks.filter(w => w.of === 'LEVIATHAN').length, { timeout: 20000 }).then(h => h.jsonValue()).catch(() => 0);
     check(out.death.dying === 1 && out.death.left === 0 && out.death.wreck >= 1, `its death: ${JSON.stringify(out.death)}`);
     check(out.death.paid === 400, `the bounty was ${out.death.paid}`);
     check(out.death.mine === 0 && out.death.own === 0 && out.death.far > 0, `the last blast: ${JSON.stringify(out.death)}`);

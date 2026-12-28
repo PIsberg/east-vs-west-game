@@ -238,7 +238,7 @@ East vs West is a loving nod to **[North & South](https://en.wikipedia.org/wiki/
 
 ## 🛠️ Run Locally
 
-**Prerequisites:** Node.js
+**Prerequisites:** Node.js 24 or newer
 
 1. Install dependencies:
    ```bash
@@ -248,5 +248,7 @@ East vs West is a loving nod to **[North & South](https://en.wikipedia.org/wiki/
    ```bash
    npm run dev
    ```
+
+The Android and iOS apps are the same game in a [Capacitor](https://capacitorjs.com/) shell and need Android 8 or iOS 16. `npm run cap:sync` builds the game and copies it into both native projects. On Windows without Developer Mode it does Android and then stops at a symlink the iOS project needs; run `npx cap sync android` there instead.
 
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/PIsberg/east-vs-west-game/badge)](https://scorecard.dev/viewer/?uri=github.com/PIsberg/east-vs-west-game)

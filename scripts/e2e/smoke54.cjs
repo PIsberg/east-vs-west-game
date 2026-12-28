@@ -70,7 +70,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   }));
   out.said = said;
   check(said.every(([a, b]) => b?.endsWith(': ' + a)), `announced and come: ${JSON.stringify(said)}`);
-  const panel = await p.evaluate(() => [document.querySelector('[data-testid=op-wave]').textContent, String(op().run.wave)]);
+  // The panel is drawn a few frames after the sim has moved on, which is seconds on a loaded machine
+  const panel = await p.evaluate(async () => {
+    const read = () => [document.querySelector('[data-testid=op-wave]').textContent, String(op().run.wave)];
+    for (let k = 0; k < 400 && read()[0] !== read()[1]; k++) await new Promise(r => setTimeout(r, 50));
+    return read();
+  });
   check(panel[0] === panel[1], `the panel says wave ${panel[0]}, it is ${panel[1]}`);
 
   // On with it, past the three hands of an ordinary match and the first repairs

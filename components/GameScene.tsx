@@ -4339,12 +4339,12 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
         (window as any).__ewCam = api;
     }, [onCameraApi]);
 
-    // shadows='percentage' (PCFShadowMap), NOT the boolean: three r185
-    // deprecated PCFSoftShadowMap and warns on EVERY assignment — R3F
-    // re-applies the prop each render, and in dev Vite forwards that
-    // per-frame console.warn to the server as network traffic, which keeps
-    // networkidle-based e2e waits from ever settling. Three maps soft->PCF
-    // internally anyway, so the render output is identical.
+    // shadows='percentage' (PCFShadowMap), NOT the boolean: the boolean means
+    // PCFSoftShadowMap to R3F, which three deprecated in r185 and warns about
+    // whenever it is set. Three maps soft->PCF internally anyway, so the
+    // render output is identical. Before fiber 9.8 the prop was re-applied on
+    // every render, so the warning came every frame, and in dev Vite forwards
+    // it to the server, which kept networkidle-based e2e waits from settling.
     return (
         <Canvas key={`${fx}-${cb ? 'cb' : 'std'}`} shadows={fx !== 'low' ? 'percentage' : false} dpr={fx === 'low' ? 1 : [1, 1.5]} camera={{ position: [CANVAS_WIDTH / 2, 600, CANVAS_HEIGHT + 200], fov: FOV, near: 1, far: 6000 }} gl={{ toneMappingExposure: 1.12 }} onCreated={(s) => { (window as any).__ewGL = s.gl; (window as any).__ewScene = s.scene; (window as any).__ewCamObj = s.camera; (window as any).__ewRaycaster = s.raycaster; }}>
             {/* Before everything that reads the weather: it sets the light of this frame */}
@@ -4444,7 +4444,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 materials (tesla coil, napalm, missiles) and toneMapped=false projectiles */}
             {fx !== 'low' && (
                 <>
-                    {/* multisampling 2, not the library's default 8. MSAA runs
+                    {/* multisampling 2, not the library's default (4 since 3.2, 8 before). MSAA runs
                         on the composer's full-size render target, and on an
                         integrated GPU it was the single most expensive thing in
                         the frame: measured render-only (sim paused) on an Intel
