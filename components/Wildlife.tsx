@@ -160,7 +160,7 @@ export const Wildlife = ({ mapType, terrain, units, particles, lift, shadows }: 
         const rnd = lcg(Math.round(terrain.reduce((s, t) => s + t.x * 7 + t.y * 13, 11)) >>> 0);
         const solid = (x: number, z: number, room = 5) => {
             for (const t of live.current.terrain) {
-                if (t.type === 'hill' || t.type === 'rail' || t.type === 'tree' || t.type === 'crater' || t.state === 'broken') continue;
+                if (t.type === 'hill' || t.type === 'rail' || t.type === 'bed' || t.type === 'tree' || t.type === 'crater' || t.state === 'broken') continue;
                 const r = (t.type === 'building' ? t.size : t.type === 'river' ? (t.width ?? 60) / 2 : t.type === 'rock' ? t.size * 0.8 : 12) + room;
                 if (Math.abs(t.x - x) < r && Math.abs(t.y - z) < r) return true;
             }

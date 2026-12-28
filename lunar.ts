@@ -36,14 +36,24 @@ export const leapFrom = (x: number, y: number, dir: 1 | -1, gap: TerrainObject, 
   const x1 = gap.x + dir * (gap.width! / 2 + BANK);
   return { x0: x, y0: y, x1, y1: y, from: tick, ticks: Math.max(12, Math.round(Math.abs(x1 - x) / LEAP_SPEED)) };
 };
-/** Where he is, and how high above the ground. `t` reaches 1 when he lands. */
+/** Where he is. `t` reaches 1 when he lands. */
 export const leapAt = (l: Leap, tick: number) => {
   const t = Math.max(0, Math.min(1, (tick - l.from) / l.ticks));
-  return { x: l.x0 + (l.x1 - l.x0) * t, y: l.y0 + (l.y1 - l.y0) * t, h: 4 * t * (1 - t) * Math.abs(l.x1 - l.x0) * LEAP_HIGH, t };
+  return { x: l.x0 + (l.x1 - l.x0) * t, y: l.y0 + (l.y1 - l.y0) * t, t };
 };
 
-/** The same height for whoever only knows where he is (the renderer) */
-export const leapHeight = (l: Leap, x: number) => { const t = Math.max(0, Math.min(1, (x - l.x0) / (l.x1 - l.x0 || 1))); return 4 * t * (1 - t) * Math.abs(l.x1 - l.x0) * LEAP_HIGH; };
+/** How high he is when he has got as far as (x, y) */
+export const leapHeight = (l: Leap, x: number, y: number) => {
+  const dx = l.x1 - l.x0, dy = l.y1 - l.y0, far = Math.hypot(dx, dy) || 1;
+  const t = Math.max(0, Math.min(1, ((x - l.x0) * dx + (y - l.y0) * dy) / (far * far)));
+  return 4 * t * (1 - t) * far * LEAP_HIGH;
+};
+
+/** Thrown off his feet by something at (cx, cy), `far` pixels from where he stood */
+export const hurled = (x: number, y: number, cx: number, cy: number, far: number, tick: number): Leap => {
+  const d = Math.hypot(x - cx, y - cy) || 1;
+  return { x0: x, y0: y, x1: x + (x - cx) / d * far, y1: y + (y - cy) / d * far * 0.8, from: tick, ticks: Math.round(18 + far * 0.55) };
+};
 
 /** How long a machine is seen falling before it is gone */
 export const FALL_TICKS = 62;

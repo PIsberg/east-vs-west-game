@@ -4,6 +4,7 @@ import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';
 import { COUNTER_STEP } from '../counterOffensive';
 import { FORCE_TEXT } from '../forces';
 import { BOSSES } from '../bosses';
+import { LANDMARK_TEXT } from '../landmarks';
 import { CardsInPlay } from './WarCards';
 
 // Heads-up display drawn over the battlefield: the scoreboard and the
@@ -147,6 +148,36 @@ const OrderPanel: React.FC<{ gs: GameState; op: NonNullable<GameState['op']>; co
       {/* Endless: the bar fills towards the next boss */}
       {bar('op-done-bar', op.wave ? Math.max(0.04, op.done) : op.done, 'linear-gradient(180deg, #fde68a 0%, #f59e0b 45%, #b45309 100%)', true, false, '')}
       <span className={`${big} text-amber-300`} style={{ textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>{op.wave === undefined ? <>{Math.floor(op.done * 100)}<span className={compact ? 'text-[9px]' : 'text-sm'}>%</span></> : <span key={op.wave} data-testid="op-wave" title="The wave you are in" className="score-pop inline-block">{op.wave}</span>}</span>
+    </div>
+  );
+};
+
+/** The landmark (landmarks.ts): what it is, what is left of it, what happens when
+ *  it goes, and per human side the order to shoot at it. */
+export const LandmarkChip: React.FC<{ state: GameState['landmark']; teams: Team[]; onMark: (team: Team) => void; compact: boolean; cb: boolean }> = ({ state, teams, onMark, compact, cb }) => {
+  if (!state || (state.fell && !state.left)) return null;
+  const text = LANDMARK_TEXT[state.kind], target = !state.fell && state.kind !== 'ice';
+  return (
+    <div data-testid="landmark-chip" data-kind={state.kind} title={text.what}
+      className={`absolute top-2 left-2 z-30 rounded border border-stone-600/80 bg-stone-950/75 text-stone-200 shadow-lg ${compact ? 'px-1.5 py-1 w-[104px]' : 'px-2 py-1.5 w-[190px]'}`}>
+      <div className={`flex items-center gap-1.5 font-display font-bold uppercase tracking-wide leading-none ${compact ? 'text-[9px]' : 'text-[11px]'}`}>
+        <span aria-hidden>{text.icon}</span><span className="truncate">{text.name}</span>
+        {target && <span data-testid="landmark-hp" className="ml-auto font-mono score-num text-amber-300">{Math.ceil(state.hp * 100)}%</span>}
+        {!!state.left && <span data-testid="landmark-left" className={`ml-auto font-mono score-num ${state.left <= 8 ? 'text-red-400' : 'text-amber-300'}`}>{state.left}s</span>}
+      </div>
+      {target && <div className="mt-1 h-1 rounded-sm bg-black/70 overflow-hidden"><div className="h-full bg-amber-400" style={{ width: `${state.hp * 100}%` }} /></div>}
+      {!compact && <div className="mt-1 text-[10px] leading-snug text-stone-300">{state.fell ? text.then : text.what}</div>}
+      {target && teams.length > 0 && (
+        <div className="mt-1 flex gap-1">
+          {teams.map(t => (
+            <button key={t} data-testid="landmark-mark" data-team={t} aria-pressed={state.marked[t]} onClick={e => { e.stopPropagation(); onMark(t); }}
+              title={state.marked[t] ? 'Tanks, guns, mortars and gunboats go back to shooting at the enemy' : 'Tanks, guns, mortars and gunboats within reach shoot at it first, everybody else when nothing better is about'}
+              className={`flex-1 rounded border font-display font-bold uppercase tracking-wide ${compact ? 'text-[8px] py-0.5' : 'text-[10px] py-0.5'} ${state.marked[t] ? 'bg-amber-500 border-amber-300 text-stone-950' : `bg-black/50 border-stone-600 hover:border-amber-400 ${teamText(t, cb)}`}`}>
+              {state.marked[t] ? 'Call off' : 'Open fire'}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -94,6 +94,20 @@ applies those acts and asks `heed` for the computer's units only. State is
 `forceRef` and `nextForceRef`, both in the checksum, on a random stream of its
 own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
 
+## The landmarks
+
+One thing per map that is worth more broken than whole: dam, wall tower,
+refinery, ammunition ship, lava sluice, depot, and on Winter the ice itself.
+
+`landmarks.ts` is pure: `spotFor` finds it a place, `fell` settles which way it
+goes, `crumble` returns what that does to the field each tick, and `appetite`
+tells the computer what it is worth. The tick applies the acts. State is
+`landmarkRef`, in the checksum, on a random stream of its own
+(`DOMAIN_LANDMARK`). A side aims at it with the ordinary focus command. A river
+that runs dry becomes `bed` segments, which the rest of the sim reads as land
+([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`. Covered by
+smoke56.
+
 ## War Cards
 
 Three times a match both sides are dealt three cards and keep one. The rules

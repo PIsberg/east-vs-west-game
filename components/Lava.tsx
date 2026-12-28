@@ -14,6 +14,10 @@ import type { Channel } from './River';
 /** How angry the mountain is, 0..1. The eruption (Forces.tsx) raises it, everything here reads it. */
 export const FURY = { level: 0 };
 
+/** What a landmark has done to the river, 0..1 each (components/Landmarks.tsx sets it): how dry the
+ *  water's bed is, how cold the lava, and how far its crust has cracked before it comes back */
+export const TIDE = { dry: 0, cool: 0, crack: 0 };
+
 const NOISE = `
     float lh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -24,10 +28,10 @@ const NOISE = `
 // them are the ridges of a noise that is bent by a second one.
 const lavaMaterial = () => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uFury: { value: 0 }, uWide: { value: 46 } },
+    uniforms: { uTime: { value: 0 }, uFury: { value: 0 }, uWide: { value: 46 }, uCool: { value: 0 }, uCrack: { value: 0 } },
     vertexShader: 'attribute float aFade; varying vec2 vUv; varying float vFade; void main() { vUv = uv; vFade = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-        uniform float uTime, uFury, uWide; varying vec2 vUv; varying float vFade;
+        uniform float uTime, uFury, uWide, uCool, uCrack; varying vec2 vUv; varying float vFade;
         ${NOISE}
         void main() {
             vec2 p = vec2(vUv.x * uWide * 0.05, vUv.y * 6.5 - uTime * (0.07 + 0.09 * uFury));
@@ -37,9 +41,12 @@ const lavaMaterial = () => new THREE.ShaderMaterial({
             float mid = smoothstep(0.02, 0.42, edge);
             float heat = pow(ridge, 7.0 - 3.5 * uFury) * (0.55 + 0.6 * mid) + 0.24 * bend * mid + 0.1 * sin(uTime * 0.7 + p.y) * mid;
             heat += 0.3 * uFury * mid;
+            heat *= 1.0 - 0.97 * uCool; // a landmark let it run off: crust, and nothing under it
             vec3 c = mix(vec3(0.055, 0.02, 0.016), vec3(0.85, 0.07, 0.01), smoothstep(0.08, 0.38, heat));
             c = mix(c, vec3(1.9, 0.52, 0.05), smoothstep(0.32, 0.66, heat));
             c = mix(c, vec3(2.9, 1.9, 0.5), smoothstep(0.66, 1.0, heat));
+            c = mix(c, vec3(0.022, 0.017, 0.016) * (0.5 + bend), uCool);
+            c += vec3(2.4, 0.62, 0.08) * uCool * uCrack * smoothstep(1.0 - 0.32 * uCrack, 1.0, ridge);
             gl_FragColor = vec4(c, smoothstep(0.0, 0.06, edge + (bend - 0.5) * 0.05) * vFade);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -47,10 +54,14 @@ const lavaMaterial = () => new THREE.ShaderMaterial({
 });
 
 /** The river itself, on the ribbon that water would have been drawn on */
-export const LavaFlow = ({ geo, width, name }: { geo: THREE.BufferGeometry, width: number, name?: string }) => {
+export const LavaFlow = ({ geo, width, name, tidal = false }: { geo: THREE.BufferGeometry, width: number, name?: string, tidal?: boolean }) => {
     const mat = useMemo(lavaMaterial, []);
     useEffect(() => () => mat.dispose(), [mat]);
-    useFrame(({ clock }) => { mat.uniforms.uTime.value = clock.elapsedTime; mat.uniforms.uFury.value = FURY.level; mat.uniforms.uWide.value = width; });
+    useFrame((_, dt) => {
+        const u = mat.uniforms, cool = tidal ? TIDE.cool : 0;
+        u.uTime.value += Math.min(dt, 0.1) * (1 - cool); // crust does not flow
+        u.uFury.value = FURY.level; u.uWide.value = width; u.uCool.value = cool; u.uCrack.value = TIDE.crack;
+    });
     return <mesh name={name} geometry={geo} material={mat} renderOrder={-1} />;
 };
 
@@ -58,7 +69,7 @@ export const LavaFlow = ({ geo, width, name }: { geo: THREE.BufferGeometry, widt
 export const LavaGlow = ({ geo }: { geo: THREE.BufferGeometry }) => {
     const mat = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), []);
     useEffect(() => () => mat.dispose(), [mat]);
-    useFrame(({ clock }) => { mat.opacity = 0.34 + 0.05 * Math.sin(clock.elapsedTime * 1.7) + 0.4 * FURY.level; });
+    useFrame(({ clock }) => { mat.opacity = (0.34 + 0.05 * Math.sin(clock.elapsedTime * 1.7) + 0.4 * FURY.level) * (1 - TIDE.cool * (1 - 0.5 * TIDE.crack)); });
     return <mesh geometry={geo} material={mat} renderOrder={-1} />;
 };
 
@@ -92,8 +103,9 @@ export const Embers = ({ channel, n }: { channel: Channel, n: number }) => {
         })];
     }, [channel, n]);
     useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
-    useFrame(({ clock, gl }) => { mat.uniforms.uTime.value = clock.elapsedTime; mat.uniforms.uFury.value = FURY.level; mat.uniforms.uPx.value = gl.getPixelRatio(); });
-    return <points geometry={geo} material={mat} frustumCulled={false} />;
+    const dots = useRef<THREE.Points>(null!);
+    useFrame(({ clock, gl }) => { dots.current.visible = TIDE.cool < 0.5; mat.uniforms.uTime.value = clock.elapsedTime; mat.uniforms.uFury.value = FURY.level; mat.uniforms.uPx.value = gl.getPixelRatio(); });
+    return <points ref={dots} geometry={geo} material={mat} frustumCulled={false} />;
 };
 
 // ── The mountain ────────────────────────────────────────────────────────────

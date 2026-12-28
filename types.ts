@@ -1,5 +1,6 @@
 import type { BossType } from './bosses';
 import type { ForceKind } from './forces';
+import type { LandmarkKind } from './landmarks';
 import type { Rail } from './goldTrain';
 import type { Leap } from './lunar';
 import type { CommanderId, Cue } from './commanders';
@@ -70,7 +71,7 @@ export interface TerrainObject {
   id: string;
   x: number;
   y: number;
-  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail';
+  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail' | 'bed'; // 'bed': a river gone dry (landmarks.ts), which is land to everybody
   size: number;
   width?: number;
   height?: number;
@@ -80,6 +81,9 @@ export interface TerrainObject {
   lava?: boolean;   // river of lava (Volcano): nobody fords it, whoever ends up in it burns, boats can't anchor
   chasm?: boolean;  // a gap in the ground (Moon): men leap it, machines need a bridge, whoever is over it without one falls
   natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks. Or a crater older than the war
+  breach?: boolean;  // 'bridge' only: the rubble of the wall tower, a way through the wall (landmarks.ts)
+  thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
+  landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
@@ -283,6 +287,7 @@ export interface GameState {
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
   op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
+  landmark?: { kind: LandmarkKind; hp: number; marked: Record<Team, boolean>; fell: boolean; left?: number }; // the one thing here worth bringing down (landmarks.ts): hp 0..1, whose guns are on it, and for the lava how many seconds the crust still carries
   bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
@@ -393,6 +398,7 @@ export interface SmokeZone {
   life: number;    // ticks remaining
   maxLife: number;
   radius: number;  // targeting through the cloud is blocked beyond point-blank range
+  dark?: boolean;  // burning oil, not a smoke shell
 }
 
 export interface LaserStrike {

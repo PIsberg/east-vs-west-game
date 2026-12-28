@@ -25,6 +25,8 @@ import { volcanoX } from './Lava';
 import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge, helmetGeo } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
 import { channelsOf, RiverRenderer } from './River';
+import { Landmarks } from './Landmarks';
+import type { Landmark } from '../landmarks';
 import { Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
 import type { Chase } from '../wheel';
@@ -41,6 +43,8 @@ interface GameSceneProps {
     crates?: SupplyCrate[];
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
     forceRef?: React.MutableRefObject<Force | null>; // and this by <Forces>, against the sim's tick
+    lmRef?: React.MutableRefObject<Landmark | null>; // and the landmark, by <Landmarks>
+    onLandmark?: (x: number, y: number) => void;
     tickRef?: React.MutableRefObject<number>;
     throes?: Throes[]; // bosses on their way down (bosses.ts)
     smokes?: SmokeZone[];
@@ -2072,7 +2076,7 @@ const SmokeCloud3D = ({ smoke }: { smoke: SmokeZone }) => {
                         scale={fade * (1 + 0.08 * Math.sin(t * 1.7 + p.phase))}
                     >
                         <sphereGeometry args={[p.r, 8, 6]} />
-                        <meshStandardMaterial color={p.light ? '#d6d3d1' : '#a8a29e'} transparent opacity={0.55 * fade} depthWrite={false} roughness={1} />
+                        <meshStandardMaterial color={smoke.dark ? (p.light ? '#3b3430' : '#1c1917') : p.light ? '#d6d3d1' : '#a8a29e'} transparent opacity={(smoke.dark ? 0.72 : 0.55) * fade} depthWrite={false} roughness={1} />
                     </mesh>
                 );
             })}
@@ -2367,7 +2371,7 @@ const MAT_INST_BAR = new THREE.MeshBasicMaterial();
 
 // Airborne units hang under a parachute on the way in; drones and fighters fly.
 const unitYOffset = (unit: Unit) => {
-    if (unit.leap) return leapHeight(unit.leap, unit.position.x);
+    if (unit.leap) return leapHeight(unit.leap, unit.position.x, unit.position.y);
     // A sixth of the weight: a walk is a string of hops
     if (AIRLESS && unit.vel && getMoveClass(unit.type) === 'foot' && !isMechanical(unit.type) && Math.hypot(unit.vel.x, unit.vel.y) > 0.2) return Math.abs(Math.sin((unit.position.x + unit.position.y) * 0.085 + unit.id.charCodeAt(0))) * 5.5;
     if (unit.type === UnitType.AIRBORNE) {
@@ -3968,7 +3972,7 @@ const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terr
         // channel or a bridge deck (bridges span the water). Resampling keeps the
         // density up right to the bank instead of leaving a bald strip.
         const blockers = terrain
-            .filter(t => t.type === 'river' || t.type === 'bridge')
+            .filter(t => t.type === 'river' || t.type === 'bed' || t.type === 'bridge')
             .map(t => ({ x: t.x, y: t.y, hw: (t.width || 40) / 2, hh: (t.height || 22) / 2 }));
         const rail = terrain.find(t => t.type === 'rail')?.rail;
         const inWater = (x: number, z: number, margin: number) =>
@@ -4244,7 +4248,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     );
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -4361,7 +4365,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
                 {/* Dirt roads leading up to each bridge */}
-                {terrain.filter(t => t.type === 'bridge').map(b => (
+                {terrain.filter(t => t.type === 'bridge' && !t.breach).map(b => (
                     <mesh key={'road-' + b.id} position={[b.x, 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]}>
                         <planeGeometry args={[(b.width || 85) + 240, (b.height || 40) * 0.6]} />
                         <meshStandardMaterial
@@ -4380,9 +4384,10 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} terrain={terrain} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
+                {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 {terrain.map(t => {
-                    if (t.type === 'river' || t.type === 'rail') return null; // drawn whole by RiverRenderer and Railway
+                    if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway and Landmarks
                     return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
                 })}
 

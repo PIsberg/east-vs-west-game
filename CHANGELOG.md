@@ -1,5 +1,12 @@
 # Changelog
 
+## Landmarks (December 2026)
+
+- **One thing on every battlefield that is worth more broken than whole.** Breach the dam and the river floods, takes the bridges and is gone for good. Bring the wall tower down and it falls on the other side, leaving a way through the wall. The refinery burns under smoke no gun sees through, the ammunition ship takes every bridge with it, the lava sluice lets everybody walk over the river for 45 seconds, and the depot throws men off their feet, twice as far on the Moon.
+- **The ice on Winter's river breaks** under shells, bombs and missiles, with whoever is on it, and freezes over again after 50 seconds.
+- **It is an order, not an accident.** Click the landmark or press Open fire, and your heavy guns turn on it. Stray shells count for a quarter. The computer does it too, when more of yours would be caught than of its own.
+- A panel in the top left corner says what stands there, what is left of it and what happens when it falls.
+
 ## The Moon (December 2026)
 
 - **A seventh battlefield, 384,000 km up.** A chasm runs from end to end. Men leap it wherever they stand, in one slow jump; machines have two bridges, and whoever drops one has cut the enemy's armor off from his infantry. A tank that stood on it is not coming back.

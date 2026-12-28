@@ -80,6 +80,23 @@ From 75 seconds on, and every minute and a half or so after that, the battlefiel
 
 Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
 
+### Landmarks
+Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands.
+
+| Map | What stands there | What happens when it falls |
+| --- | --- | --- |
+| Countryside | **Dam** | A flood runs down the river and takes the bridges and whoever stands within 26 of its banks. Six seconds later the bed is dry for good, and tanks cross anywhere. On fields without a river there is a **fuel depot** |
+| Urban | **Wall tower** | It falls towards the side that did not bring it down, 185 long. Its rubble is a way through the wall that nobody can blow up |
+| Desert | **Refinery** | The ground around it burns for 40 seconds, under black smoke no gun sees through |
+| Archipelago | **Ammunition ship** | The blast wave breaks every bridge on the map |
+| Winter | **The ice itself** | Missiles, bombs and shells break it under whoever is on it: a third of his health and 1.8 seconds in the water. The hole freezes over after 50 seconds |
+| Volcano | **Lava sluice** | The lava runs off and leaves a crust that carries everybody for 45 seconds. It cracks 8 seconds before the lava is back |
+| The Moon | **Rocket on its pad** | Everybody within 165 is thrown off his feet, and up there that is a long way |
+
+Click it, or press **Open fire** in the panel, and your tanks, artillery, mortars and gunboats shoot at it as soon as it is in reach, before anything else; everybody else does when there is nothing better to shoot at. Click again to call them off. Missiles, air strikes and C4 count double. Stray shells do a quarter, so it does not fall by accident. The computer weighs up who would be caught and does the same, from Normal on.
+
+Challenges, Special Operations, Endless, Boot Camp and Flags are played without landmarks.
+
 ### 🕹️ Controls
 
 #### Take the wheel

@@ -3,7 +3,7 @@
  * went, not how single units did (that is balance-harness.cjs).
  *
  *   node scripts/match-harness.cjs [--seeds=6] [--from=1] [--maps=COUNTRYSIDE,DESERT]
- *                                  [--mode=points|basehp] [--cards] [--forces] [--jobs=4]
+ *                                  [--mode=points|basehp] [--cards] [--forces] [--landmarks] [--jobs=4]
  *                                  [--url=http://localhost:3000/east-vs-west-game/]
  *                                  [--json=out.json] [--query=extra=url&params=1] [--units]
  *
@@ -21,6 +21,8 @@
  *            gold taken per match and the winner's share of it
  *   forces   with --forces: how often a force of nature came, and how many units
  *            of each side it killed, per match
+ *   fell     with --landmarks: in how many matches the landmark went, how far into
+ *            them, who had done most of it, whom it killed, and holes in the ice
  *
  * --units adds what every unit type did in all those matches together: how many
  * were bought, and the value it destroyed per dollar it cost (0.5 to 1.5 is
@@ -53,7 +55,7 @@ const playMatch = async (map, seed) => {
     await page.setRequestInterception(true);
     page.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
     await page.evaluateOnNewDocument(() => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); });
-    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}${args.forces ? '&forces' : ''}${args.query ? '&' + args.query : ''}`, { waitUntil: 'load', timeout: 120000 });
+    await page.goto(`${BASE}?spectate&speed=1&map=${map}&seed=${seed}&mode=${MODE}${args.cards ? '&cards' : ''}${args.forces ? '&forces' : ''}${args.landmarks ? '&landmarks' : ''}${args.query ? '&' + args.query : ''}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 120000 });
     return await page.evaluate(async (limit, basehp) => {
       // Nobody is watching: drawing the battle in software costs more than playing it
@@ -69,12 +71,12 @@ const playMatch = async (map, seed) => {
         }
         await new Promise(r => setTimeout(r, 0));
       } while (!s.decided && s.simSec < limit);
-      return { track, end: s, train: window.__ewDebug.train?.(), force: window.__ewDebug.force?.(), types: window.__ewDebug.typeStats };
+      return { track, end: s, train: window.__ewDebug.train?.(), force: window.__ewDebug.force?.(), mark: window.__ewDebug.landmark?.(), types: window.__ewDebug.typeStats };
     }, LIMIT_SEC, MODE === 'basehp');
   } finally { await browser.close(); }
 };
 
-const digest = ({ track, end, train, force }) => {
+const digest = ({ track, end, train, force, mark }) => {
   const last = track[track.length - 1];
   const winner = !end.decided ? null : last.w > last.e ? 'WEST' : 'EAST';
   const sign = winner === 'EAST' ? -1 : 1;
@@ -97,6 +99,9 @@ const digest = ({ track, end, train, force }) => {
     gold: train ? train.robbed.WEST + train.robbed.EAST : 0,
     winnerGold: train && winner ? train.robbed[winner] : 0,
     forces: force?.came ?? 0, forceW: force?.killed.WEST ?? 0, forceE: force?.killed.EAST ?? 0,
+    // The landmark: when it went (as a share of the match), who had done more of it, what it cost each side
+    fell: mark?.now?.fell ? mark.now.fell / 75 / last.t : null, feller: mark?.now?.fell ? (mark.now.hurt.WEST >= mark.now.hurt.EAST ? 'WEST' : 'EAST') : null,
+    lmW: mark?.killed.WEST ?? 0, lmE: mark?.killed.EAST ?? 0, holes: mark?.holes ?? 0,
   };
 };
 
@@ -124,7 +129,8 @@ const digest = ({ track, end, train, force }) => {
       mean(r, 'settled').toFixed(0).padStart(8), String(r.filter(d => d.mpLost).length).padStart(8), String(r.filter(d => d.loser < 15).length).padStart(9),
       mean(r, 'trains').toFixed(1).padStart(8), (100 * mean(r, 'derailed') / Math.max(0.01, mean(r, 'trains'))).toFixed(0).padStart(7) + '%', ('$' + Math.round(mean(r, 'gold'))).padStart(6),
       (100 * mean(r, 'winnerGold') / Math.max(1, mean(r, 'gold'))).toFixed(0).padStart(6) + '%',
-      ...(args.forces ? [`   ${mean(r, 'forces').toFixed(1)} forces, killed W ${mean(r, 'forceW').toFixed(1)} E ${mean(r, 'forceE').toFixed(1)}`] : [])].join(' '));
+      ...(args.forces ? [`   ${mean(r, 'forces').toFixed(1)} forces, killed W ${mean(r, 'forceW').toFixed(1)} E ${mean(r, 'forceE').toFixed(1)}`] : []),
+      ...(args.landmarks ? [(f => `   fell in ${f.length}/${r.length} at ${(100 * mean(f, 'fell')).toFixed(0)}%, by West ${f.filter(d => d.feller === 'WEST').length}, by the winner ${f.filter(d => d.feller === d.winner).length}, killed W ${mean(r, 'lmW').toFixed(1)} E ${mean(r, 'lmE').toFixed(1)}, holes ${mean(r, 'holes').toFixed(1)}`)(r.filter(d => d.fell !== null))] : [])].join(' '));
   }
   if (args.units) {
     // One purchase puts several men on the field: a squad is 3, a paradrop 4

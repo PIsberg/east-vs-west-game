@@ -50,7 +50,7 @@
  * fords and whoever falls into it burns (smoke50),
  * the forces of nature (smoke51), the two bosses (smoke52), the special
  * operations (smoke53), the endless battle (smoke54), the Moon, where men leap and
- * machines need a bridge (smoke55),
+ * machines need a bridge (smoke55), the landmarks and what their fall does (smoke56),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
