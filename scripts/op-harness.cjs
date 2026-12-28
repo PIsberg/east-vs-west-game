@@ -20,7 +20,9 @@
 const puppeteer = require('puppeteer-core');
 const args = Object.fromEntries(process.argv.slice(2).map(a => { const m = a.match(/^--([^=]+)(?:=(.*))?$/); return m ? [m[1], m[2] ?? true] : [a, true]; }));
 const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
-const OPS = String(args.ops || 'line,robbery,convoy,leviathan,zeppelins,bastion,caldera,legends').split(',');
+// Every operation there is, read from the source: a list here would forget the next one
+const ALL = [...require('fs').readFileSync(require('path').join(__dirname, '../operations.ts'), 'utf8').matchAll(/^ {4}id: '(\w+)'/gm)].map(m => m[1]);
+const OPS = args.ops ? String(args.ops).split(',') : ALL;
 const LEVELS = String(args.levels || 'normal,hard').split(','), SEEDS = String(args.seeds || '0,1,2').split(','), CROWDS = String(args.crowd || '').split(','), JOBS = Number(args.jobs || 4);
 
 (async () => {
