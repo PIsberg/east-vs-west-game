@@ -15,6 +15,16 @@ It keeps at most `CPU_BATTERY_MAX` artillery pieces and as many mortars (half
 again for a persona that favours them): guns outlive everything else, and an
 uncapped commander ended up owning nothing but guns.
 
+## Assaults
+
+On Normal and Hard the commander attacks as one body, announced eight seconds
+ahead, in the lane where its foe is thinnest.
+
+`assault.ts` picks the lane and who goes along. The CPU block announces it
+(headline, radio cue `assault`), holds them at the meeting place and then sends
+them in, riflemen charging (`gunnery.ts`). Shooting the crowd to pieces before
+or during it ends it (`repelled`).
+
 ## Difficulty vs personality
 
 Two orthogonal tables: difficulty is *competence*, personality is *taste*.
@@ -23,7 +33,7 @@ the reads behind it are correct.
 
 `CPU_DIFFICULTY` sets spawn cadence, special-tactic frequency, income bonus,
 `counterSmart` (chance to read composition and counter-pick), `commands`
-(economy/rally eagerness), and `stanceIQ` (hard only — retreat when badly
+(economy/rally eagerness), `assault` (ticks between two of them) and `stanceIQ` (hard only — retreat when badly
 outmatched, hold when slightly weaker, advance when stronger).
 
 `CPU_PERSONALITY` (`CpuPersonaId`: balanced/ivan/anna/kenji/frederick)

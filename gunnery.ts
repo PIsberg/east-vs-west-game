@@ -96,4 +96,4 @@ export const charging = (u: Unit, tick: number): boolean => CHARGERS.has(u.type)
 export const abilityOf = (t: UnitType): 'overdrive' | 'c4' | 'charge' | null =>
   t === UnitType.TANK ? 'overdrive' : t === UnitType.ENGINEER ? 'c4' : CHARGERS.has(t) ? 'charge' : null;
 
-export const gap = (a: Unit, b: Unit): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);
+export const gap = (a: Pick<Unit, 'position'>, b: Pick<Unit, 'position'>): number => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);

@@ -154,6 +154,8 @@ export interface Unit {
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
   scored?: boolean;       // broke through: leaves the field this tick without dying
   lamedUntil?: number;    // sim ms until which it stands with a track off (gunnery.ts)
+  muster?: { x: number; y: number }; // where an assault gathers him (assault.ts)
+  sent?: number;          // tick until which he belongs to that assault: no cover, no house, no lift
   grenadeAt?: number;     // tick from which he can throw the next grenade (gunnery.ts)
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)

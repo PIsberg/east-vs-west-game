@@ -8,20 +8,20 @@ import type { Voice } from './services/voice';
 
 export type CommanderId = 'balanced' | 'ivan' | 'anna' | 'kenji' | 'frederick';
 
-export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'double' | 'nature' | 'boss' | 'bossdown';
+export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'double' | 'nature' | 'boss' | 'bossdown' | 'assault' | 'repelled';
 /** Something worth a remark. `team` is the side that did it. */
 export interface Cue { id: number; key: CueKey; team?: Team }
 
 // How much a cue matters. A line is cut off only by a weightier one.
-const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, double: 2, nature: 2, boss: 3, bossdown: 3 };
+const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, double: 2, nature: 2, boss: 3, bossdown: 3, assault: 3, repelled: 2 };
 export const LINE_MS = 6000;
 // Sim ms of silence owed since the last line began, by weight
 const QUIET_MS = [0, 26000, 14000, LINE_MS, 0];
 
-type Moment = 'open' | 'train' | 'double' | 'nature' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag' | 'boss' | 'bossdown'}${'Mine' | 'Yours'}` | 'won' | 'lost';
+type Moment = 'open' | 'train' | 'double' | 'nature' | 'assault' | 'repelled' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag' | 'boss' | 'bossdown'}${'Mine' | 'Yours'}` | 'won' | 'lost';
 export type Mood = 'calm' | 'glad' | 'angry';
 const MOOD: Record<Moment, Mood> = {
-  open: 'calm', train: 'calm', double: 'calm', nature: 'angry',
+  open: 'calm', train: 'calm', double: 'calm', nature: 'angry', assault: 'glad', repelled: 'angry', // his own, always
   counterMine: 'angry', counterYours: 'calm', matchMine: 'glad', matchYours: 'angry', nukeMine: 'glad', nukeYours: 'angry',
   derailMine: 'glad', derailYours: 'angry', streakMine: 'glad', streakYours: 'angry', aceMine: 'glad', aceYours: 'angry',
   bossMine: 'glad', bossYours: 'angry', bossdownMine: 'glad', bossdownYours: 'angry',
@@ -36,6 +36,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       train: ['The 14:05 is on time. Everyone be civil about it.', 'Gold on the rails. Form 27-B, then robbery.'],
       nature: ['Force majeure. Page 212: take cover.', 'Nobody signed for this. Nobody.'],
       double: ['Points now count for more. Accounting has been told.'],
+      assault: ['Item four: the attack. Everyone to the assembly point.', 'Form up, two lines, no pushing. Then: pushing.'],
+      repelled: ['The attack is postponed. For lack of attackers.'],
       counterMine: ['Reserves, please. All of them. In triplicate.', 'Appendix C: hit back.'],
       counterYours: ['That was not in the briefing.', 'Reserves? How irregular of you.'],
       matchMine: ['The victory speech is typed. Two copies.', 'Nearly done. Someone sharpen the medals.'],
@@ -65,6 +67,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       train: ['Ha! A train! Almost as good as a tank.', 'My men will walk to the gold. My tanks will watch.'],
       nature: ['I have parked in worse.', 'Nature is only another army. A bigger one.'],
       double: ['Now it counts double. Now I drive faster.'],
+      assault: ['Everybody behind me. We go together!', 'Knock, knock. All of us.'],
+      repelled: ['Hm. That was most of my fists.'],
       counterMine: ['Enough. Every engine, now!', 'You pushed me. I weigh forty tons. Watch.'],
       counterYours: ['So you do have teeth. Good!', 'Come, come! I was getting bored.'],
       matchMine: ['One more push and we park in your kitchen.', 'I can smell your headquarters. Someone made soup.'],
@@ -94,6 +98,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       train: ['From up here it looks like a toy.', 'Gold train, two o\'clock. Boots, that one is yours.'],
       nature: ['I am told that is not one of mine.', 'Everybody up! Or down. Whichever is further from it.'],
       double: ['Double points. Throttle open.'],
+      assault: ['Boots, form up. I will keep the engine running.', 'One big wave. Try to keep count.'],
+      repelled: ['Ouch. Somebody check who is still flying.'],
       counterMine: ['All squadrons, dive!', 'You have been enjoying the sun. I am about to block it.'],
       counterYours: ['Oh, now it is a proper air show.', 'Bold. Did you check above you?'],
       matchMine: ['Final approach. Seat belts, please.', 'I am already planning the flypast.'],
@@ -123,6 +129,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       train: ['A train is loud. That is useful.', 'Watch the gold. Everyone watches the gold.'],
       nature: ['It does not take sides. How restful.', 'Something bigger than us is awake.'],
       double: ['Every step costs double now. Step carefully.'],
+      assault: ['We are gathering. You will not like where.', 'Many shadows, one place.'],
+      repelled: ['You were waiting for us. Well done.'],
       counterMine: ['Now. All of them. From everywhere.', 'You came far enough in.'],
       counterYours: ['So that is where you kept them.', 'Good. I prefer it when you come to me.'],
       matchMine: ['It was over some time ago. I was being polite.', 'One more shadow, then the lamp goes out.'],
@@ -152,6 +160,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       train: ['A wall that moves. What will they think of next?', 'Gold. Good. Concrete is expensive.'],
       nature: ['This is why I build in concrete.', 'Now the ground attacks as well. Typical.'],
       double: ['Double points. Double sandbags.'],
+      assault: ['Gates open. Everybody out, in good order.', 'Today the wall walks.'],
+      repelled: ['Back inside. Whoever is left.'],
       counterMine: ['Open the gates. All of them!', 'I dislike going outside. You made me.'],
       counterYours: ['Run at my walls. Others have.', 'Guns, wake up. Visitors.'],
       matchMine: ['Slowly, slowly, and here we are.', 'The last stone goes in. It is a nice stone.'],
@@ -181,7 +191,7 @@ export interface Radio { seen: number; line?: { id: number; moment: Moment; text
 export const newRadio = (): Radio => ({ seen: 0, said: {} });
 
 const momentOf = (cue: Cue, foe: Team): Moment =>
-  cue.key === 'open' || cue.key === 'train' || cue.key === 'double' || cue.key === 'nature' ? cue.key : `${cue.key}${cue.team === foe ? 'Mine' : 'Yours'}` as Moment;
+  cue.key === 'open' || cue.key === 'train' || cue.key === 'double' || cue.key === 'nature' || cue.key === 'assault' || cue.key === 'repelled' ? cue.key : `${cue.key}${cue.team === foe ? 'Mine' : 'Yours'}` as Moment;
 
 /** Take in the latest cues; returns the same object when nothing changed. `start` (the match seed) varies the first pick. */
 export const listen = (radio: Radio, cues: Cue[], nowMs: number, who: CommanderId, foe: Team, start = 0): Radio => {
