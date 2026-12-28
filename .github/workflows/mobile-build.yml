@@ -35,13 +35,13 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5.6.0
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Install dependencies
         run: npm ci
@@ -67,7 +67,8 @@ jobs:
 
   ios:
     name: iOS app (unsigned)
-    runs-on: macos-latest
+    # Capacitor 9 needs Xcode 27, and macos-latest (macOS 26) stops at Xcode 26
+    runs-on: xcode-27
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
@@ -78,7 +79,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Install dependencies
