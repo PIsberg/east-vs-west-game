@@ -1,5 +1,13 @@
 # Changelog
 
+## Cooler laptops (December 2026)
+
+- **The same war on every screen.** On a 144 Hz display battles ran 2.4 times too fast, because the game took a full step for every picture the screen could show. Now it is 75 steps a second at 60, 144 and 240 Hz. Whoever got used to the rush on a fast screen will find it calmer; the 2x button is still there.
+- **Pause means pause.** The menu, a paused battle and the end screen were drawn sixty times a second although nothing moved. On an Iris Xe laptop a pause now keeps the game's thread 2 to 3% busy instead of 80 to 90%, and the menu 13% instead of 80%.
+- **Half the work per picture.** In the same frozen battle a picture takes 10 to 12 ms instead of 20 to 21, with 323 draw calls instead of 842. Trees, rocks, houses and flags share a handful of buffers, and every soldier and tank is one mesh instead of four or seven.
+- **Less memory.** About 85 MB less in the browser's graphics process during a battle, 3 to 5 MB less in the game's own heap, and half the garbage per picture.
+- **Fixed: a city block that collapsed left nothing to see.** The rubble was there, and men took cover in it, but its shape had got lost.
+
 ## Two more orders (December 2026)
 
 - **High Water** (Countryside): a column of thirteen tanks and carriers, one river, and a dam upstream. Break it shortly before they are at the bridges, and the water does what your guns cannot.
