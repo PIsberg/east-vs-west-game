@@ -1,5 +1,9 @@
 # Changelog
 
+## Harder fighting (December 2026)
+
+- **Every gun looks before it shoots.** The East's guns used to fire at the enemy furthest away of all they could reach, past the men in front of them, and the West's at the nearest. Now both sides go by the same rule: the nearest is the danger, but a tank shell is not wasted on one rifleman while a tank stands behind him, and whoever is nearly down gets finished.
+
 ## Cooler laptops (December 2026)
 
 - **The same war on every screen.** On a 144 Hz display battles ran 2.4 times too fast, because the game took a full step for every picture the screen could show. Now it is 75 steps a second at 60, 144 and 240 Hz. Whoever got used to the rush on a fast screen will find it calmer; the 2x button is still there.

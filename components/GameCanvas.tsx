@@ -145,6 +145,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
+import { appeal, choose, gap } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
@@ -5170,10 +5171,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // FLAMETHROWER: charge aggressively at the nearest enemy, no cover
           if (!movingToHill && unit.type === UnitType.FLAMETHROWER) {
             const nearby = spatialHash.current.query(unit.position.x, unit.position.y, 220);
-            const nearEnemy = nearby.find(o =>
+            const nearEnemy = choose(nearby, o =>
               o.team !== unit.team && o.type !== UnitType.NAPALM &&
-              o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK
-            );
+              o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK ? gap(unit, o) : null);
             if (nearEnemy) {
               const dx = nearEnemy.position.x - unit.position.x;
               const dy = nearEnemy.position.y - unit.position.y;
@@ -5705,10 +5705,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         } else if (unit.type === UnitType.ANTI_AIR) {
           // AA targets Drones AND Descending Paratroopers
-          let target = unitsRef.current.find(u => {
-            if (u.team === unit.team) return false;
+          let target = choose(unitsRef.current, u => {
+            if (u.team === unit.team) return null;
             const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
-            return isAirTarget && Math.sqrt((u.position.x - unit.position.x) ** 2 + (u.position.y - unit.position.y) ** 2) < range;
+            const d = gap(unit, u);
+            return isAirTarget && d < range ? d : null;
           });
 
           if (!target) {
@@ -5930,10 +5931,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // mortar behind the hill used to be left alone, because they were
             // not on a list of four.
             const isZappable = (o: Unit) => TRANSPORTABLE.has(o.type);
-            const primary = potentialTargets.find(o =>
-              o.team !== unit.team && isZappable(o) && !smokeBlocked(unit, o) &&
-              Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) < range
-            );
+            const primary = choose(potentialTargets, o => {
+              const d = gap(unit, o);
+              return o.team !== unit.team && isZappable(o) && d < range && !smokeBlocked(unit, o) ? d : null;
+            });
 
             if (primary) {
               soundService.playZapSound(unit.position.x);
@@ -6003,15 +6004,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
             // Helicopter Priority Target: Tesla
             if (!target && unit.type === UnitType.HELICOPTER) {
-              target = potentialTargets.find(o => o.team !== unit.team && o.type === UnitType.TESLA && Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range);
+              target = choose(potentialTargets, o => o.team !== unit.team && o.type === UnitType.TESLA && gap(unit, o) < range ? gap(unit, o) : null);
             }
 
             // Fighter Priority Target: enemy aircraft
             if (!target && unit.type === UnitType.FIGHTER) {
-              target = potentialTargets.find(o =>
-                o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying &&
-                Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range
-              ) || null;
+              target = choose(potentialTargets, o =>
+                o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying && gap(unit, o) < range ? appeal(unit, o, gap(unit, o), range) : null);
             }
 
             // Indirect fire (artillery, mortar) walks its shell onto the DENSEST
@@ -6025,13 +6024,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 o.type !== UnitType.NAPALM && o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK &&
                 !smokeBlocked(unit, o) &&
                 Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) < range);
-              let best: Unit | null = null, bestCount = 1;
-              for (const c of inRange) {
+              // Of two knots alike, the nearer one
+              target = choose(inRange, c => {
                 let count = 0;
-                for (const o of inRange) if (Math.hypot(o.position.x - c.position.x, o.position.y - c.position.y) < blast) count++;
-                if (count > bestCount) { bestCount = count; best = c; }
-              }
-              if (best) target = best;
+                for (const o of inRange) if (gap(c, o) < blast) count++;
+                return count > 1 ? gap(unit, c) / range - count : null;
+              });
             }
 
             // Sniper's eye: a marksman spends his slow, powerful shot on the most
@@ -6041,35 +6039,32 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // the general pass if there's no worthwhile mark. This is what makes a
             // sniper feel like a sniper instead of an expensive, slow rifle.
             if (!target && unit.type === UnitType.SNIPER) {
-              let best: Unit | null = null, bestVal = -1;
-              for (const o of potentialTargets) {
-                if (o.team === unit.team || o.health <= 0) continue;
-                if ((UNIT_CONFIG[o.type] as any).isFlying || isMechanical(o.type)) continue;
-                if (o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) continue;
-                if (smokeBlocked(unit, o)) continue;
-                if (Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) > range) continue;
+              target = choose(potentialTargets, o => {
+                if (o.team === unit.team || o.health <= 0) return null;
+                if ((UNIT_CONFIG[o.type] as any).isFlying || isMechanical(o.type)) return null;
+                if (o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return null;
+                if (gap(unit, o) > range || smokeBlocked(unit, o)) return null;
                 // Worth = unit cost, with a bump for the high-value support/elite
                 // roles a marksman most wants gone (killing the medic hurts more
                 // than its price tag). Wounded marks are finished off first.
                 const prime = (o.type === UnitType.SNIPER || o.type === UnitType.SPECIAL_FORCES ||
                   o.type === UnitType.MEDIC || o.type === UnitType.ENGINEER || o.type === UnitType.MORTAR) ? 60 : 0;
                 const woundBonus = o.health < o.maxHealth ? 25 : 0;
-                const v = ((UNIT_CONFIG[o.type] as any).cost || 0) + prime + woundBonus;
-                if (v > bestVal) { bestVal = v; best = o; }
-              }
-              if (best) target = best;
+                return gap(unit, o) / range - ((UNIT_CONFIG[o.type] as any).cost || 0) - prime - woundBonus; // of equals, the nearest
+              });
             }
 
-            // Primary pass: ground targets (all unit types)
+            // Primary pass: ground targets (all unit types). Whom of them is a
+            // question for gunnery.ts, not for the order of the list
             if (!target) {
-              target = potentialTargets.find(o => {
-                if (o.team === unit.team || o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return false;
-                if ((UNIT_CONFIG[o.type] as any).isFlying) return false; // ground pass only
+              target = choose(potentialTargets, o => {
+                if (o.team === unit.team || o.health <= 0 || o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return null;
+                if ((UNIT_CONFIG[o.type] as any).isFlying) return null; // ground pass only
                 const oLife = simNow() - (o.spawnTime || 0);
-                if (o.type === UnitType.AIRBORNE && oLife < 3000 && unit.type !== UnitType.HELICOPTER) return false;
-                if (smokeBlocked(unit, o)) return false;
-                return Math.sqrt((o.position.x - unit.position.x) ** 2 + ((o.position.y - unit.position.y) * 2) ** 2) < range;
-              }) || null;
+                if (o.type === UnitType.AIRBORNE && oLife < 3000 && unit.type !== UnitType.HELICOPTER) return null;
+                const d = Math.sqrt((o.position.x - unit.position.x) ** 2 + ((o.position.y - unit.position.y) * 2) ** 2);
+                return d < range && !smokeBlocked(unit, o) ? appeal(unit, o, d, range) : null;
+              });
             }
 
             // Secondary pass: air targets — only infantry, snipers, and helicopters can engage air
@@ -6078,11 +6073,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const canEngageAir = unit.type === UnitType.SOLDIER || unit.type === UnitType.SPECIAL_FORCES ||
                 unit.type === UnitType.SNIPER || unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER;
               if (canEngageAir) {
-                target = potentialTargets.find(o => {
-                  if (o.team === unit.team) return false;
-                  if (!(UNIT_CONFIG[o.type] as any).isFlying) return false;
-                  return Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range;
-                }) || null;
+                target = choose(potentialTargets, o =>
+                  o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying && gap(unit, o) < range ? appeal(unit, o, gap(unit, o), range) : null);
               }
             }
 

@@ -53,6 +53,7 @@
  * machines need a bridge (smoke55), the landmarks and what their fall does (smoke56),
  * the Long March from the menu to the capital (smoke57), what the picture costs:
  * nothing on pause, few draw calls, and the same war at 60, 144 and 240 Hz (smoke58),
+ * whom each gun picks, the same way on both sides (smoke59),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

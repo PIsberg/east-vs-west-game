@@ -123,7 +123,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **Click Unit Buttons** (Left/Right side) to spawn units.
 - **Click Terrain**: Inspect terrain or targeting (for airstrikes).
 - **Camera**: Hold the right mouse button and drag to swing the view (one finger on a touch screen; locked to the front 180°), scroll/pinch to zoom — or use the **◀ ▶ + − ⌂ buttons** in the battlefield's corner (hold to keep moving, ⌂ resets the view).
-- **Click an Enemy Unit**: Your army focus-fires it for 6 seconds.
+- **Click an Enemy Unit**: Your army focus-fires it for 6 seconds. Left alone, every gun picks for itself: the nearest enemy first, unless a little further off there is one the shot does more to.
 - **Orders** (per side): Advance / Hold / Fall Back stances.
 - **Troop Control**: Click one of **your own units**, or right beside it, to select it (squad-spawned infantry selects as a squad); **double-click to select every unit of that type**, or **drag a box** round several. An order panel appears: **⚔ Attack / ⛨ Hold / ⏪ Fall Back / Follow Team**. Per-unit orders override the team stance; a colored dot above each unit shows its personal order. Click open ground or press Esc to deselect.
 - **Command bar** (centered under the battlefield): **Economy upgrades** (3 levels, +25% income each — invest early or field units now) and the **Rally Horn** ($150: +45% fire rate & +25% speed for 8 seconds, long cooldown — time it with a push).
