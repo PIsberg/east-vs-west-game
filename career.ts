@@ -1,7 +1,7 @@
 // The service record: what a player keeps between battles. Pure data in, data
 // out, like campaign.ts; App loads, files and saves, the components only draw.
 
-import { MapType } from './types';
+import { MapType, type UnitType } from './types';
 
 export type Foe = 'easy' | 'normal' | 'hard' | 'human';
 
@@ -20,7 +20,8 @@ export interface BattleReport {
   foeProgress: number; // how far the foe got, as a fraction of a win
   // A special operation, how it went, and whether that was the last of them; an
   // endless battle has the wave it got to instead
-  op?: { stars: number; why: string; all?: boolean; wave?: number };
+  op?: { stars: number; why: string; all?: boolean; wave?: number;
+    march?: { line: number; cash: number; army: { type: UnitType; kills: number }[]; done?: boolean } }; // the Long March: what is left, and was it the capital
 }
 
 export interface Career {
@@ -61,6 +62,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },
   { id: 'old-soldier', name: 'Old Soldier', icon: '🪖', how: 'Fight 25 battles', earned: (_r, c) => c.battles >= 25 },
   { id: 'operative', name: 'Operative', icon: '🎯', how: 'Win all eight Special Operations', earned: r => !!r.op?.all },
+  { id: 'long-march', name: 'The Long March', icon: '🥾', how: 'Take their capital at the end of the Long March', earned: r => !!r.op?.march?.done },
   { id: 'dispatch', name: 'Dispatch Rider', icon: '📅', how: 'Win the Daily Operation on three days', earned: (_r, c) => c.dailies >= 3 },
 ];
 export const MEDALS: Medal[] = MEDAL_RULES;

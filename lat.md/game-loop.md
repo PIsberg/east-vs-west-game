@@ -94,6 +94,18 @@ applies those acts and asks `heed` for the computer's units only. State is
 `forceRef` and `nextForceRef`, both in the checksum, on a random stream of its
 own (`DOMAIN_FORCE`). Drawn by `components/Forces.tsx`. Covered by smoke51.
 
+## The Long March
+
+`march.ts` strings operations into a run: `route(seed)` is the road map,
+`battleOf` turns a stop into an `Operation`, and `fought` takes over what the
+engine reports.
+
+The army is the only thing the engine had to learn: `arrive` puts the veterans on
+the field in the first tick, and `column` lists who can march on when it is over.
+Between battles nothing runs; App keeps the state in `ewv-march` and draws
+`components/March.tsx`. Local play only. Covered by smoke57, measured with
+`scripts/march-harness.cjs`.
+
 ## The landmarks
 
 One thing per map that is worth more broken than whole: dam, wall tower,

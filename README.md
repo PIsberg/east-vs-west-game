@@ -55,6 +55,15 @@ Under the eight operations is one without a last wave, on any of the seven battl
 - You are paid by the wave ($74 with the second, $14 more with each after it), so clearing the field quickly costs you nothing.
 - Your best wave is kept for each battlefield. A run counts for XP, and does not break a row of wins.
 
+### The Long March
+Eight stages to their capital, on the menu beside the Special Operations. You choose the road: every stop shows the ground, who holds it and what is hard about it, and leads on to two others. Battles are fought like Special Operations, in waves. What makes it a march is what comes along:
+- **Your army.** Whoever survives a battle marches into the next, with the rank he has earned. So does whoever crosses their edge of the field; he is not paid for, he has gone ahead. An army has 18 places, a machine takes three of them and a man one. When there are too many, the best march on. Bunkers, Tesla coils, boats and mines stay where they are.
+- **One headquarters.** It starts with 24 points and is only repaired where you are told so. When it falls, the march is over.
+- **War Cards.** After every battle you choose one of three things: cards, money, repairs or men. A card is in play from the start of every battle that follows, so a War Chest is $400 each time.
+- **The road.** A **?** is something on the road, with a choice to make and the price said before you make it. A **depot** repairs, drills or recruits. A skull is a **hard road**: a fourth wave, one more thing against you, and a legend for whoever wins it. The gatekeeper waits halfway, with a boss.
+
+You pick one of three companies to start with. A march is saved after every step, so you can close the page and go on another day. Landmarks and forces of nature are on.
+
 ### Bosses
 Two machines nobody can buy. A headline announces them, a health bar under the scoreboard shows what is left, and at two thirds and one third of it something breaks: guns fall silent, fires start.
 
@@ -63,7 +72,7 @@ Two machines nobody can buy. A headline announces them, a health bar under the s
 | **Leviathan** (3200 HP, 25 points if it gets through) | Shells whatever stands thickest, rakes the rest with machine guns, shoots at aircraft and drives over everything in its way. On fire, it speeds up | A line of tanks on **Hold**, shooting together. Hits from behind do 2.8 times what they do in front |
 | **Zeppelin** (4800 HP, 15 points) | Drifts over your troops and bombs them. Only what flies or shoots at aircraft can reach it | Anti-air, fighters, helicopters. Keep everybody else spread out, and out from under it once it burns |
 
-Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations and in Endless.
+Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations, in Endless and on the Long March.
 
 ### Forces of Nature
 From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.
@@ -95,7 +104,7 @@ Every battlefield has one thing that is worth more broken than whole. It belongs
 
 Click it, or press **Open fire** in the panel, and your tanks, artillery, mortars and gunboats shoot at it as soon as it is in reach, before anything else; everybody else does when there is nothing better to shoot at. Click again to call them off. Missiles, air strikes and C4 count double. Stray shells do a quarter, so it does not fall by accident. The computer weighs up who would be caught and does the same, from Normal on.
 
-Challenges, Special Operations, Endless, Boot Camp and Flags are played without landmarks.
+Challenges, Special Operations, Endless, Boot Camp and Flags are played without landmarks; the Long March has them.
 
 ### 🕹️ Controls
 
@@ -130,7 +139,7 @@ Challenges, Special Operations, Endless, Boot Camp and Flags are played without 
 - **Capture Points**: the center flag grants **+50% income**; two smaller flank posts add **+12% each** — spread your lanes to hold them.
 - **Daily Operation** (splash screen): one battle a day, the same for everyone, with two twists that apply to both sides. Up to three stars: win, win inside eight minutes, keep the enemy under half of the way. Always against a Normal CPU, playing West. It changes at midnight UTC.
 - **Boot Camp** (splash screen): a drill sergeant teaches the game in eight orders on a real battlefield: buy, command, look around, take the flag, stop a tank, call the air force, take the wheel, break through. Every order can be skipped. It pays a medal and 75 XP once.
-- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 16 medals. Hover a medal to see how to earn it. The record is kept in your browser.
+- **Service record** (splash screen): battles against the CPU or an online opponent earn XP toward 12 ranks and 17 medals. Hover a medal to see how to earn it. The record is kept in your browser.
 - **Challenges** (splash screen): six preset missions with handicaps, time limits and unit restrictions; completions earn permanent badges. Recent battle results also show on the splash.
 - **Shortcuts & Access**: number keys **1–0** buy your core units, **P** pauses; **FX** toggles low-graphics for weak devices (auto-detected too); **CB** recolors East to amber for colorblind players.
 - **Buying**: Click a unit's card. Rest the mouse on it to read what it is for, whom it beats and whom it fears.

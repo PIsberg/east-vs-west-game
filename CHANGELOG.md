@@ -1,5 +1,12 @@
 # Changelog
 
+## The Long March (December 2026)
+
+- **A war with one army.** Eight stages to their capital, by a road you choose on a map that is new every time. Whoever survives a battle marches into the next with the rank he earned, and so does whoever crossed their edge. One headquarters has to last the whole way.
+- **Every battle leaves a choice**: a War Card that is in play from then on, money, repairs or men. Hard roads and the gatekeeper halfway leave legends.
+- **Nine things that can happen on the road**, from a tank in a ditch to a village with a band, each with a price that is said before you pay it. Depots repair, drill or recruit.
+- **Three companies to start with**: the Old Guard, the Iron Column and the Quiet Ones. The march is saved after every step, and taking the capital earns a medal.
+
 ## Landmarks (December 2026)
 
 - **One thing on every battlefield that is worth more broken than whole.** Breach the dam and the river floods, takes the bridges and is gone for good. Bring the wall tower down and it falls on the other side, leaving a way through the wall. The refinery burns under smoke no gun sees through, the ammunition ship takes every bridge with it, the lava sluice lets everybody walk over the river for 45 seconds, and the depot throws men off their feet, twice as far on the Moon.

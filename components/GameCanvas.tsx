@@ -20,6 +20,7 @@ import {
 } from '../bosses';
 import { FALL_TICKS, LOB, METEOR, STRIDE, airless, hurled, inShade, leapAt, leapFrom, shadesOf, uselessOn, type Meteor } from '../lunar';
 import { CRUST, FLOOD, ICE, LANDMARK_HP, LANDMARK_ID, LANDMARK_TEXT, appetite, crumble, fell, landmarkOf, spotFor, standing, type Landmark } from '../landmarks';
+import { camp, canMarch, type Veteran } from '../march';
 import { LandmarkChip } from './BattleHud';
 import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
@@ -59,6 +60,7 @@ import {
   ENGINEER_REPAIR,
   ENGINEER_REPAIR_RANGE,
   isMechanical,
+  vetOf,
   getFireFx,
   spreadAtRange,
   SUPPRESSION_MS,
@@ -969,7 +971,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const opRef = useRef<{ op: Operation, run: Run, gone: Sight['gone'], seen: number, standing: Standing, next: number | null, over: OpVerdict | null } | null>(
     operation ? { op: operation, run: newRun(), gone: [], seen: 0, standing: { done: 0, note: operation.goal }, next: null, over: null } : null);
   const wholeBase = operation?.line ?? BASE_HP; // what the player's headquarters starts with
-  const baseHPRef = useRef({ [Team.WEST]: wholeBase, [Team.EAST]: BASE_HP });
+  const baseHPRef = useRef({ [Team.WEST]: operation?.lineNow ?? wholeBase, [Team.EAST]: BASE_HP });
+  // The Long March: whoever crossed the far edge has gone ahead, and is there again in the next battle
+  const aheadRef = useRef<Veteran[]>([]);
+  /** Everybody of the West's who can march on when the battle is over */
+  const column = (): Veteran[] => {
+    const here = unitsRef.current.filter(u => u.team === Team.WEST && u.health > 0 && !u.colossus);
+    const housed = terrainRef.current.flatMap(b => b.occupant === Team.WEST ? b.garrisonUnits ?? [] : []);
+    return [...aheadRef.current, ...[...here, ...here.flatMap(u => u.passengers ?? []), ...housed].map(u => ({ type: u.type, kills: u.kills ?? 0 }))].filter(v => canMarch(v.type));
+  };
   const gameModeRef = useRef<GameMode>(gameMode);
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const stancesRef = useRef<Record<Team, Stance>>(stances);
@@ -1124,7 +1134,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         heroKills: heroRef.current[human]?.kills ?? 0,
         wheelKills: wheelKillsRef.current[human],
         foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
-        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen', ...(opRef.current.op.endless ? { wave: opRef.current.run.wave } : {}) } } : {}),
+        ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen', ...(opRef.current.op.endless ? { wave: opRef.current.run.wave } : {}),
+          ...(opRef.current.op.march ? { march: { line: baseHPRef.current[Team.WEST], cash: moneyRef.current[Team.WEST], army: column() } } : {}) } } : {}),
       };
     }
     onGameOver?.(gameOver, fought, report);
@@ -1845,6 +1856,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (u.type === UnitType.BUNKER) { u.buildUntil = undefined; u.health = u.maxHealth; } // it has been there for years
     }
   };
+  // The army of the Long March walks in, with the ranks it has earned
+  const arrive = (army: Veteran[]) => {
+    const squads = new Map<number, string>();
+    for (const a of camp(army)) {
+      if (a.squad !== null && !squads.has(a.squad)) squads.set(a.squad, simId());
+      spawnUnit(Team.WEST, a.type, { absolutePos: { x: a.x, y: a.y }, squadId: a.squad === null ? undefined : squads.get(a.squad), free: true });
+      const u = unitsRef.current[unitsRef.current.length - 1];
+      u.kills = a.kills;
+      u.veterancy = Math.max(u.veterancy ?? 0, vetOf(a.kills));
+      u.maxHealth = Math.floor((UNIT_CONFIG[u.type] as any).health * (u.hpMult ?? 1) * (1 + 0.1 * u.veterancy));
+      u.health = u.maxHealth;
+    }
+  };
   const opState = (): GameState['op'] => {
     const m = opRef.current;
     if (!m) return undefined;
@@ -1859,7 +1883,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
   const lookAtOp = () => {
     const m = opRef.current!, op = m.op, sec = simNow() / 1000;
-    if (tickCountRef.current === 1 && op.field) field(op.field);
+    if (tickCountRef.current === 1) { if (op.field) field(op.field); if (op.army?.length) arrive(op.army); }
     const sight: Sight = {
       sec, flag: captureRef.current.owner, robbed: trainStatsRef.current.robbed[Team.WEST], line: baseHPRef.current[Team.WEST], gone: m.gone,
       // Whoever sits in a house is off the field's list, and still here
@@ -3217,7 +3241,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Spawn queue processed in useEffect now to avoid frame-loop race conditions
 
     if (tickCountRef.current === 1) {
-      if (cardsOnRef.current) for (const id of startCards ?? []) { playCard(Team.WEST, id); playCard(Team.EAST, id); }
+      if (cardsOnRef.current) for (const id of startCards ?? []) { playCard(Team.WEST, id); if (!operation) playCard(Team.EAST, id); }
       if (briefing) callout(3, briefing.title, briefing.sub);
       cue('open');
     }
@@ -4323,7 +4347,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Under orders the far edge is often open, and a squad that got the half of its
         // price for every man of it was a way to print money
         const share = !opRef.current ? 1 : unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
-        const refund = Math.floor(UNIT_CONFIG[unit.type].cost / share * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        // On the march he has gone ahead: there again in the next battle, so not paid for
+        const ahead = !!opRef.current?.op.march && unit.team === Team.WEST;
+        if (ahead) aheadRef.current.push(...[unit, ...(unit.passengers ?? [])].map(u => ({ type: u.type, kills: u.kills ?? 0 })));
+        const refund = ahead ? 0 : Math.floor(UNIT_CONFIG[unit.type].cost / share * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
         const spared = !!opRef.current && unit.team === Team.WEST; // nothing over there to damage
         if (gameModeRef.current === 'basehp') {
           const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
@@ -4386,7 +4413,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 80,
           color: '#22c55e',
           size: 6,
-          text: `+$${refund}`,
+          text: ahead ? 'ahead' : `+$${refund}`,
         });
 
         // Win Condition Check (points mode)
@@ -6896,7 +6923,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (!hero || killer.kills > hero.kills) {
         heroRef.current[killer.team] = { id: killer.id, type: killer.type, kills: killer.kills, veterancy: killer.veterancy || 0, alive: true };
       }
-      const newVet = killer.kills >= 12 ? 3 : killer.kills >= 7 ? 2 : killer.kills >= 3 ? 1 : 0;
+      const newVet = vetOf(killer.kills);
       if (newVet > (killer.veterancy || 0) && !isBoss(killer.type)) { // a rank also mends its man: a boss would never go down
         killer.veterancy = newVet;
         if (heroRef.current[killer.team]?.id === killer.id) heroRef.current[killer.team]!.veterancy = newVet;
@@ -7557,7 +7584,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
         // The special operation: what the script has done, and how the order stands
-        op: () => opRef.current && { id: opRef.current.op.id, run: { ...opRef.current.run }, standing: { ...opRef.current.standing }, next: opRef.current.next, seen: opRef.current.seen, over: opRef.current.over, gone: [...opRef.current.gone], line: baseHPRef.current[Team.WEST] },
+        op: () => opRef.current && { id: opRef.current.op.id, run: { ...opRef.current.run }, standing: { ...opRef.current.standing }, next: opRef.current.next, seen: opRef.current.seen, over: opRef.current.over, gone: [...opRef.current.gone], line: baseHPRef.current[Team.WEST], cash: moneyRef.current[Team.WEST], column: opRef.current.op.march ? column() : [] },
         // The bosses: what is on the field, and what is on its way down
         bosses: () => ({ up: unitsRef.current.filter(u => isBoss(u.type)).map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, hp: u.health, max: u.maxHealth, stage: u.bossStage ?? 0, vx: u.vel?.x ?? 0 })), throes: throesRef.current.map(t => ({ ...t })) }),
         // The landmark: all of it, whom its fall caught, and how often the ice broke
@@ -7928,7 +7955,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 onClick={() => { try { localStorage.setItem('ewv-rematch', rematchAs ?? '1'); } catch { /* ignore */ } window.location.reload(); }}
                 className="px-8 py-3 bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-stone-950 font-display font-bold text-lg uppercase tracking-[0.2em] rounded border border-amber-300/70 shadow-lg transition-transform active:scale-95"
               >
-                ⚔ Rematch
+                {operation?.march ? gameOver === Team.WEST ? '🥾 March on' : '🥾 The road back' : '⚔ Rematch'}
               </button>}
               <button
                 onClick={() => window.location.reload()}

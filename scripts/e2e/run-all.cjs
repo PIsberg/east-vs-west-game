@@ -51,6 +51,7 @@
  * the forces of nature (smoke51), the two bosses (smoke52), the special
  * operations (smoke53), the endless battle (smoke54), the Moon, where men leap and
  * machines need a bridge (smoke55), the landmarks and what their fall does (smoke56),
+ * the Long March from the menu to the capital (smoke57),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

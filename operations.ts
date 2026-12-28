@@ -1,6 +1,7 @@
 import { MapType, Team, UnitType } from './types';
 import { CANVAS_HEIGHT, HORIZON_Y } from './constants';
 import { isBoss } from './bosses';
+import type { WarCardId } from './warCards';
 import type { Rng } from './utils/rng';
 
 // Special Operations: battles with an order of their own instead of "first to a
@@ -79,6 +80,12 @@ export interface Operation {
   wave: (n: number, rnd: Rng) => Wave | null; // the n-th, from 0; null: that was the last
   waves?: number;                  // how many there are, for the counter
   endless?: boolean;               // no last wave (endless.ts): War Cards, and the wave is the score
+  // A battle on the Long March (march.ts): what the column brings along
+  march?: boolean;
+  lineNow?: number;                // what is left of the headquarters; all of it if left out
+  cards?: WarCardId[];             // the West's, in play from the start
+  army?: { type: UnitType; kills: number }[];
+  landmarks?: boolean;
   judge: (s: Sight, run: Run, op: Operation) => Standing;
 }
 
@@ -100,7 +107,7 @@ const foes = (s: Sight) => s.men.filter(m => m.team === Team.EAST && m.type !== 
 const spent = (s: Sight, run: Run, op: Operation) => run.wave >= (op.waves ?? Infinity) && s.sec - run.launched > 4 && !foes(s).length && !s.bosses;
 /** Two marks to beat, the first star being the win itself */
 const grade = (second: boolean, third: boolean) => 1 + (second ? 1 : 0) + (third ? 1 : 0);
-const holdOut = (s: Sight, run: Run, op: Operation, why: string): Standing => {
+export const holdOut = (s: Sight, run: Run, op: Operation, why: string): Standing => {
   const whole = op.waves!, left = foes(s).length;
   return {
     done: Math.min(1, run.wave / whole - (left ? 0.5 / whole : 0)),

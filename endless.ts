@@ -23,14 +23,14 @@ export const purseOf = (n: number) => (130 + 58 * n + 5.5 * n * n) * 1.08 ** Mat
 /** What you are paid when it comes. By the wave and not by the clock, so a clear field is no loss */
 export const payOf = (n: number) => n ? 60 + 14 * n : 0;
 
-interface Kind {
+export interface Kind {
   say: string;
   sub: string;
   moon?: string;                   // the same advice where nothing burns
   from: number;                    // the first round it turns up in
   mix: [UnitType, number][];       // shares of the purse
 }
-const KINDS: Kind[] = [
+export const KINDS: Kind[] = [
   { say: 'Infantry', sub: 'On every lane. Jeeps, flame and mortars mow them down', moon: 'On every lane. Jeeps and mortars mow them down', from: 0, mix: [[T.SOLDIER, 0.8], [T.MEDIC, 0.2]] },
   { say: 'Raiders', sub: 'Fast and thin. Tanks and rifles', from: 0, mix: [[T.JEEP, 0.55], [T.FLAMETHROWER, 0.25], [T.SOLDIER, 0.2]] },
   { say: 'Armor', sub: 'Tanks. Artillery, Tesla coils and mines', from: 0, mix: [[T.TANK, 0.7], [T.SOLDIER, 0.3]] },
@@ -68,24 +68,26 @@ const buy = (type: UnitType, money: number, hp: number, rnd: Rng): Group[] => {
   return out;
 };
 
+/** So much money's worth of a kind. Past the cap it buys tougher men, not more */
+export const spend = (kind: Kind, money: number, rnd: Rng, tough = Math.max(1, money / PURSE_CAP)) => kind.mix.flatMap(([type, share]) => buy(type, Math.min(money, PURSE_CAP) * share, tough, rnd));
+
 export function endlessWave(seed: number, n: number): Wave {
   const rnd = mulberry32(deriveSeed(seed, 1024 + n)), purse = purseOf(n), tough = Math.max(1, purse / PURSE_CAP);
-  const spend = (kind: Kind, money: number) => kind.mix.flatMap(([type, share]) => buy(type, Math.min(money, PURSE_CAP) * share, tough, rnd));
   const common = { pay: payOf(n), hand: n > 0 && n % HAND_EVERY === 0, mend: n > 0 && n % ROUND === 0 ? 4 : 0 };
   if (n % ROUND === ROUND - 1) {
     const round = Math.floor(n / ROUND), boss = BOSSES[Math.min(round, BOSSES.length - 1)], more = Math.max(0, round - BOSSES.length + 1);
     return {
       ...common, after: 38, say: boss.say, sub: 'And an escort',
-      send: [...boss.send.map((type): Group => ({ type, hp: boss.hp * (1 + 0.35 * more) })), ...spend(KINDS[0], purse * 0.45)],
+      send: [...boss.send.map((type): Group => ({ type, hp: boss.hp * (1 + 0.35 * more) })), ...spend(KINDS[0], purse * 0.45, rnd, tough)],
     };
   }
   const kind = kindOf(seed, n);
-  return { ...common, after: n ? 30 : 25, say: `Wave ${n + 1}: ${kind.say}`, sub: kind.sub, send: spend(kind, purse) };
+  return { ...common, after: n ? 30 : 25, say: `Wave ${n + 1}: ${kind.say}`, sub: kind.sub, send: spend(kind, purse, rnd) };
 }
 
 // Where there is no air, others come instead, for the same money
 const STAND_IN: Partial<Record<UnitType, UnitType>> = { [T.HELICOPTER]: T.FIGHTER, [T.DRONE]: T.FIGHTER, [T.FLAMETHROWER]: T.SPECIAL_FORCES, [T.ZEPPELIN]: T.LEVIATHAN };
-const onMoon = (w: Wave): Wave => ({
+export const onMoon = (w: Wave): Wave => ({
   ...w,
   say: w.say === 'Zeppelin' ? 'Leviathan' : w.say === 'Both of them' ? 'Two Leviathans' : w.say, sub: KINDS.find(k => k.sub === w.sub)?.moon ?? w.sub,
   send: w.send.map(g => {

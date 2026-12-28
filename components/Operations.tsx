@@ -11,10 +11,10 @@ const FULL = OPERATIONS.length * 3;
 /** The menu's way in: how many of the stars are won so far */
 export const OperationsCard: React.FC<{ log: OpLog; compact: boolean; onOpen: () => void }> = ({ log, compact, onOpen }) => (
   <button data-testid="operations-btn" onClick={onOpen} title="Eight battles with an order of their own: hold a road, rob a train, bring trucks past a sandworm, stop a battleship on tracks. And one without an end"
-    className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-1.5 px-2 py-1' : 'gap-3 px-3 py-2.5'}`}>
-    <Medal size={compact ? 16 : 30} className="shrink-0 text-amber-400" />
+    className={`flex-1 min-w-0 flex items-center rounded-lg border-2 border-amber-500/70 hover:border-amber-300 bg-stone-950/80 backdrop-blur-sm text-left transition-all ${compact ? 'gap-1.5 px-2 py-1' : 'gap-2 px-2.5 py-2'}`}>
+    <Medal size={compact ? 16 : 24} className="shrink-0 text-amber-400" />
     <span className="min-w-0">
-      <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : ''}`}>{compact ? 'Operations' : 'Special Operations'}</span>
+      <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : 'text-sm leading-tight mb-0.5'}`}>{compact ? 'Operations' : 'Special Operations'}</span>
       <span className={`block font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[11px]'}`}>{compact ? `★ ${opStars(log)}/${FULL}` : `Eight orders and an endless one. ${opStars(log)} of ${FULL} stars.`}</span>
     </span>
   </button>
