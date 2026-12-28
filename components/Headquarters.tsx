@@ -5,6 +5,7 @@ import { MapType, Team } from '../types';
 import { CANVAS_WIDTH, HQ_OUT, HQ_Y } from '../constants';
 import { Flame } from './FireFx';
 import { Kit, type V3 } from './kit';
+import { Baked } from './Scenery';
 
 // ── The headquarters ────────────────────────────────────────────────────────
 // What stands behind each side's edge, and what the points are about: every
@@ -156,17 +157,19 @@ export const Headquarters = React.memo(({ team, stage, mapType, cb }: { team: Te
     const Part = ({ g, at }: { g: keyof Parts, at?: V3 }) => <mesh geometry={p[g]} material={mat} position={at} castShadow receiveShadow />;
     return (
         <group name={`hq:${team}`} userData={{ stage }} position={[west ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT, -0.6, HQ_Y]} rotation={[0, west ? 0 : Math.PI, 0]}>
-            <Part g="ground" />
-            <Part g={stage >= 4 ? 'ruin' : stage >= 3 ? 'broken' : 'bunker'} />
-            {stage < 3 && <mesh geometry={p.trim} material={paint} castShadow />}
-            <Part g={stage >= 1 ? 'hutRuin' : 'hut'} at={[0, 0, -HUT_Z]} />
-            <Part g={stage >= 3 ? 'hutRuin' : 'hut'} at={[0, 0, HUT_Z]} />
+            <Baked>
+                <Part g="ground" />
+                <Part g={stage >= 4 ? 'ruin' : stage >= 3 ? 'broken' : 'bunker'} />
+                {stage < 3 && <mesh geometry={p.trim} material={paint} castShadow />}
+                <Part g={stage >= 1 ? 'hutRuin' : 'hut'} at={[0, 0, -HUT_Z]} />
+                <Part g={stage >= 3 ? 'hutRuin' : 'hut'} at={[0, 0, HUT_Z]} />
+                <Part g="tanks" at={[-27, 0, -16]} />
+            </Baked>
             <group ref={dish} position={[-8, 28.4, -2]} visible={stage < 3}><Part g="dish" /></group>
             <Topple down={stage >= 2} at={[-24, 0, 24]} to={[0.22, 0, -1.36]}>
                 <Part g="mast" />
                 <mesh ref={beacon} geometry={GEO_BEACON} material={MAT_BEACON} position={[0, 67, 0]} />
             </Topple>
-            <Part g="tanks" at={[-27, 0, -16]} />
             <Topple down={stage >= 4} at={[19, 0, -14]} to={[1.2, 0, 0.5]}>
                 <Part g="pole" />
                 <group position={[0.8, 51, 0]} rotation={[0, west ? -0.5 : Math.PI + 0.5, 0]}><Colours color={color} torn={stage >= 3} /></group>

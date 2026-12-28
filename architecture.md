@@ -19,7 +19,7 @@
 ## Quick orientation
 
 - **Game loop** lives in `components/GameCanvas.tsx` (`tick()`), decoupled
-  from React and running at `GAME_TEMPO` sim ticks per frame. See
+  from React and running at `GAME_TEMPO` sim ticks per 60 Hz frame. See
   [[lat.md/game-loop]] and `CLAUDE.md` § *Game logic flow*.
 - **Rendering** is a pure projection layer in `components/GameScene.tsx`
   (R3F/Three.js), mapping the 2D sim (`x` 0–800, `y` 0–450) into 3D. See

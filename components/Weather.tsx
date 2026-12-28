@@ -483,7 +483,7 @@ const CLOUD_DEFS = Array.from({ length: 9 }, (_, i) => {
     };
 });
 
-export const Clouds = () => {
+export const Clouds = React.memo(() => {
     const tex = cloudTexture();
     const refs = useRef<(THREE.Sprite | null)[]>([]);
     useFrame(() => {
@@ -507,4 +507,4 @@ export const Clouds = () => {
             ))}
         </group>
     );
-};
+});

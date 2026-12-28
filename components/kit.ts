@@ -5,6 +5,13 @@ import * as THREE from 'three';
 // railway and the headquarters. One Kit is one draw call.
 
 export type V3 = [number, number, number];
+
+// three has one material for every shadow, and looks its program up again each time
+// the next thing that throws one is skinned, instanced or tinted and the last was
+// not: twice per soldier. Those bring their own (`customDepthMaterial`).
+// R3F disposes whatever hangs on an object that leaves, shared or not: not these.
+const depth = () => { const m = new THREE.MeshDepthMaterial(); m.dispose = () => {}; return m; };
+export const DEPTH = { skinned: depth(), instanced: depth(), tinted: depth() };
 export class Kit {
     parts: THREE.BufferGeometry[] = [];
     add(g: THREE.BufferGeometry, color: string, at: V3, rot: V3 = [0, 0, 0]) {

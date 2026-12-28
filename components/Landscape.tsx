@@ -9,6 +9,7 @@ import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
+import { DEPTH } from './kit';
 import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
 import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
 
@@ -491,8 +492,8 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
     }, [mapType, plan, channels, rail]);
     return (
         <group>
-            <instancedMesh ref={pineRef} args={[woodTree('pine', mapType === MapType.WINTER), MAT_WOOD, plan.pines]} frustumCulled={false} castShadow />
-            {plan.broad > 0 && <instancedMesh ref={broadRef} args={[woodTree('broadleaf', false), MAT_WOOD, plan.broad]} frustumCulled={false} castShadow />}
+            <instancedMesh ref={pineRef} args={[woodTree('pine', mapType === MapType.WINTER), MAT_WOOD, plan.pines]} frustumCulled={false} customDepthMaterial={DEPTH.tinted} castShadow />
+            {plan.broad > 0 && <instancedMesh ref={broadRef} args={[woodTree('broadleaf', false), MAT_WOOD, plan.broad]} frustumCulled={false} customDepthMaterial={DEPTH.tinted} castShadow />}
         </group>
     );
 };
@@ -567,7 +568,7 @@ const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
         for (let c = 0; c < 6; c++) for (let z = 110; z < 560; z += 80) { build(-104 - c * 90, z, 0.05 + c * 0.13); build(CANVAS_WIDTH + 104 + c * 90, z, 0.05 + c * 0.13); }
         refs.forEach((r, i) => { if (!r.current) return; r.current.count = n[i]; r.current.instanceMatrix.needsUpdate = true; if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true; });
     }, [wallX, rail]);
-    return <group>{BLOCK_GEOS.map((g, i) => <instancedMesh key={i} ref={refs[i]} args={[g, mat, 130]} frustumCulled={false} castShadow receiveShadow />)}</group>;
+    return <group>{BLOCK_GEOS.map((g, i) => <instancedMesh key={i} ref={refs[i]} args={[g, mat, 130]} frustumCulled={false} customDepthMaterial={DEPTH.tinted} castShadow receiveShadow />)}</group>;
 };
 
 // ── The sea ─────────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants';
 import { MapType, type Particle, type TerrainObject, type Unit } from '../types';
-import { Kit } from './kit';
+import { DEPTH, Kit } from './kit';
 import { lcg } from './groundTexture';
 
 // Who lived here before the war: a herd that grazes at the edge of the field and
@@ -325,7 +325,7 @@ export const Wildlife = ({ mapType, terrain, units, particles, lift, shadows }: 
 
     return (
         <group ref={group} name="wildlife">
-            {geos.herd && <instancedMesh ref={herdMesh} args={[geos.herd, HERD_MAT, fauna.herd!.n]} frustumCulled={false} castShadow={shadows} />}
+            {geos.herd && <instancedMesh ref={herdMesh} args={[geos.herd, HERD_MAT, fauna.herd!.n]} frustumCulled={false} customDepthMaterial={DEPTH.instanced} castShadow={shadows} />}
             <instancedMesh ref={birdMesh} args={[geos.birds, BIRD_MAT, fauna.birds.n]} frustumCulled={false} />
         </group>
     );
