@@ -3,7 +3,8 @@
  *
  * What each assertion would have to see to fail:
  *   - A map without its landmark, or one where none belongs (CTF, a harness run).
- *   - Guns that shoot at it unasked, or that do not when told to, or do not stop.
+ *   - Guns that shoot at it unasked, or that do not when told to, or do not stop;
+ *     shells that fly over it.
  *   - A button for the enemy's guns in a battle against somebody else.
  *   - The dam: a flood that spares who stands by the river or takes who does not,
  *     leaves a bridge, or leaves water behind; a tank that still looks for a bridge.
@@ -41,7 +42,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await p.evaluate(() => {
       const D = () => window.__ewDebug;
       window.T = {
-        lm: () => D().landmark().now, go: n => D().fastForward(n), rest: () => new Promise(r => setTimeout(r, 450)),
+        lm: () => D().landmark().now, go: n => D().fastForward(n), 
+        // Until the clock on the wall has written them anew, twice; a fixed wait is too short on a busy machine
+        rest: async () => { for (let k = 0; k < 2; k++) for (let n = 0, was = D(); D() === was && n < 400; n++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 120)); },
         clear: () => { D().kill('WEST'); D().kill('EAST'); D().fastForward(2); },
         put: (team, type, x, y) => { const known = new Set(D().roster().map(u => u.id)); D().spawn(team, type, x, y); return D().roster().find(u => !known.has(u.id))?.id; },
         man: id => D().roster().find(u => u.id === id),
@@ -94,12 +97,16 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       button().click(); await T.rest(); T.go(2); await T.rest();
       const marked = { ...T.lm().marked }, on = spell(); await T.rest();
       const label = button().textContent, hp = document.querySelector('[data-testid=landmark-hp]').textContent;
+      // Shells come down on it, they do not fly over it
+      T.clear(); for (const d of [-14, 14]) T.put('WEST', 'MORTAR', l.x - 170, Math.min(430, Math.max(120, y + d)));
+      const lobbed = spell();
       button().click(); await T.rest(); T.go(260); // what is in the air lands
       const off = spell();
-      return { idle, on, off, marked, label, hp };
+      return { idle, on, off, lobbed, marked, label, hp };
     });
     check(out.guns.idle === 0 && out.guns.off === 0, `nobody told them to: ${JSON.stringify(out.guns)}`);
     check(out.guns.on > 100 && out.guns.marked.WEST && !out.guns.marked.EAST && /call off/i.test(out.guns.label), `two tanks ordered to: ${JSON.stringify(out.guns)}`);
+    check(out.guns.lobbed > 60, `two mortars ordered to: ${out.guns.lobbed}`);
     check(parseInt(out.guns.hp) < 100, `the panel still says ${out.guns.hp}`);
 
     out.refinery = await p.evaluate(() => {

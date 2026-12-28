@@ -6504,11 +6504,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         impactFx(p.position.x, p.position.y, p.damage, Math.atan2(p.velocity.y, p.velocity.x), false);
       }
 
-      // A round for the landmark stops at its wall; one that was meant for somebody else flies on
+      // A round for the landmark stops at its wall; one that was meant for somebody else flies on.
+      // A shell has to be on its way down there. What it does is up to the blast
       const lm = landmarkRef.current;
-      if (!explode && !p.overhead && !p.explosionRadius && p.targetType !== 'air' && lm && !lm.fell && lm.marked[p.team] && Math.hypot(lm.x - p.position.x, lm.y - p.position.y) < lm.r * 0.7) {
+      if (!explode && !p.overhead && p.targetType !== 'air' && lm && !lm.fell && !lm.away && lm.marked[p.team] && Math.hypot(lm.x - p.position.x, lm.y - p.position.y) < lm.r * 0.7 &&
+          (!p.arcH || p.distanceTraveled > (p.flightDist ?? 0) - lm.r)) {
         hit = true; explode = true;
-        hitLandmark(p.damage, p.team);
+        if (!p.explosionRadius) hitLandmark(p.damage, p.team);
         impactFx(p.position.x, p.position.y, p.damage, Math.atan2(p.velocity.y, p.velocity.x), true);
       }
 
