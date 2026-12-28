@@ -902,6 +902,9 @@ export const LAVA_DRAG = 0.15;
 // which multiplies on top. Tune HERE for pacing, never via UNIT_CONFIG speeds
 // (those are tuned relative to each other within move classes).
 export const GAME_TEMPO = 1.25;
+// Frames closer together than this come from a screen faster than 60 Hz, and carry
+// their share of the ticks instead of a full helping (runFrame in GameCanvas.tsx)
+export const FAST_FRAME_MS = 14.5;
 
 // Sim-clock resolution: how many milliseconds of SIMULATION time one tick
 // represents. Chosen so sim-time tracks the wall clock at 1× speed (60 fps ×

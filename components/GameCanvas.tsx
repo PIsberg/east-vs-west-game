@@ -88,6 +88,7 @@ import {
   WRECK_MAX,
   AIR_OPS_COOLDOWN_TICKS,
   AIR_OPS_NUKE_TICKS,
+  FAST_FRAME_MS,
   GAME_TEMPO,
   SIM_MS_PER_TICK,
   AVOID_LOOKAHEAD,
@@ -7683,10 +7684,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // Game Loop - Stable Identity
   const lastFrameTimeRef = useRef(0);
+  const lastRafRef = useRef(0);
   const tempoCarryRef = useRef(0); // fractional ticks carried between frames
   // One frame of simulation — shared by the rAF loop and the hidden-tab
   // driver below, so backgrounding can't fork the pacing logic in two.
-  const runFrame = useCallback(() => {
+  const runFrame = useCallback((frameAt: number) => {
     try {
       if (heldRef.current) {
         // Terrain and units reach the scene through React renders, which the
@@ -7698,16 +7700,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // time so low frame rates (headless, throttled hidden tab) still
         // simulate at full speed — online the lockstep gate below bounds the
         // catch-up to confirmed ticks, so pacing stays agreed. Normal local
-        // play stays frame-locked (speed × GAME_TEMPO ticks per rAF);
+        // play stays frame-locked (speed × GAME_TEMPO ticks per rAF), so a slow
+        // machine gets a slow battle and not a jerky one. That is counted in
+        // frames of a 60 Hz screen: a faster one gets the same battle in more,
+        // smaller steps. It used to get a tick and a quarter per frame all the
+        // same, which on 144 Hz made a war at 2.4 times the pace and the cost.
         // GAME_TEMPO is fractional, so leftover fractions accumulate across
         // frames — at 1.25 that's five ticks every four frames, not a lost
         // quarter-tick.
         let ticksF = speedRef.current.speed * GAME_TEMPO;
+        const since = frameAt - lastRafRef.current; // from the browser's frame times, which jitter less than now()
+        lastRafRef.current = frameAt;
+        if (since > 0 && since < FAST_FRAME_MS) ticksF *= since / (1000 / 60);
         if (cpuRef.current.teams.length === 2 || lockstepRef.current) {
           const now = performance.now();
           const elapsed = lastFrameTimeRef.current ? now - lastFrameTimeRef.current : 16.7;
           lastFrameTimeRef.current = now;
-          ticksF = Math.min(240, Math.max(1, (elapsed / 16.7) * speedRef.current.speed * GAME_TEMPO));
+          // No floor of one tick a frame: a 144 Hz screen would run ahead of the clock
+          ticksF = Math.min(240, (elapsed / 16.7) * speedRef.current.speed * GAME_TEMPO);
         }
         tempoCarryRef.current += ticksF;
         let ticks = Math.floor(tempoCarryRef.current);
@@ -7731,9 +7741,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, []);
   // @lat: [[lat.md/game-loop#Game loop#The tick loop]]
-  const tick = useCallback(() => {
+  const tick = useCallback((frameAt: number) => {
     if (!gameOverRef.current) {
-      runFrame();
+      runFrame(frameAt);
       requestRef.current = requestAnimationFrame(tick);
     }
   }, [runFrame]);
@@ -7758,7 +7768,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // rate. (A real browser clamps background timers to ~1Hz — the match then
     // runs slow-motion rather than freezing, and the peer sees the wait UI.)
     const iv = setInterval(() => {
-      if (!gameOverRef.current) runFrame();
+      if (!gameOverRef.current) runFrame(performance.now());
     }, 100);
     return () => clearInterval(iv);
   }, [lockstep, runFrame]);

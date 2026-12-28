@@ -6,8 +6,12 @@ React's render cycle, and hands a snapshot out to the HUD once per frame.
 ## The tick loop
 
 `tick()` in `components/GameCanvas.tsx` is the heartbeat, running at
-`GAME_TEMPO` (1.25) sim ticks per frame. Tune pacing via `GAME_TEMPO`, never
-by scaling `UNIT_CONFIG` speeds — those are tuned relative to each other.
+`GAME_TEMPO` (1.25) sim ticks per frame of a 60 Hz screen. Tune pacing via
+`GAME_TEMPO`, never by scaling `UNIT_CONFIG` speeds — those are tuned relative to
+each other.
+
+Frames shorter than `FAST_FRAME_MS` carry only their share, so 144 Hz runs the
+same 75 ticks a second as 60 Hz. A machine too slow for 60 gets a slower battle.
 
 Fractional ticks carry across frames, so the sim plays ~25% faster than
 one-tick-per-frame with relative balance untouched. Each tick: consume the
