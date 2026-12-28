@@ -968,7 +968,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const scoreHistoryRef = useRef<{ t: number, w: number, e: number }[]>([]);
   // A special operation: the script's own state, and what it last said. Local
   // play only, so not in the checksum.
-  const opRef = useRef<{ op: Operation, run: Run, gone: Sight['gone'], seen: number, standing: Standing, next: number | null, over: OpVerdict | null } | null>(
+  const opRef = useRef<{ op: Operation, run: Run, gone: Sight['gone'], seen: number, standing: Standing, next: number | null, over: OpVerdict | null, sortie?: boolean } | null>(
     operation ? { op: operation, run: newRun(), gone: [], seen: 0, standing: { done: 0, note: operation.goal }, next: null, over: null } : null);
   const wholeBase = operation?.line ?? BASE_HP; // what the player's headquarters starts with
   const baseHPRef = useRef({ [Team.WEST]: operation?.lineNow ?? wholeBase, [Team.EAST]: BASE_HP });
@@ -1923,6 +1923,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (!d.send.send.some(g => isBoss(g.type))) { callout(3, d.send.say, d.send.sub ?? '', Team.EAST); soundService.playRallySound(); }
       pushEvent('command', d.send.sub ? `${d.send.say}. ${d.send.sub}` : d.send.say, Team.EAST);
     }
+    // The last wave is in, and what is left of it sits in a house: out they come, or the battle never ends
+    m.sortie = !!op.waves && m.run.wave >= op.waves && m.seen > 0 && !d.standing.over &&
+      !unitsRef.current.some(u => u.team === Team.EAST && u.health > 0 && !u.boarded && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK);
     if (d.standing.over) {
       m.over = d.standing.over;
       setGameOver(m.over.won ? Team.WEST : Team.EAST);
@@ -6240,13 +6243,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const hw = (bld.width || bld.size * 2.6) / 2;
       const hd = (bld.height || bld.size * 2.0) / 2;
 
+      if (opRef.current?.sortie && bld.occupant === Team.EAST) {
+        for (const g of bld.garrisonUnits) g.sortie = true;
+        spillGarrison(bld, { healthMult: 1 });
+        pushEvent('command', 'The last of them come out of the house', Team.EAST);
+      }
+
       // Entry / capture: riflemen at the wall file inside. A free house is taken
       // by whoever gets there first; a held house admits only its own team.
       const cap = bld.capacity || 0;
       if (bld.garrisonUnits.length < cap) {
         spatialHash.current.queryCallback(bld.x, bld.y, Math.max(hw, hd) + BUILDING_ENTRY_RANGE, o => {
           if (bld.garrisonUnits!.length >= cap) return;
-          if (o.boarded || o.byHand || o.health <= 0 || !OCCUPIES_BUILDING(o.type)) return;
+          if (o.boarded || o.byHand || o.sortie || o.health <= 0 || !OCCUPIES_BUILDING(o.type)) return;
           // A paratrooper still under canopy can't duck into a doorway
           if (o.type === UnitType.AIRBORNE && simNow() - (o.spawnTime || 0) < 3000) return;
           if (Math.abs(o.position.x - bld.x) > hw + BUILDING_ENTRY_RANGE ||

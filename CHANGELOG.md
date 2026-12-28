@@ -7,6 +7,9 @@
 - There are ten Special Operations now, with 30 stars. The medal for winning all of them asks for ten; whoever has it keeps it.
 - A flood drags at whoever is in the river for as long as it runs, not only where its front passes.
 - Artillery and mortars hit the landmark they are ordered to shoot at.
+- When the last wave is beaten but for a few men in a house, they come out. The battle used to wait for them for ever.
+- Waves of siege guns bring fewer guns and some tanks. Thirty guns creeping forward under each other's cover made for twenty very slow minutes.
+- **Half the price means half the price.** A rifle squad that broke through used to bring back 144% of what it cost, and a stick of paratroopers 200%, because every man was paid as if he had been bought alone.
 
 ## The Long March (December 2026)
 

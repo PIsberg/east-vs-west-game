@@ -35,7 +35,7 @@ export const KINDS: Kind[] = [
   { say: 'Raiders', sub: 'Fast and thin. Tanks and rifles', from: 0, mix: [[T.JEEP, 0.55], [T.FLAMETHROWER, 0.25], [T.SOLDIER, 0.2]] },
   { say: 'Armor', sub: 'Tanks. Artillery, Tesla coils and mines', from: 0, mix: [[T.TANK, 0.7], [T.SOLDIER, 0.3]] },
   { say: 'From the air', sub: 'Anti-air and fighters', from: 0, mix: [[T.HELICOPTER, 0.55], [T.DRONE, 0.25], [T.SOLDIER, 0.2]] },
-  { say: 'Siege guns', sub: 'They outrange you. Go and get them', from: 1, mix: [[T.ARTILLERY, 0.4], [T.MORTAR, 0.25], [T.SOLDIER, 0.35]] },
+  { say: 'Siege guns', sub: 'They outrange you. Go and get them', from: 1, mix: [[T.ARTILLERY, 0.25], [T.MORTAR, 0.2], [T.TANK, 0.2], [T.SOLDIER, 0.35]] }, // with more guns than this nobody moves, on either side
   { say: 'Commandos', sub: 'Few, and good. Flame, and anything that explodes', moon: 'Few, and good. Anything that explodes', from: 1, mix: [[T.SPECIAL_FORCES, 0.6], [T.SNIPER, 0.2], [T.FLAMETHROWER, 0.2]] },
   { say: 'Combined arms', sub: 'Some of everything', from: 1, mix: [[T.TANK, 0.3], [T.APC, 0.25], [T.HELICOPTER, 0.2], [T.SOLDIER, 0.15], [T.ANTI_AIR, 0.1]] },
 ];

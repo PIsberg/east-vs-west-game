@@ -15,6 +15,7 @@
  *   - A result that is not kept, a try that is not counted, or a mission that
  *     writes over the settings of the menu.
  *   - A medal for a comeback nobody had to make.
+ *   - A last wave that sits in a house for ever, and a battle that never ends.
  *   - A column the flood does not count, a rocket that our own shells harm, that
  *     nobody shoots at, that leaves early or late, or whose loss is no defeat.
  *   - A fanfare for a defeat, or a headquarters blown up that nobody touched.
@@ -160,8 +161,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const column = foes().length; go(300);
     const l = __ewDebug.landmark().now; __ewDebug.razeLandmark('WEST'); put('WEST', 'MISSILE_STRIKE', l.x, 104); go(670);
     const swept = __ewDebug.landmark().killed.EAST, note = op().standing.note;
-    // Whoever sat down in a house has to be burnt out of it
-    while (!op().over && n++ < 2500) { __ewDebug.kill('EAST'); if (n % 20 === 0) for (const h of __ewDebug.buildings.filter(h => h.occupant === 'EAST')) put('WEST', 'MISSILE_STRIKE', h.x, h.y); go(15); }
+    // Two of an early wave sat down in a house, where `kill` cannot get at them: they have to come out in the end
+    while (!op().over && n++ < 2500) { __ewDebug.kill('EAST'); go(15); }
     return { column, swept, note, over: op().over };
   });
   check(r.column === 13 && r.swept >= 6 && / \d+ drowned/.test(r.note) && r.over?.won && r.over.stars === (r.swept >= 12 ? 3 : 2), `the flood: ${JSON.stringify(r)}`);

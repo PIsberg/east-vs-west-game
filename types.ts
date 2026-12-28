@@ -117,6 +117,7 @@ export interface Unit {
   rotation?: number; // Visual rotation (radians)
   aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn; the sim reads it only while byHand
   aimAt?: number;
+  sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic
   coverId?: string | null; // ID of tree/rock
