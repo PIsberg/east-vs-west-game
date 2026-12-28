@@ -154,9 +154,10 @@ export function camp(army: Veteran[]): Arrival[] {
 }
 
 // ── A battle on the way ─────────────────────────────────────────────────────
-/** What one wave may cost at a stage, before the wave's own share */
-export const HEAT = 2;
-export const purseAt = (stage: number) => (260 + 165 * stage) * HEAT;
+/** What one wave may cost at a stage, before the wave's own share. Tuned with
+ *  scripts/march-harness.cjs: see there before you touch it */
+export const purseAt = (stage: number) => Math.min(3000, 520 + 440 * stage);
+const BOSS_HP = { gate: 0.9, [T.ZEPPELIN]: 1.2, [T.LEVIATHAN]: 1.5 };
 const FLIES: WarCardId[] = ['airwing', 'fortress', 'airship'];
 const LAST = { say: 'Their last reserves', sub: 'Nothing comes after this' };
 
@@ -177,7 +178,7 @@ export function battleOf(m: March): Operation | null {
     const which = boss && n === 2 ? airship ? T.ZEPPELIN : T.LEVIATHAN : capital && n === 2 ? T.ZEPPELIN : capital && n === 4 ? T.LEVIATHAN : null;
     if (which) {
       w.after += 8;
-      w.send = [{ type: which, hp: (boss ? 0.55 : which === T.LEVIATHAN ? 1 : 0.7) * m.alarm }, ...spend(KINDS[0], purse * 0.4, rnd)];
+      w.send = [{ type: which, hp: (boss ? BOSS_HP.gate : BOSS_HP[which]) * m.alarm }, ...spend(KINDS[0], purse * 0.4, rnd)];
     }
     return moon ? onMoon(w) : w;
   });
