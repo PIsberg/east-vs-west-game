@@ -73,6 +73,21 @@ export function route(seed: number): Stop[][] {
 }
 
 // ── The march ───────────────────────────────────────────────────────────────
+// ── Oaths ───────────────────────────────────────────────────────────────────
+// Sworn before the first step, as many as you like, and kept to the last.
+export type OathId = 'hunted' | 'hurry' | 'walls' | 'pockets' | 'light' | 'blind';
+export const OATHS: Record<OathId, { name: string; icon: string; text: string }> = {
+  hunted: { name: 'Hunted', icon: '🐺', text: 'Every enemy is 15% stronger' },
+  hurry: { name: 'No rest', icon: '⏱️', text: 'The waves come 8 seconds sooner' },
+  walls: { name: 'Thin walls', icon: '🏚️', text: 'The headquarters has 14 points, and no repair makes it more' },
+  pockets: { name: 'Empty pockets', icon: '🕳️', text: 'No money comes along from one battle to the next' },
+  light: { name: 'Light column', icon: '🎒', text: 'The army has 12 places instead of 18' },
+  blind: { name: 'Slim pickings', icon: '🎲', text: 'Two things to choose from after a battle, not three' },
+};
+const sworn = (m: March, o: OathId) => !!m.oaths?.includes(o);
+/** What the headquarters can have at most */
+export const lineOf = (m: March) => sworn(m, 'walls') ? 14 : LINE;
+
 export interface March {
   v: 1;
   seed: number;
@@ -89,6 +104,7 @@ export interface March {
   kills: number;
   sec: number;
   won?: boolean;
+  oaths?: OathId[];
   said?: string;                   // what came of the last thing done
 }
 
@@ -101,9 +117,11 @@ export const COMPANIES: Company[] = [
 ];
 
 export const newMarch = (seed: number): March => ({ v: 1, seed: seed >>> 0, phase: 'company', company: '', stage: -1, been: [], line: LINE, cash: 0, cards: [], army: [], places: PLACES, alarm: 1, kills: 0, sec: 0 });
-export function enlist(m: March, id: string): March {
+export function enlist(m: March, id: string, oaths: OathId[] = []): March {
   const c = COMPANIES.find(x => x.id === id);
-  return !c || m.phase !== 'company' ? m : { ...m, phase: 'road', company: c.id, cards: [c.card], army: c.army.map(v => ({ ...v })) };
+  if (!c || m.phase !== 'company') return m;
+  const on: March = { ...m, phase: 'road', company: c.id, cards: [c.card], army: c.army.map(v => ({ ...v })), oaths: (Object.keys(OATHS) as OathId[]).filter(o => oaths.includes(o)) };
+  return { ...on, line: lineOf(on), places: sworn(on, 'light') ? 12 : PLACES };
 }
 export const stopOf = (m: March): Stop | null => m.stage < 0 ? null : route(m.seed)[m.stage][m.been[m.stage]];
 /** Where the column can go from here */
@@ -168,24 +186,25 @@ export function battleOf(m: March): Operation | null {
   const main: Kind = KINDS[at.foe], rnd = mulberry32(deriveSeed(seed, 1)), boss = at.kind === 'boss', capital = at.kind === 'capital';
   const others = KINDS.filter((k, i) => i !== at.foe && k.from <= (stage < 2 ? 0 : 1));
   const hard = at.kind === 'elite', count = capital ? 5 : boss || hard ? 4 : 3, fast = at.twist === 'haste';
+  const alarm = m.alarm * (sworn(m, 'hunted') ? 1.15 : 1), sooner = sworn(m, 'hurry') ? 8 : 0;
   const airship = !moon && rnd() < 0.5;
   const waves = Array.from({ length: count }, (_, n): Wave => {
     const kind = n % 2 && n < count - 1 ? others[Math.floor(rnd() * others.length)] : main;
-    const purse = purseAt(stage) * (0.7 + 0.3 * n) * (hard ? 1.2 : 1) * m.alarm;
-    const w: Wave = { after: n ? fast ? 15 : 30 : 25, say: `${kind.say}`, sub: moon ? kind.moon ?? kind.sub : kind.sub, send: spend(kind, purse, rnd), ...(at.twist === 'storm' ? { weather: ['storm', 45] as Wave['weather'] } : {}) };
+    const purse = purseAt(stage) * (0.7 + 0.3 * n) * (hard ? 1.2 : 1) * alarm;
+    const w: Wave = { after: n ? Math.max(10, (fast ? 15 : 30) - sooner) : 25, say: `${kind.say}`, sub: moon ? kind.moon ?? kind.sub : kind.sub, send: spend(kind, purse, rnd), ...(at.twist === 'storm' ? { weather: ['storm', 45] as Wave['weather'] } : {}) };
     if (n === count - 1 && !boss && !capital) Object.assign(w, LAST);
     // The boss comes with half an escort, and in the capital there are two of them, one after the other
     const which = boss && n === 2 ? airship ? T.ZEPPELIN : T.LEVIATHAN : capital && n === 2 ? T.ZEPPELIN : capital && n === 4 ? T.LEVIATHAN : null;
     if (which) {
       w.after += 8;
-      w.send = [{ type: which, hp: (boss ? BOSS_HP.gate : BOSS_HP[which]) * m.alarm }, ...spend(KINDS[0], purse * 0.4, rnd)];
+      w.send = [{ type: which, hp: (boss ? BOSS_HP.gate : BOSS_HP[which]) * alarm }, ...spend(KINDS[0], purse * 0.4, rnd)];
     }
     return moon ? onMoon(w) : w;
   });
   return {
     id: 'march', name: `March, stage ${stage + 1}${boss || capital ? `: ${stopName(at).toLowerCase()}` : ''}`, icon: '🥾', map, seed, level: 2, march: true,
     brief: main.sub, goal: `Beat back ${count} waves`, tip: '', stars: ['', '', ''],
-    cash: 550 + 35 * stage + m.cash, crowd: 1, income: at.twist === 'lean' ? 0.5 : 1, line: LINE, lineNow: m.line,
+    cash: 550 + 35 * stage + m.cash, crowd: 1, income: at.twist === 'lean' ? 0.5 : 1, line: lineOf(m), lineNow: m.line,
     trains: 80, forces: true, landmarks: true, grounded: at.twist === 'grounded', ...(at.twist === 'guns' ? { shells: 440 } : {}),
     cards: m.cards.filter(id => !moon || !FLIES.includes(id)), army: m.army.filter(v => !benched(m.army, map).includes(v)),
     wave: n => waves[n] ?? null, waves: count,
@@ -207,7 +226,7 @@ export function fought(m: March, f: Fought): March {
   const all = [...f.army.filter(v => canMarch(v.type)), ...benched(m.army, at.map!)], army = best(all, m.places);
   const left = all.length - army.length;
   return {
-    ...after, line: Math.max(1, Math.min(LINE, f.line)), cash: Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army,
+    ...after, line: Math.max(1, Math.min(lineOf(m), f.line)), cash: sworn(m, 'pockets') ? 0 : Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army,
     phase: at.kind === 'capital' ? 'over' : 'spoils', ...(at.kind === 'capital' ? { won: true } : {}),
     said: left ? `${army.length} march on. There was no room for ${left} more, who stay as the garrison.` : army.length ? `${army.length} march on.` : 'Nobody is left to march on but the staff.',
   };
@@ -235,11 +254,11 @@ export function spoils(m: March): Spoil[] {
   const common = from(COMMON), legends = from(LEGENDS), big = at.kind !== 'battle';
   const other: Spoil[] = shuffled<Spoil>([{ kind: 'cash', n: big ? 500 : 300 }, { kind: 'mend', n: big ? 9 : 6 }, { kind: 'men', ...RECRUITS[Math.floor(rnd() * RECRUITS.length)] }], rnd);
   // Worn down, there is always a way to patch up
-  if (m.line <= LINE / 3) other.sort((a, b) => Number(b.kind === 'mend') - Number(a.kind === 'mend'));
+  if (m.line <= lineOf(m) / 3) other.sort((a, b) => Number(b.kind === 'mend') - Number(a.kind === 'mend'));
   const deal = at.kind === 'boss' ? [...legends.slice(0, 2), other[0]] : at.kind === 'elite' ? [...legends.slice(0, 1), ...common.slice(0, 1), other[0]] : [...common.slice(0, 2), other[0]];
-  return [...deal, ...common.slice(2), ...other.slice(1)].slice(0, 3);
+  return [...deal, ...common.slice(2), ...other.slice(1)].slice(0, sworn(m, 'blind') ? 2 : 3);
 }
-const mend = (m: March, n: number) => Math.min(LINE, m.line + n);
+const mend = (m: March, n: number) => Math.min(lineOf(m), m.line + n);
 const join = (m: March, men: Veteran[]): March => ({ ...m, army: best([...m.army, ...men], m.places) });
 export function take(m: March, i: number): March {
   const s = spoils(m)[i];
@@ -316,14 +335,15 @@ export function decide(m: March, i: number): March {
 
 // ── What is kept ────────────────────────────────────────────────────────────
 const KEY = 'ewv-march', LOG = 'ewv-march-log';
-export interface MarchLog { tries: number; wins: number; best: number }  // best: stages behind you, STAGES for the capital
+export interface MarchLog { tries: number; wins: number; best: number; oaths: number }  // best: stages behind you, STAGES for the capital; oaths: the most it was taken under
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 export function loadMarch(): March | null {
   try {
     const m = JSON.parse(localStorage.getItem(KEY) || 'null');
     const ok = m?.v === 1 && num(m.seed) && num(m.line) && num(m.cash) && num(m.places) && num(m.alarm) && num(m.stage) && ['company', 'road', 'stop', 'spoils', 'over'].includes(m.phase)
       && Array.isArray(m.been) && m.been.length === m.stage + 1 && m.stage < STAGES && m.been.every((r: unknown, i: number) => num(r) && !!PLAN[i][r])
-      && Array.isArray(m.cards) && m.cards.every((c: string) => c in WAR_CARDS) && Array.isArray(m.army) && m.army.every((v: Veteran) => v && canMarch(v.type) && num(v.kills));
+      && Array.isArray(m.cards) && m.cards.every((c: string) => c in WAR_CARDS) && Array.isArray(m.army) && m.army.every((v: Veteran) => v && canMarch(v.type) && num(v.kills))
+      && (m.oaths === undefined || (Array.isArray(m.oaths) && m.oaths.every((o: string) => o in OATHS)));
     return ok ? m : null;
   } catch { return null; }
 }
@@ -331,13 +351,13 @@ export function saveMarch(m: March | null) { try { if (m) localStorage.setItem(K
 export function loadMarchLog(): MarchLog {
   try {
     const o = JSON.parse(localStorage.getItem(LOG) || 'null');
-    if (o && num(o.tries) && num(o.wins) && num(o.best)) return o;
+    if (o && num(o.tries) && num(o.wins) && num(o.best)) return { ...o, oaths: num(o.oaths) ? o.oaths : 0 };
   } catch { /* unreadable: start over */ }
-  return { tries: 0, wins: 0, best: 0 };
+  return { tries: 0, wins: 0, best: 0, oaths: 0 };
 }
 /** Called once, when a march is over */
 export function fileMarch(log: MarchLog, m: March): MarchLog {
-  const next = { tries: log.tries + 1, wins: log.wins + (m.won ? 1 : 0), best: Math.max(log.best, m.won ? STAGES : m.stage) };
+  const next = { tries: log.tries + 1, wins: log.wins + (m.won ? 1 : 0), best: Math.max(log.best, m.won ? STAGES : m.stage), oaths: Math.max(log.oaths, m.won ? m.oaths?.length ?? 0 : 0) };
   try { localStorage.setItem(LOG, JSON.stringify(next)); } catch { /* ignore */ }
   return next;
 }

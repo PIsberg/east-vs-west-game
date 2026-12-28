@@ -102,7 +102,8 @@ engine reports.
 
 The army is the only thing the engine had to learn: `arrive` puts the veterans on
 the field in the first tick, and `column` lists who can march on when it is over.
-Between battles nothing runs; App keeps the state in `ewv-march` and draws
+Oaths are handicaps sworn at the start: `sworn(m, …)` is asked wherever one of
+them bites. Between battles nothing runs; App keeps the state in `ewv-march` and draws
 `components/March.tsx`. Local play only. Covered by smoke57, measured with
 `scripts/march-harness.cjs`.
 

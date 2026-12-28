@@ -4,7 +4,7 @@
  * answers at random (--wise: battles first, the headquarters when it is low).
  *
  *   node scripts/march-harness.cjs [--levels=normal,hard] [--runs=12] [--from=1] [--wise]
- *                                  [--crowd=1.5] [--jobs=4] [--url=http://localhost:3000/east-vs-west-game/]
+ *                                  [--crowd=1.5] [--oaths=walls,hunted] [--jobs=4] [--url=http://localhost:3000/east-vs-west-game/]
  *
  * It buys and attacks like in any battle and does not nurse its veterans, so what it
  * reaches is a floor for a player. Per stage: how many got there, how many went on,
@@ -15,7 +15,7 @@
 const puppeteer = require('puppeteer-core');
 const args = Object.fromEntries(process.argv.slice(2).map(a => { const m = a.match(/^--([^=]+)(?:=(.*))?$/); return m ? [m[1], m[2] ?? true] : [a, true]; }));
 const BASE = args.url || 'http://localhost:3000/east-vs-west-game/';
-const LEVELS = String(args.levels || 'normal,hard').split(','), RUNS = Number(args.runs || 12), FROM = Number(args.from || 1), JOBS = Number(args.jobs || 4), WISE = !!args.wise, CROWD = args.crowd ? '&crowd=' + args.crowd : '';
+const LEVELS = String(args.levels || 'normal,hard').split(','), RUNS = Number(args.runs || 12), FROM = Number(args.from || 1), JOBS = Number(args.jobs || 4), WISE = !!args.wise, OATHS = args.oaths ? String(args.oaths).split(',') : [], CROWD = args.crowd ? '&crowd=' + args.crowd : '';
 
 (async () => {
   const jobs = LEVELS.flatMap(level => Array.from({ length: RUNS }, (_, i) => ({ level, seed: FROM + i }))), done = [];
@@ -30,10 +30,10 @@ const LEVELS = String(args.levels || 'normal,hard').split(','), RUNS = Number(ar
     await p.goto(BASE, { waitUntil: 'load' });
     for (;;) {
       // Everything up to the next battle, without the board
-      const s = await p.evaluate((seed, wise) => {
+      const s = await p.evaluate((seed, wise, oaths) => {
         const M = __ewMarch; let m = M.loadMarch();
         let r = (seed * 7919 + (m?.stage ?? 0) * 104729) % 2147483647; const rnd = n => (r = r * 48271 % 2147483647) % n;
-        if (!m) { m = M.newMarch(seed); m = M.enlist(m, M.COMPANIES[seed % M.COMPANIES.length].id); }
+        if (!m) { m = M.newMarch(seed); m = M.enlist(m, M.COMPANIES[seed % M.COMPANIES.length].id, oaths); }
         for (let i = 0; i < 20 && m.phase !== 'over'; i++) {
           if (m.phase === 'spoils') {
             const s = M.spoils(m), low = s.findIndex(x => x.kind === 'mend');
@@ -51,7 +51,7 @@ const LEVELS = String(args.levels || 'normal,hard').split(','), RUNS = Number(ar
         M.saveMarch(m);
         const at = M.stopOf(m);
         return { over: m.phase === 'over', won: m.won, stage: m.stage, line: m.line, army: m.army.length, room: M.roomOf(m.army), cards: m.cards.length, cash: m.cash, kind: at?.kind, map: at?.map, foe: at?.foe, twist: at?.twist, company: m.company };
-      }, seed, WISE);
+      }, seed, WISE, OATHS);
       if (steps.length) Object.assign(steps[steps.length - 1], { after: s.over && !s.won ? 0 : s.line, left: s.army });
       if (s.over) { await b.close(); return { won: !!s.won, stage: s.stage, company: s.company, steps }; }
       steps.push(s);

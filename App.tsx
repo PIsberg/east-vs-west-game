@@ -540,7 +540,7 @@ const App: React.FC = () => {
   /** Straight into the fight, unless the stop is one without */
   const fightOn = (m: marchRules.March) => { const op = marchRules.battleOf(m); if (op) startOperation(op); };
   const marchDoes = march && {
-    onEnlist: (id: string) => keepMarch(marchRules.enlist(march, id)),
+    onEnlist: (id: string, oaths: marchRules.OathId[]) => keepMarch(marchRules.enlist(march, id, oaths)),
     onGo: (row: number) => { const m = marchRules.goTo(march, row); keepMarch(m); fightOn(m); },
     onFight: () => fightOn(march),
     onDecide: (i: number) => keepMarch(marchRules.decide(march, i)),
@@ -731,6 +731,7 @@ const App: React.FC = () => {
           setMarch(m);
           if (m.phase === 'over') setMarchLog(marchRules.fileMarch(marchRules.loadMarchLog(), m));
           report.op.march.done = !!m.won;
+          report.op.march.oaths = m.oaths?.length ?? 0;
         }
       } else if (mission && report.op) {
         const next = fileOp(loadOps(), mission.id, report.op.stars, report.durSec);

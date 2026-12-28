@@ -6,7 +6,7 @@ import { airless } from '../lunar';
 import { WAR_CARDS, type WarCardId } from '../warCards';
 import { KINDS } from '../endless';
 import { clock } from '../dailyOp';
-import { benched, COMPANIES, EVENTS, LINE, ROWS, STAGES, TWISTS, cardText, choices, isBattle, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
+import { benched, COMPANIES, EVENTS, OATHS, STAGES, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
 import { MapThumb } from './MapThumb';
 import { UnitPicture } from './UnitPicture';
 import { UnitType } from '../types';
@@ -29,7 +29,7 @@ export const MarchCard: React.FC<{ march: March | null; log: MarchLog; compact: 
       <span className="min-w-0">
         <span className={`block font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-[10px]' : 'text-sm leading-tight mb-0.5'}`}>{on ? `${compact ? 'March' : 'Continue march'}, stage ${Math.max(1, march.stage + 1)}` : 'The Long March'}</span>
         <span className={`block font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[11px]'}`}>
-          {compact ? (log.wins ? `🏰 ${log.wins}` : `${log.best}/${STAGES}`) : log.wins ? `Their capital taken ${log.wins === 1 ? 'once' : `${log.wins} times`}.` : log.tries ? `One army, eight stages. Best: ${log.best} behind you.` : 'One army, one headquarters, eight stages.'}
+          {compact ? (log.wins ? `🏰 ${log.wins}` : `${log.best}/${STAGES}`) : log.wins ? `Their capital taken ${log.wins === 1 ? 'once' : `${log.wins} times`}${log.oaths ? `, under ${log.oaths} oath${log.oaths > 1 ? 's' : ''}` : ''}.` : log.tries ? `One army, eight stages. Best: ${log.best} behind you.` : 'One army, one headquarters, eight stages.'}
         </span>
       </span>
     </button>
@@ -122,9 +122,9 @@ const Ahead: React.FC<{ s: Stop; army: Veteran[]; compact: boolean; onGo: () => 
   </div>
 );
 
-export interface MarchDoes { onEnlist: (id: string) => void; onGo: (row: number) => void; onFight: () => void; onDecide: (i: number) => void; onTake: (i: number) => void; onNew: () => void; onClose: () => void }
+export interface MarchDoes { onEnlist: (id: string, oaths: OathId[]) => void; onGo: (row: number) => void; onFight: () => void; onDecide: (i: number) => void; onTake: (i: number) => void; onNew: () => void; onClose: () => void }
 export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolean } & MarchDoes> = ({ march: m, log, compact, onEnlist, onGo, onFight, onDecide, onTake, onNew, onClose }) => {
-  const [pick, setPick] = useState<number | null>(null), [sure, setSure] = useState(false);
+  const [pick, setPick] = useState<number | null>(null), [sure, setSure] = useState(false), [oaths, setOaths] = useState<OathId[]>([]), line = lineOf(m);
   const roads = openRoads(m), chosen = roads.find(s => s.row === pick) ?? (roads.length === 1 ? roads[0] : null), here = stopOf(m), what = choices(m);
   const title = `font-display font-bold uppercase tracking-[0.15em] text-amber-200 ${compact ? 'text-xs' : 'text-base'}`, text = `font-sans text-stone-300 leading-snug ${compact ? 'text-[11px]' : 'text-sm'}`;
   return (
@@ -137,8 +137,8 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           </div>
           {m.phase !== 'company' && <>
             <span data-testid="march-line" data-line={m.line} title="What is left of your headquarters. It is only repaired where you are told so" className="flex items-center gap-2 whitespace-nowrap font-display font-bold text-blue-300">
-              <span className={compact ? 'text-xs' : 'text-lg'}>🏠 {m.line}/{LINE}</span>
-              <span className={`block h-2.5 rounded-sm bg-black border border-white/20 overflow-hidden ${compact ? 'w-14' : 'w-28'}`}><span className={`block h-full ${m.line <= LINE / 3 ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${m.line / LINE * 100}%` }} /></span>
+              <span className={compact ? 'text-xs' : 'text-lg'}>🏠 {m.line}/{line}</span>
+              <span className={`block h-2.5 rounded-sm bg-black border border-white/20 overflow-hidden ${compact ? 'w-14' : 'w-28'}`}><span className={`block h-full ${m.line <= line / 3 ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${m.line / line * 100}%` }} /></span>
             </span>
             <span data-testid="march-cash" title="On top of what every battle starts with" className={`font-display font-bold text-amber-300 ${compact ? 'text-xs' : 'text-lg'}`}>${m.cash}</span>
           </>}
@@ -152,11 +152,24 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           <div className={title}>Who marches?</div>
           <div className={`flex ${compact ? 'gap-1.5' : 'gap-3'}`}>
             {COMPANIES.map(c => (
-              <Pick key={c.id} testId="march-company" data={{ 'data-company': c.id }} icon={c.icon} name={c.name} text={c.text} compact={compact} onClick={() => onEnlist(c.id)}>
+              <Pick key={c.id} testId="march-company" data={{ 'data-company': c.id }} icon={c.icon} name={c.name} text={c.text} compact={compact} onClick={() => onEnlist(c.id, oaths)}>
                 <Column army={c.army} compact={compact} />
                 <span className={`mt-auto font-sans text-amber-200 ${compact ? 'text-[10px]' : 'text-xs'}`}>{WAR_CARDS[c.card].icon} {WAR_CARDS[c.card].name}: {cardText(c.card)}</span>
               </Pick>
             ))}
+          </div>
+          <div className={title}>Swear an oath first, or several{oaths.length > 0 && <span className="text-orange-300 normal-case tracking-normal">: {oaths.length} sworn, three earn a medal</span>}</div>
+          <div className={`grid grid-cols-3 lg:grid-cols-6 ${compact ? 'gap-1' : 'gap-2'}`}>
+            {(Object.keys(OATHS) as OathId[]).map(o => {
+              const on = oaths.includes(o);
+              return (
+                <button key={o} data-testid="march-oath" data-oath={o} aria-pressed={on} onClick={() => setOaths(on ? oaths.filter(x => x !== o) : [...oaths, o])}
+                  className={`text-left rounded-lg border-2 transition-all ${on ? 'border-orange-400 bg-orange-950/70' : 'border-stone-700 bg-stone-900 hover:border-stone-400'} ${compact ? 'p-1' : 'p-2'}`}>
+                  <span className={`block font-display font-bold uppercase tracking-wide ${on ? 'text-orange-200' : 'text-stone-200'} ${compact ? 'text-[10px]' : 'text-xs'}`}>{OATHS[o].icon} {OATHS[o].name}</span>
+                  <span className={`block font-sans leading-snug text-stone-300 ${compact ? 'text-[9px]' : 'text-[11px]'}`}>{OATHS[o].text}</span>
+                </button>
+              );
+            })}
           </div>
         </>}
 
@@ -183,7 +196,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           <div data-testid="march-over" data-won={!!m.won} className={`flex items-center rounded-lg border-2 ${m.won ? 'border-amber-300 bg-amber-950/40' : 'border-red-700 bg-red-950/30'} ${compact ? 'gap-2 p-2' : 'gap-4 p-4'}`}>
             <div className="flex-1">
               <div className={`font-display font-bold uppercase tracking-[0.15em] ${m.won ? 'text-amber-300' : 'text-red-300'} ${compact ? 'text-sm' : 'text-2xl'}`}>{m.won ? 'Their capital is yours' : `The march ended at stage ${m.stage + 1} of ${STAGES}`}</div>
-              <div className={text}>{m.kills} enemies destroyed in {clock(m.sec)} of fighting. {m.won ? `${m.army.length} came all the way.` : 'The headquarters fell.'} Marches: {log.tries}, won: {log.wins}{log.wins ? '' : `, best: ${log.best} of ${STAGES} stages`}.</div>
+              <div className={text}>{m.kills} enemies destroyed in {clock(m.sec)} of fighting. {m.won ? `${m.army.length} came all the way.` : 'The headquarters fell.'} Marches: {log.tries}, won: {log.wins}{log.wins ? '' : `, best: ${log.best} of ${STAGES} stages`}.{m.oaths?.length ? ` Sworn: ${m.oaths.map(o => OATHS[o].name.toLowerCase()).join(', ')}.` : ''}</div>
             </div>
             <button data-testid="march-new" onClick={onNew} className={`font-display font-bold uppercase tracking-wider rounded border-2 border-amber-300/80 bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 ${compact ? 'px-3 py-1 text-xs' : 'px-6 py-3 text-lg'}`}>A new march</button>
           </div>
@@ -201,6 +214,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
             </div>
           </div>
         )}
+        {!!m.oaths?.length && m.phase !== 'over' && <p data-testid="march-oaths" className={`${text} text-orange-200`}>{m.oaths.map(o => <span key={o} title={OATHS[o].text} className="mr-3 whitespace-nowrap">{OATHS[o].icon} {OATHS[o].name}</span>)}</p>}
         {m.alarm > 1.01 && m.phase !== 'over' && <p data-testid="march-alarm" className={`${text} text-red-300`}>They know you are coming: the next enemy is {Math.round((m.alarm - 1) * 100)}% stronger.</p>}
       </div>
     </div>
@@ -214,7 +228,7 @@ export const MarchResult: React.FC<{ march: March; compact: boolean }> = ({ marc
     {m.phase === 'over' && !m.won ? <span className="block font-sans text-sm text-stone-100">The march ends here.</span> : <>
       <span className="block font-sans text-sm text-stone-100">{m.won ? 'Their capital is yours.' : m.said}</span>
       <Column army={m.army} compact className="mt-1.5" />
-      <span className="block mt-1.5 font-sans text-xs text-stone-300">Headquarters {m.line}/{LINE}</span>
+      <span className="block mt-1.5 font-sans text-xs text-stone-300">Headquarters {m.line}/{lineOf(m)}</span>
     </>}
   </div>
 );
