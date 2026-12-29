@@ -1177,7 +1177,7 @@ const App: React.FC = () => {
                 ]} />
                 <div className={`flex items-center ${compact ? 'gap-1.5' : 'gap-2 md:col-span-2'}`}>
                   <MenuLabel compact={compact} className={compact ? '' : 'w-[76px] shrink-0'}>Extras</MenuLabel>
-                  <Switch testId="cards-toggle" compact={compact} label="War cards" icon={<Layers size={11} />} on={warCards} onFlip={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" />
+                  <Switch testId="cards-toggle" compact={compact} label="War cards" icon={<Layers size={11} />} on={warCards} onFlip={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale. In between come two hands in which every card is bad" />
                   <Switch testId="forces-toggle" compact={compact} label="Nature" icon={<Wind size={11} />} on={forces} onFlip={toggleForces} title={`Forces of nature: every map strikes back now and then, at both sides. Here: ${FORCE_TEXT[FORCE_OF[mapType]].name.toLowerCase()}`} />
                   <Switch testId="depots-toggle" compact={compact} label="Depots" icon={<Package size={11} />} on={depots} onFlip={toggleDepots} title="Depots: men on foot, jeeps and trucks arrive at the flags you hold, unless the enemy is near or has cut the road" />
                   {cpuLevel !== 'off' && <Switch testId="radio-toggle" compact={compact} label="Radio" icon={<Radio size={11} />} on={radioOn} onFlip={toggleRadio} title="Enemy radio: the commander you are fighting has opinions. Off means silence" />}

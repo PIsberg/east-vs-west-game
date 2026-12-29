@@ -146,6 +146,7 @@
     transition: translate 130ms ease-out, box-shadow 130ms ease-out, filter 130ms ease-out;
     cursor: pointer;
   }
+  .war-card-bad { background: linear-gradient(165deg, rgba(74, 26, 24, 0.97) 0%, rgba(38, 16, 15, 0.97) 60%, rgba(18, 10, 10, 0.97) 100%); }
   .war-card:hover, .war-card:focus-visible {
     translate: 0 -8px;
     filter: brightness(1.18);

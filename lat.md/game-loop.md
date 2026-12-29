@@ -167,6 +167,18 @@ Bonuses are read where a number is committed rather than written into
 `UNIT_CONFIG`. `barredCards` keeps blanks out of a hand. Covered by smoke30 and
 smoke64, and by smoke22 with `&cards`.
 
+### Hard choices
+
+Between the good deals lie two in which every card is bad (`WOES`, a table of its own,
+so that whoever lists the good cards never deals one by accident).
+
+`dealWoes` takes three from three different fields (money, men, machines, front) and
+only what `bites`: no sabotage without machines. They use the same offer, command and
+checksum as the good ones, with stage numbers from `WOE_STAGE` up and a seed stream of
+their own, so the good hands of a seed are what they always were. The offer carries
+`until`: at that tick its first card counts, and the next good deal waits for it.
+Otherwise a bad hand could simply be ignored. Covered by smoke67.
+
 ## The single projectile resolver
 
 There is exactly ONE projectile resolver in `tick()` — do not add a second.

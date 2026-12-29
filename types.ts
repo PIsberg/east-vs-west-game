@@ -358,7 +358,7 @@ export type SimCommand =
   | { kind: 'stick'; team: Team; mx: number; my: number; aim: number; reach: number; fire: boolean };
 
 // A deal on the table (three card ids from warCards.ts)
-export interface CardOffer { stage: number; ids: string[]; at: number /* sim ms */ }
+export interface CardOffer { stage: number; ids: string[]; at: number /* sim ms */; until?: number /* a hard choice: the tick its first card counts */ }
 export interface CardHand { owned: string[]; offer: CardOffer | null }
 
 export interface CapturePoint {

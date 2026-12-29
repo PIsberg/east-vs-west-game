@@ -9,7 +9,8 @@
  * Prints the margin for whoever holds the card. Two seeds on every map are 28 battles
  * a card and tell about 25 points apart. Fewer will not do: with twelve, Head Hunters
  * at 60% showed 27 points; with 28 it was 53, and it won 22 of them.
- * Compare with an old card (War Bonds: 12 ± 10), not with zero.
+ * Compare with an old card (War Bonds: 12 ± 10), not with zero. The bad ones of a hard
+ * choice (`WOES`) go through the same mill and ought to come out below it.
  * Point it at a frozen build, like the other harnesses.
  */
 const puppeteer = require('puppeteer-core');
@@ -31,7 +32,7 @@ const play = async ({ card, seed, map, side }) => {
     await p.goto(`${BASE}?spectate&map=${map}&seed=${seed}${QUERY && '&' + QUERY}`, { waitUntil: 'load' });
     await p.waitForFunction(() => window.__ewDebug?.fastForward && window.__ewCards);
     return await p.evaluate(async (card, side, map) => {
-      if (!__ewCards.WAR_CARDS[card]) throw new Error('no such card: ' + card);
+      if (!__ewCards.WAR_CARDS[card] && !__ewCards.WOES[card]) throw new Error('no such card: ' + card);
       if (__ewCards.barredCards(map, !!__ewDebug.depots().length || /[?&]depots/.test(location.search)).includes(card)) return null; // never dealt here
       window.requestAnimationFrame = () => 0; // no pictures: the tick is called below
       let s = __ewDebug.fastForward(2700); __ewDebug.giveCard(side, card);

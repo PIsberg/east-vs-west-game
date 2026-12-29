@@ -1,7 +1,7 @@
 import { MapType, Team, UnitType } from './types';
 import { airless } from './lunar';
 import { isMechanical, isSuppressible } from './constants';
-import { mulberry32, deriveSeed, DOMAIN_CARDS, type Rng } from './utils/rng';
+import { mulberry32, deriveSeed, DOMAIN_CARDS, DOMAIN_WOES, type Rng } from './utils/rng';
 
 // War Cards: three times a match both sides are dealt three cards and keep one.
 // The fight does not stop while you choose.
@@ -18,15 +18,24 @@ export type WarCardId =
   | 'quarter' | 'incendiary' | 'stormfront' | 'grenadiers' | 'minefield' | 'headhunters' | 'trench' | 'militia'
   | 'colossus' | 'fortress' | 'steelrain' | 'airship' | 'mole' | 'walker';
 
-export type CardSuit = 'infantry' | 'armor' | 'economy' | 'air' | 'legend';
+export type CardSuit = 'infantry' | 'armor' | 'economy' | 'air' | 'legend' | 'woe';
 
 export interface WarCard {
-  id: WarCardId;
+  id: CardId;
   name: string;
   icon: string;
   suit: CardSuit;
   text: string;
 }
+
+// The bad ones have a table of their own, at the end of this file: whoever lists
+// WAR_CARDS (the deck, the Long March's spoils) must never come upon one
+export type WoeId =
+  | 'levy' | 'austerity' | 'nomedals' | 'codebook'
+  | 'desertion' | 'fever' | 'damp' | 'thin'
+  | 'fuel' | 'barrels' | 'sabotage'
+  | 'grounded' | 'roads' | 'division' | 'spotted';
+export type CardId = WarCardId | WoeId;
 
 export const WAR_CARDS: Record<WarCardId, WarCard> = {
   conscription: { id: 'conscription', name: 'Conscription', icon: '🪖', suit: 'infantry', text: 'Rifle squads march with a 4th man, free' },
@@ -106,16 +115,22 @@ export interface CardMods {
   bounty: number;        // multiplies what a kill pays
   trench: boolean;
   militia: boolean;
+  footHp: number;
+  machineSpeed: number;
+  thin: boolean;         // a man short in every squad
+  spotted: boolean;
 }
-export const cardMods = (owned: WarCardId[]): CardMods => {
-  const has = (id: WarCardId) => owned.includes(id);
+/** How many riflemen a squad has */
+export const squadOf = (m: CardMods): number => 3 + (m.extraRifleman ? 1 : 0) - (m.thin ? 1 : 0);
+export const cardMods = (owned: CardId[]): CardMods => {
+  const has = (id: CardId) => owned.includes(id);
   return {
-    income: has('bonds') ? 0.25 : 0,
-    footReload: has('drill') ? 0.82 : 1,
-    machineDamage: has('tungsten') ? 1.2 : 1,
+    income: (has('bonds') ? 0.25 : 0) - (has('austerity') ? WOE.income : 0),
+    footReload: (has('drill') ? 0.82 : 1) * (has('damp') ? WOE.reload : 1),
+    machineDamage: (has('tungsten') ? 1.2 : 1) * (has('barrels') ? WOE.damage : 1),
     machineHp: has('armor') ? 1.25 : 1,
     groundSpeed: has('blitz') ? 1.15 : 1,
-    airRearm: has('airwing') ? 0.6 : 1,
+    airRearm: (has('airwing') ? 0.6 : 1) * (has('grounded') ? WOE.rearm : 1),
     extraRifleman: has('conscription'),
     veterans: has('cadre'),
     hospital: has('hospital'),
@@ -127,9 +142,13 @@ export const cardMods = (owned: WarCardId[]): CardMods => {
     incendiary: has('incendiary'),
     stormfront: has('stormfront'),
     grenadiers: has('grenadiers'),
-    bounty: has('headhunters') ? HEAD_MONEY : 1,
+    bounty: (has('headhunters') ? HEAD_MONEY : 1) * (has('nomedals') ? WOE.bounty : 1),
     trench: has('trench'),
     militia: has('militia'),
+    footHp: has('fever') ? WOE.fever : 1,
+    machineSpeed: has('fuel') ? WOE.fuel : 1,
+    thin: has('thin'),
+    spotted: has('spotted'),
   };
 };
 
@@ -200,3 +219,102 @@ export const cpuPick = (seed: number, team: Team, stage: number, offer: WarCardI
 };
 /** Ticks a computer side "thinks" before it plays, so its pick is an event you see. */
 export const CPU_PICK_DELAY = 200;
+
+// ── Hard choices ─────────────────────────────────────────────────────────────
+// Between the good deals both sides are dealt three cards of which every one is
+// bad, and keep one. What makes it a choice is that they hurt in different places:
+// whoever fights with tanks shrugs at a fever, whoever is broke at a levy.
+
+export const WOE = {
+  cash: 300, income: 0.2, bounty: 0.7,
+  fever: 0.8, reload: 1.2, desert: 3 /* every third man */,
+  fuel: 0.75, damage: 0.8, sabotage: 0.4,
+  rearm: 1.6, mines: 8, shells: 2250 /* every 30s */,
+} as const;
+
+/** Where it hurts. A hand holds three cards from three of these. */
+export type WoeField = 'money' | 'men' | 'machines' | 'front';
+export const WOES: Record<WoeId, WarCard & { field: WoeField }> = {
+  levy:      { id: 'levy', field: 'money', name: 'War Levy', icon: '🧾', suit: 'woe', text: '$300 is due now. What you do not have, you owe' },
+  austerity: { id: 'austerity', field: 'money', name: 'Empty Treasury', icon: '📉', suit: 'woe', text: '20% less base income for the rest of the war' },
+  nomedals:  { id: 'nomedals', field: 'money', name: 'No Medals', icon: '🥀', suit: 'woe', text: 'Every kill pays 30% less' },
+  codebook:  { id: 'codebook', field: 'money', name: 'Codebook Sold', icon: '📕', suit: 'woe', text: 'The enemy gets $300, right now' },
+  desertion: { id: 'desertion', field: 'men', name: 'Desertion', icon: '🏃', suit: 'woe', text: 'Every third man on foot goes home, now' },
+  fever:     { id: 'fever', field: 'men', name: 'Trench Fever', icon: '🤒', suit: 'woe', text: 'Your foot troops lose 20% HP, now and later' },
+  damp:      { id: 'damp', field: 'men', name: 'Damp Powder', icon: '💧', suit: 'woe', text: 'Foot troops reload 20% slower' },
+  thin:      { id: 'thin', field: 'men', name: 'Thin Ranks', icon: '👥', suit: 'woe', text: 'Rifle squads march a man short, at the same price' },
+  fuel:      { id: 'fuel', field: 'machines', name: 'Fuel Shortage', icon: '⛽', suit: 'woe', text: 'Your machines drive 25% slower' },
+  barrels:   { id: 'barrels', field: 'machines', name: 'Worn Barrels', icon: '🪫', suit: 'woe', text: 'Your machines hit 20% weaker' },
+  sabotage:  { id: 'sabotage', field: 'machines', name: 'Sabotage', icon: '🧨', suit: 'woe', text: 'Every machine you have loses 40% of its health, now' },
+  grounded:  { id: 'grounded', field: 'front', name: 'Grounded', icon: '🛬', suit: 'woe', text: 'Air Command starts rearming now, and takes 60% longer from here on' },
+  roads:     { id: 'roads', field: 'front', name: 'Mined Roads', icon: '🚧', suit: 'woe', text: 'Eight enemy mines lie in your half, now' },
+  division:  { id: 'division', field: 'front', name: 'Fresh Division', icon: '🚩', suit: 'woe', text: 'The enemy gets a tank and two rifle squads, now' },
+  spotted:   { id: 'spotted', field: 'front', name: 'Spotted', icon: '🔭', suit: 'woe', text: 'Enemy shells fall on your thickest crowd every 30s' },
+};
+export const isWoe = (id: string): id is WoeId => id in WOES;
+export const cardOf = (id: string): WarCard => isWoe(id) ? WOES[id] : WAR_CARDS[id as WarCardId];
+
+/** Like DEAL_PROGRESS and DEAL_TICKS, in the gaps between those */
+export const WOE_PROGRESS = [0.25, 0.5];
+export const WOE_TICKS = [5850, 12600];
+/** Their stage numbers start here, out of the way of the good deals (an endless battle has many) */
+export const WOE_STAGE = 1000;
+/** Nobody waits a bad hand out: after 15s its first card counts */
+export const WOE_ANSWER = 1125;
+export const woeDue = (n: number, progress: number, tick: number): boolean =>
+  n < WOE_PROGRESS.length && (progress >= WOE_PROGRESS[n] || tick >= WOE_TICKS[n]);
+
+const STRIKES = [UnitType.AIRSTRIKE, UnitType.AIRBORNE, UnitType.MISSILE_STRIKE, UnitType.CRUISE, UnitType.NUKE, UnitType.GUNSHIP];
+/** Would it hurt this side at all? A blank in a bad hand is the way out of it. */
+export const bites = (id: WoeId, army: UnitType[], banned: UnitType[] = []): boolean => {
+  switch (id) {
+    case 'desertion': return army.filter(isSuppressible).length >= 6;
+    case 'sabotage': return army.filter(isMechanical).length >= 2;
+    case 'fuel': case 'barrels': return !banned.includes(UnitType.TANK);
+    case 'thin': return !banned.includes(UnitType.SOLDIER);
+    case 'grounded': return !STRIKES.every(s => banned.includes(s));
+    default: return true;
+  }
+};
+const woeStream = (seed: number, team: Team, n: number): Rng =>
+  mulberry32(deriveSeed(seed, DOMAIN_WOES + n * 2 + (team === Team.WEST ? 0 : 1)));
+
+export const dealWoes = (seed: number, team: Team, n: number, owned: CardId[], army: UnitType[], banned: UnitType[] = []): WoeId[] => {
+  const rng = woeStream(seed, team, n);
+  const shuffled = <T,>(list: T[]) => {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const deck = shuffled((Object.keys(WOES) as WoeId[]).filter(id => !owned.includes(id) && bites(id, army, banned)));
+  const hand = shuffled<WoeField>(['money', 'men', 'machines', 'front']).flatMap(f => deck.find(id => WOES[id].field === f) ?? []);
+  return hand.slice(0, 3);
+};
+
+/** Which one the computer takes. Easy shuts its eyes; the others look at what they have. */
+export const woePick = (seed: number, team: Team, n: number, offer: WoeId[], smart: boolean, army: UnitType[], money: number): number => {
+  const rng = woeStream(seed ^ 0x5bd1e995, team, n);
+  if (!smart) return Math.floor(rng() * offer.length);
+  const foot = army.filter(isSuppressible).length, machines = army.filter(isMechanical).length, left = n === 0 ? 1 : 0.7; // what lasts hurts less the later it comes
+  const pain = (id: WoeId): number => {
+    switch (id) {
+      case 'levy': return money > 500 ? 0.8 : 1.1;
+      case 'codebook': return 1.1;
+      case 'austerity': return 1.5 * left;
+      case 'nomedals': return 1.2 * left;
+      case 'desertion': return foot * 0.09;
+      case 'fever': return (0.6 + foot * 0.06) * left;
+      case 'damp': return (0.5 + foot * 0.05) * left;
+      case 'thin': return 1.3 * left;
+      case 'fuel': return (0.3 + machines * 0.08) * left;
+      case 'barrels': return (0.5 + machines * 0.12) * left;
+      case 'sabotage': return machines * 0.16;
+      case 'grounded': return 0.7 * left;
+      case 'roads': return 0.7;
+      case 'division': return army.length < 8 ? 1.6 : 1.1;
+      case 'spotted': return 1.1 * left;
+    }
+  };
+  const scored = offer.map(id => pain(id) * (0.8 + rng() * 0.4));
+  return scored.indexOf(Math.min(...scored));
+};
