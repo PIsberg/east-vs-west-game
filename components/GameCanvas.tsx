@@ -7222,7 +7222,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Persona doctrine multiplies every weight — counter-picks included, so
         // a specialist under-invests in answers it dislikes but never skips them
         // (table biases are clamped to ≥0.3 by convention).
-        const saves = DIFF.saves && !alarm;
+        // Not in an operation, where only the harness has a commander (?op=…&auto=hard):
+        // against waves, on little money, saving took 4 of 12 marches instead of 9
+        const saves = DIFF.saves && !alarm && !opRef.current;
         const wants = (t: UnitType) => can(t) || (saves && (UNIT_CONFIG[t] as any).cost <= CPU_SAVE_MAX && factionAllowed(ME, t, asymOnRef.current) && !bannedRef.current?.[ME]?.includes(t));
         const add = (t: UnitType, w: number) => { if (wants(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
 
