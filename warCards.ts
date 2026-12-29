@@ -47,7 +47,7 @@ export const WAR_CARDS: Record<WarCardId, WarCard> = {
   stormfront:   { id: 'stormfront', name: 'Storm Front', icon: '⛈️', suit: 'air', text: 'A storm breaks now, and from here on lightning strikes only the enemy' },
   grenadiers:   { id: 'grenadiers', name: 'Grenadiers', icon: '💣', suit: 'infantry', text: 'Your men throw grenades twice as often, with a bigger charge' },
   minefield:    { id: 'minefield', name: 'Minefield', icon: '☠️', suit: 'armor', text: 'Ten mines lie across the middle of the field, now' },
-  headhunters:  { id: 'headhunters', name: 'Head Hunters', icon: '🎖️', suit: 'economy', text: 'Every kill pays 60% more' },
+  headhunters:  { id: 'headhunters', name: 'Head Hunters', icon: '🎖️', suit: 'economy', text: 'Every kill pays 25% more' },
   trench:       { id: 'trench', name: 'Trench Works', icon: '🧱', suit: 'infantry', text: 'Men on hold dig in twice as fast, and their holes stop shells as well' },
   militia:      { id: 'militia', name: 'Militia', icon: '🔔', suit: 'infantry', text: 'When they break through, a rifle squad turns out at home, once every 10s' },
   // The last deal is three of these six
@@ -80,7 +80,7 @@ export const INCENDIARY = { reach: 45, own: 0.3 }; // how near a tree takes fire
 export const STORM_FRONT = { ms: 25000, often: 4 };          // the storm it brings, and how much more often lightning strikes
 export const GRENADIERS = { every: 0.5, damage: 1.25 };
 export const MINE_LINE = 10;
-export const HEAD_MONEY = 1.6;
+export const HEAD_MONEY = 1.25;
 export const TRENCH = { dig: 0.5, direct: 0.38, blast: 0.65 };
 export const MILITIA_TICKS = 750;     // 10s
 

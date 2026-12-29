@@ -136,7 +136,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const paid = team => { const foe = team === 'WEST' ? 'EAST' : 'WEST'; put(foe, 'TANK', 400, 300); go(2); const m = go(0).money[team]; __ewDebug.kill(foe); go(1); return Math.round(go(0).money[team] - m); };
     const before = [paid('WEST'), paid('EAST')]; card('WEST', 'headhunters'); return { before, after: [paid('WEST'), paid('EAST')] };
   });
-  check(out.bounty.after[0] > out.bounty.before[0] * 1.4 && out.bounty.after[1] === out.bounty.before[1], 'Head Hunters: ' + JSON.stringify(out.bounty));
+  check(Math.abs(out.bounty.after[0] / out.bounty.before[0] - 1.25) < 0.04 && out.bounty.after[1] === out.bounty.before[1], 'Head Hunters: ' + JSON.stringify(out.bounty));
 
   // ── Trench Works ──
   await open();
