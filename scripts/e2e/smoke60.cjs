@@ -68,16 +68,15 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const crowd = mean(u => Math.hypot(u.x - a.x, u.y - a.y)), waiting = east().phase, x0 = mean(u => u.x);
     go(60);
     const phase = east().phase;
-    put('WEST', 'BUNKER', x0 - 170, a.y);
-    const ran = new Set(), near = new Set();
-    for (let t = 0; t < 300; t += 10) {
-      const foe = __ewDebug.roster().find(u => u.type === 'BUNKER'); // half built, it does not last
-      if (foe) for (const u of men()) if (u.type === 'SOLDIER' && Math.hypot(u.x - foe.x, u.y - foe.y) < 150) near.add(u.id);
-      go(20); t += 10;
-      for (const u of men()) if (u.charging) ran.add(u.id);
-      for (const id of [...near]) if (!men().some(u => u.id === id)) near.delete(id); // shot before he could
-    }
-    return { phase0: a.phase, lane: a.lane, men: a.men, title: title && [title.title, title.sub], radio, before, crowd, waiting, phase, forward: x0 - mean(u => u.x), near: near.size, ran: [...near].filter(id => ran.has(id)).length };
+    // They decide every 15 ticks whether to charge, and a half-built bunker may not
+    // live that long: it appears two ticks before they look
+    while (go(1).tick % 15 !== 13);
+    const bunker = put('WEST', 'BUNKER', x0 - 150, a.y), at = __ewDebug.roster().find(u => u.id === bunker);
+    const near = men().filter(u => u.type === 'SOLDIER' && Math.hypot(u.x - at.x, u.y - at.y) < 150).map(u => u.id);
+    go(3);
+    const alive = men().filter(u => near.includes(u.id)), ran = alive.filter(u => u.charging).length; // one may have been shot
+    go(280);
+    return { phase0: a.phase, lane: a.lane, men: a.men, title: title && [title.title, title.sub], radio, before, crowd, waiting, phase, forward: x0 - mean(u => u.x), near: alive.length, ran };
   });
   const n = out.normal;
   check(n.phase0 === 'gather' && n.men >= 8, `no assault: ${n.phase0}, ${n.men} men`);

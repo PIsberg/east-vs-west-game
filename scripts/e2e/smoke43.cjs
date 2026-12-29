@@ -63,7 +63,7 @@ const fails = [];
   };
   const light = () => p.evaluate(() => { const r = document.querySelector('[data-testid=spotlight]')?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; });
   // It follows the layout frame by frame, and frames are slow here: give it five seconds
-  const lit = async (sel, tries = 20) => {
+  const lit = async (sel, tries = 80) => { // a software renderer may manage two pictures a second
     for (let i = 0; ; i++) {
       const off = await p.evaluate(sel => {
         const l = document.querySelector('[data-testid=spotlight]')?.getBoundingClientRect(), t = document.querySelector(sel)?.getBoundingClientRect();
@@ -156,6 +156,7 @@ const fails = [];
   await nap(500);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/camp-armed.png` });
   let l = await light();
+  for (let i = 0; i < 80 && l?.w !== 52; i++) { await nap(250); l = await light(); }
   check(l && l.w === 52, 'the strike is armed, but no light shows where');
   await p.mouse.click(l?.x ?? 900, l?.y ?? 420);
   await learnt('strike');
@@ -211,12 +212,12 @@ const fails = [];
   check(JSON.stringify(prefs) === JSON.stringify(PREFS), 'Boot Camp rewrote the saved settings: ' + JSON.stringify(prefs));
 
   // Then somebody shoots back
+  const drillTick = await p.evaluate(() => __ewDebug.fastForward(0).tick);
   await p.click('[data-testid=bootcamp-fight]');
-  await p.waitForFunction(() => !document.querySelector('[data-testid=bootcamp-passed]') && window.__ewDebug?.cpuPersona, { timeout: 30000 }).catch(() => { });
-  await nap(1500);
+  await p.waitForFunction(t => !document.querySelector('[data-testid=bootcamp-passed]') && window.__ewDebug.fastForward(0).tick < t, { timeout: 60000 }, drillTick); // the new battle's clock, or the drill gets fast-forwarded
   await p.evaluate(() => { __ewDebug.fastForward(1200); });
   await nap(800);
-  const real = await p.evaluate(() => ({ chip: [...document.querySelectorAll('button')].find(x => /^CPU /.test(x.textContent))?.textContent, camp: !!document.querySelector('[data-testid=bootcamp]'), east: __ewDebug.unitList.filter(u => u.team === 'EAST').length }));
+  const real = await p.evaluate(() => ({ chip: [...document.querySelectorAll('button')].find(x => /^CPU /.test(x.textContent))?.textContent, camp: !!document.querySelector('[data-testid=bootcamp]'), east: __ewDebug.roster().filter(u => u.team === 'EAST').length }));
   check(real.chip === 'CPU EASY' && !real.camp && real.east > 0, 'the first battle: ' + JSON.stringify(real));
 
   // Second time round: a returning player finds the way in, and it pays nothing
