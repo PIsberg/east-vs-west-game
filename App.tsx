@@ -46,7 +46,7 @@ const ParachuteIcon = ({ size = 20 }: { size?: number }) => (
   </svg>
 );
 
-// Hidden harness params: ?spectate (CPU vs CPU), &assaults=EAST (only that side mounts any), &west=normal&east=hard, &map=URBAN, &speed=4, &mode=basehp
+// Hidden harness params: ?spectate (CPU vs CPU), &assaults=EAST (only that side mounts any), &west=hard&east=brutal, &map=URBAN, &speed=4, &mode=basehp
 const URL_PARAMS = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const SPECTATE = URL_PARAMS.has('spectate');
 // One-shot flag set by the victory screen's Rematch button: skip the splash
@@ -81,7 +81,7 @@ const DRILL_MAP = MapType.COUNTRYSIDE, DRILL_SEED = 59, DRILL_FUNDS = { [Team.WE
 // badges persist in ewv-challenges
 interface Challenge {
   id: string; name: string; desc: string;
-  map: MapType; mode: GameMode; cpu: 'easy' | 'normal' | 'hard';
+  map: MapType; mode: GameMode; cpu: CpuDifficulty;
   moneyMult?: number;    // handicap on the human side's starting funds
   maxDurSec?: number;    // must win within this time
   infantryOnly?: boolean; // human may only buy foot units
@@ -156,8 +156,8 @@ const App: React.FC = () => {
   const [playerSidePref, setPlayerSide] = useState<Team>(SAVED_PREFS.playerSide === Team.EAST ? Team.EAST : Team.WEST);
   // First visit: a gentle opponent. The default used to be hotseat, so a new
   // player pressed Deploy and stood alone on an empty field.
-  const [cpuLevel, setCpuLevel] = useState<'off' | 'easy' | 'normal' | 'hard'>(
-    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'easy')
+  const [cpuLevel, setCpuLevel] = useState<'off' | CpuDifficulty>(
+    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard', 'brutal'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | CpuDifficulty : 'easy')
   );
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const fromUrl = URL_PARAMS.get('mode');
@@ -416,7 +416,7 @@ const App: React.FC = () => {
   // Online, the opponent's panel is dead space exactly like a CPU's — hide it
   const westIsCpu = SPECTATE || cpuTeam === Team.WEST || onlineFoe === Team.WEST;
   const eastIsCpu = SPECTATE || cpuTeam === Team.EAST || onlineFoe === Team.EAST;
-  const cycleCpuLevel = () => setCpuLevel(l => l === 'off' ? 'easy' : l === 'easy' ? 'normal' : l === 'normal' ? 'hard' : 'off');
+  const cycleCpuLevel = () => setCpuLevel(l => l === 'off' ? 'easy' : l === 'easy' ? 'normal' : l === 'normal' ? 'hard' : l === 'hard' ? 'brutal' : 'off');
 
   const [cmdHint, setCmdHint] = useState(false);
   const [troopHint, setTroopHint] = useState(false);
@@ -1129,6 +1129,7 @@ const App: React.FC = () => {
                   { value: 'easy', label: 'Easy', title: 'Slow to act, rarely counters your army, never uses commands' },
                   { value: 'normal', label: 'Normal', title: 'Reads your army, picks counters, calls strikes and masses assaults' },
                   { value: 'hard', label: 'Hard', title: 'Fast and ruthless: perfect counters, economy, rally horn, and an army that manoeuvres' },
+                  { value: 'brutal', label: 'Brutal', title: 'Hard with twice the extra income, less time to breathe and an assault every half minute' },
                 ]} />
                 <Choice label="Win by" compact={compact} value={gameMode} onPick={setGameMode} options={[
                   { value: 'points', label: 'Points', title: 'First to 100 points wins' },

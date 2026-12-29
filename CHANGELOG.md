@@ -8,6 +8,7 @@
 - **Charge!** A new order for riflemen, special forces, paratroopers and flamers: out of cover and at the nearest enemy for three seconds, 1.7 times as fast, with a grenade in hand, and fire does not pin them. Nothing shields them either, so bring enough men.
 - **Assaults.** A Normal or Hard computer picks the lane where you are thinnest, announces it, gathers its fighters there for eight seconds and sends them in together, charging. Until now they came up the field one by one, as they were bought. The announcement is your chance to dig in or to shell the crowd.
 - **A Hard computer that is hard.** It spent every dollar the moment it came in, and there is not much for $25 but riflemen. Now it decides what it wants and saves for it, unless you stand at its door. It used to beat the Normal computer in 39 of 84 matches; now it is 52.
+- **Brutal**, a fourth level for whoever beats Hard: twice Hard's extra income, less time between two purchases and an assault every half minute. It beat Hard in 28 of 42 matches and Normal in 34 of 42. There is a medal for beating it, and it pays the most experience.
 
 ## Cooler laptops (December 2026)
 

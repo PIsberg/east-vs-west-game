@@ -157,7 +157,7 @@ import { GameScene, type Marquee } from './GameScene';
 import { SpatialHash } from '../utils/spatialHash';
 import { useState } from 'react';
 
-export type CpuDifficulty = 'easy' | 'normal' | 'hard';
+export type CpuDifficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 export type SpawnLane = 'top' | 'mid' | 'bot';
 
 // interval: spawn-cadence multiplier · incomeBonus: extra money per tick · special: tactics-chance multiplier
@@ -197,6 +197,7 @@ const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: num
   easy:   { interval: 1.9,  incomeBonus: 0,    special: 0.3, counterSmart: 0.3, commands: 0,   stanceIQ: false, assault: 0, saves: false },
   normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false, assault: 4200, saves: false },
   hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true, assault: 2700, saves: true },
+  brutal: { interval: 0.5,  incomeBonus: 0.3,  special: 1.8, counterSmart: 1.0, commands: 1.5, stanceIQ: true, assault: 2100, saves: true },
 };
 
 // Whoever shoots at a marked landmark (landmarks.ts) before anything else
@@ -531,7 +532,7 @@ interface GameCanvasProps {
   targetingInfo: { team: Team, type: UnitType } | null;
   cpuTeams: Team[]; // one entry = normal CPU opponent; two = CPU-vs-CPU spectator/balance mode
   cpuDifficulty: CpuDifficulty;
-  /** A level of its own for one side, to measure what a step up is worth (?spectate&west=normal&east=hard) */
+  /** A level of its own for one side, to measure what a step up is worth (?spectate&west=hard&east=brutal) */
   levelBySide?: Partial<Record<Team, CpuDifficulty>>;
   cpuPersona?: CpuPersona; // 'random' resolves to a named commander once per mount
   fogOfWar?: boolean; // per-team visibility grid; App only enables it for single-human matches

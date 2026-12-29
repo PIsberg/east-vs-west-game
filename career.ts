@@ -3,7 +3,7 @@
 
 import { MapType, type UnitType } from './types';
 
-export type Foe = 'easy' | 'normal' | 'hard' | 'human';
+export type Foe = 'easy' | 'normal' | 'hard' | 'brutal' | 'human';
 
 /** What the engine reports about one finished battle, from the human's side */
 export interface BattleReport {
@@ -55,7 +55,8 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
   { id: 'annihilation', name: 'Annihilator', icon: '💀', how: 'Score a 14-kill streak', earned: r => r.bestStreak >= 14 },
   { id: 'ace', name: 'Ace Maker', icon: '⭐', how: 'Raise a single unit to 12 kills', earned: r => r.heroKills >= 12 },
   { id: 'hands-on', name: 'Hands On', icon: '🎮', how: 'Destroy 5 enemies in one battle from the driver\'s seat', earned: r => (r.wheelKills ?? 0) >= 5 },
-  { id: 'giant-slayer', name: 'Giant Slayer', icon: '🗡️', how: 'Beat the Hard CPU', earned: (r, _c, foe) => r.won && foe === 'hard' },
+  { id: 'giant-slayer', name: 'Giant Slayer', icon: '🗡️', how: 'Beat the Hard CPU', earned: (r, _c, foe) => r.won && (foe === 'hard' || foe === 'brutal') },
+  { id: 'brutal', name: 'Against All Odds', icon: '🐺', how: 'Beat the Brutal CPU', earned: (r, _c, foe) => r.won && foe === 'brutal' },
   { id: 'flags', name: 'Standard Bearer', icon: '🚩', how: 'Win a battle for the flags', earned: r => r.won && r.mode === 'ctf' },
   { id: 'duel', name: 'Pistols at Dawn', icon: '🤝', how: 'Win an online battle', earned: (r, _c, foe) => r.won && foe === 'human' },
   { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on every battlefield', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
@@ -68,7 +69,7 @@ const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => 
 ];
 export const MEDALS: Medal[] = MEDAL_RULES;
 
-const FOE_MULT: Record<Foe, number> = { easy: 1, normal: 1.5, hard: 2, human: 2 };
+const FOE_MULT: Record<Foe, number> = { easy: 1, normal: 1.5, hard: 2, brutal: 2.5, human: 2 };
 const MEDAL_XP = 75;
 const DAILY_XP = 100;
 const KEY = 'ewv-career';
