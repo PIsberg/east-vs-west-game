@@ -49,7 +49,7 @@ const ParachuteIcon = ({ size = 20 }: { size?: number }) => (
   </svg>
 );
 
-// Hidden harness params: ?spectate (CPU vs CPU), &assaults=EAST (only that side mounts any), &west=hard&east=brutal, &map=URBAN, &speed=4, &mode=basehp
+// Hidden harness params: ?spectate (CPU vs CPU), &assaults=EAST (only that side mounts any), &depots (=WEST: only that side's purchases arrive there), &west=hard&east=brutal, &map=URBAN, &speed=4, &mode=basehp
 const URL_PARAMS = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const SPECTATE = URL_PARAMS.has('spectate');
 // One-shot flag set by the victory screen's Rematch button: skip the splash
@@ -1647,7 +1647,7 @@ const App: React.FC = () => {
             <li><strong className="text-white">Terrain:</strong> Hills provide <span className="text-amber-400">1.3x Range</span> and <span className="text-amber-400">20% Faster Reload</span>.</li>
             <li><strong className="text-white">Cover:</strong> Trees & Hills provide <span className="text-amber-400">Protection</span>. Units will hide behind trees.</li>
             {effMapType !== MapType.MOON && <li><strong className="text-white">Fire:</strong> Shells, flamers, napalm and lightning light the woods, and <span className="text-amber-400">the wind carries it on</span> (the arrow at the top says where to). Nobody hides behind a burning tree; rain puts it out, and a tank that rolls through leaves a firebreak.</li>}
-            <li><strong className="text-white">Depots:</strong> Supplies come up to every flag you hold, and your men, jeeps and trucks <span className="text-amber-400">arrive there</span>, one purchase a load. An enemy beside it shuts it, an enemy flag behind it <span className="text-amber-400">cuts it off</span>, and a hit <span className="text-red-400">blows it up</span> with everybody near it.</li>
+            <li><strong className="text-white">Depots:</strong> Supplies come up to every flag you hold, and your men, jeeps and trucks <span className="text-amber-400">arrive there</span>, one purchase a load, and fight at Rally Horn pace for 10 seconds; the wounded mend there. An enemy beside it shuts it, an enemy flag behind it <span className="text-amber-400">cuts it off</span>, and a hit <span className="text-red-400">blows it up</span> with everybody near it.</li>
             <li><strong className="text-white">Fuel:</strong> One <span className="text-amber-400">barrel</span> sets off the next. Don't line up beside a dump, unless it is theirs.</li>
             <li><strong className="text-white">Water:</strong> A Tesla bolt and lightning <span className="text-sky-300">run through a river</span> and find everybody who wades in it. In the rain a bolt jumps further as well.</li>
             <li><strong className="text-white">Veterancy:</strong> Kills promote units (3/7/12 kills = ★/★★/★★★): <span className="text-amber-400">+10% dmg, +6% reload, +HP</span> per rank.</li>

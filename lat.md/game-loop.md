@@ -77,7 +77,8 @@ deals the player a hand of [[game-loop#War Cards]]. Covered by smoke54.
 
 ## Depots
 
-A flag a side holds is where its next men arrive: supplies come up to it, an
+A flag a side holds is where its next men arrive, at Rally Horn pace for ten seconds, and where its
+wounded mend: supplies come up to it, an
 enemy beside it shuts it, an enemy flag behind it cuts it off, a hit blows it up.
 
 `depots.ts` is pure: `supply` is one tick of one depot, `frontFor` says where the

@@ -14,6 +14,10 @@
  *     that does nothing. A menu switch that does nothing.
  *   - A computer that never uses its own.
  *   - The same seed giving two different battles.
+ *   - A wounded man who does not mend beside an open depot, or does so beside one
+ *     that is shut, or a long way off.
+ *   - A squad that comes up through a depot at the pace of any other, or keeps
+ *     the better pace for good.
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
@@ -88,6 +92,27 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       return { before, state, x, after: D()[0].state, x2: buy('WEST', 'SOLDIER', { front: true }).x };
     });
     check(out.shut.before >= 1 && out.shut.state === 'shut' && out.shut.x < 60 && out.shut.after === 'open' && Math.abs(out.shut.x2 - 310) < 90, `with an enemy beside it: ${JSON.stringify(out.shut)}`);
+
+    out.care = await p.evaluate(() => {
+      bare(); [0, 1, 2].forEach(i => __ewDebug.setFlag(i, i ? null : 'WEST')); go(30); __ewDebug.stance('EAST', 'hold'); __ewDebug.stance('WEST', 'hold');
+      const at = D()[0], near = put('WEST', 'TANK', at.gx + 20, at.gy), off = put('WEST', 'TANK', at.gx, at.gy + 160), hp = id => __ewDebug.roster().find(u => u.id === id).health;
+      __ewDebug.hurt('WEST', 0.4); go(300); const mended = [hp(near), hp(off)].map(h => Math.round(h - 96));
+      put('EAST', 'TRANSPORT', at.x + 90, at.y); go(3); /* unarmed, and not gone with the first shell */ const h = hp(near), state = D()[0].state; go(100); return { mended, state, shut: Math.round(hp(near) - h) };
+    });
+    check(out.care.mended[0] >= 12 && out.care.mended[1] === 0 && out.care.state === 'shut' && out.care.shut === 0, `the wounded beside it: ${JSON.stringify(out.care)}`);
+
+    out.pace = await p.evaluate(() => {
+      const walk = later => {
+        bare(); [0, 1, 2].forEach(i => __ewDebug.setFlag(i, i ? null : 'WEST')); go(900); sweep(); __ewDebug.stance('WEST', 'hold');
+        const at = D()[0], had = new Set(__ewDebug.roster().map(u => u.id)); buy('WEST', 'SOLDIER', { front: true });
+        const came = __ewDebug.roster().filter(u => !had.has(u.id)).map(u => u.id), other = [put('WEST', 'SOLDIER', at.gx, at.gy + 60), put('WEST', 'SOLDIER', at.gx, at.gy + 80)];
+        go(later); __ewDebug.stance('WEST', 'advance'); go(20);
+        const mean = ids => ids.reduce((s, id) => s + who(id).x, 0) / ids.length, a = mean(came), b = mean(other); go(120);
+        return Math.round((mean(came) - a) / (mean(other) - b) * 100) / 100;
+      };
+      return { fresh: walk(5), stale: walk(800) };
+    });
+    check(out.pace.fresh > 1.15 && out.pace.fresh < 1.35 && Math.abs(out.pace.stale - 1) < 0.08, `the pace of whoever came up through it, against another man's: ${JSON.stringify(out.pace)}`);
 
     out.cut = await p.evaluate(() => {
       bare(); __ewDebug.setFlag(0, 'EAST'); __ewDebug.setFlag(1, 'WEST'); __ewDebug.setFlag(2, null); go(1500);

@@ -30,6 +30,8 @@ export interface Depot {
 
 export const LOAD_TICKS = 420;  // one load in 5.6 s
 export const NEAR = 105;        // an enemy on the ground within this shuts it
+export const CARE = 75;         // the wounded this near an open one mend, as they do at home
+export const POUCHES_MS = 10000; // whoever arrives at one fires and walks as if the Rally Horn had been blown, for this long
 export const DEPOT_HP = 150;    // two shells, or one missile
 export const BLOWN_TICKS = 1500; // 20 s until the road is clear again
 

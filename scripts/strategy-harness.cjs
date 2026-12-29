@@ -13,6 +13,10 @@
  *   front  any lane, from the depot furthest forward
  *   lane   all down one lane, from its depot: take that post, then push from it
  *   hold   like lane, but it stands by its post until it is worth an army
+ * And two that come all at once, with an army that can use the depots (squads, a
+ * jeep, special forces): they save up for five purchases, and one brings them to
+ * the depot, the other to the home edge:
+ *   burst, save
  * And some others: idle, squads, tanks, apc, eco (two upgrades first).
  * MIRROR lets the computer play the West as well: what a plan has to be compared with.
  *
@@ -44,7 +48,15 @@ const play = async ({ plan, map, seed }) => {
       const buy = (list, o = {}) => { const type = list[bought % list.length]; if (s.money.WEST >= cost(type)) { __ewDebug.issue({ kind: 'spawn', team: 'WEST', type, front: false, ...o }); bought++; } };
       const stance = v => { if (order !== v) { order = v; __ewDebug.issue({ kind: 'stance', team: 'WEST', stance: v }); } };
       const worth = () => __ewDebug.roster().filter(u => u.team === 'WEST').reduce((n, u) => n + (cost(u.type) || 0) / (u.type === 'SOLDIER' ? 3 : 1), 0);
+      const FAST = ['SOLDIER', 'JEEP', 'SOLDIER', 'SPECIAL_FORCES', 'SOLDIER'];
+      let wave = 0;
+      const together = o => { // all five within a few seconds, once the money and the goods are there
+        const d = __ewDebug.depots?.()[0], ready = !o.front || !d || d.owner !== 'WEST' || d.stock >= 4;
+        if (!wave && s.money.WEST >= FAST.reduce((n, t) => n + cost(t), 0) && ready) wave = FAST.length;
+        if (wave) { __ewDebug.issue({ kind: 'spawn', team: 'WEST', type: FAST[--wave], lane: 'top', front: false, ...o }); bought++; }
+      };
       const PLAN = {
+        burst: () => together({ front: true }), save: () => together({}),
         idle: () => {}, mix: () => buy(ARMY), front: () => buy(ARMY, { front: true }), lane: () => buy(ARMY, { front: true, lane: 'top' }),
         hold: () => { buy(ARMY, { front: true, lane: 'top' }); const w = worth(); if (w > 900) stance('advance'); else if (w < 300) stance('hold'); },
         squads: () => buy(['SOLDIER']), tanks: () => buy(['TANK']), apc: () => buy(['APC']),

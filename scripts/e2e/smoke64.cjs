@@ -144,12 +144,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     hold(); card('WEST', 'trench'); __ewDebug.setWeather('clear', 999);
     const w = put('WEST', 'SPECIAL_FORCES', 100, 250); put('EAST', 'SPECIAL_FORCES', 700, 250); go(200); const early = __ewDebug.dugIn('WEST') + ':' + __ewDebug.dugIn('EAST'); go(200);
     const both = __ewDebug.dugIn('WEST') + ':' + __ewDebug.dugIn('EAST');
-    // The same volley at a man in either kind of hole
-    const volley = team => { let sum = 0; for (let k = 0; k < 6; k++) { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(5); const foe = team === 'WEST' ? 'EAST' : 'WEST', dir = team === 'WEST' ? 1 : -1; const m = put(team, 'MEDIC', 400 - dir * 150, 150 + k * 40); go(400); const h = who(m).health; for (let i = 0; i < 2; i++) put(foe, 'JEEP', 400 - dir * 60, 145 + k * 40 + i * 10); go(60); sum += h - (who(m)?.health ?? 0); } return Math.round(sum); };
-    return { early, both, west: volley('WEST'), east: volley('EAST') };
+    // The same round at a man in either kind of hole: the smallest loss in one tick is one hit. A sum over volleys is luck
+    const hit = team => { let least = Infinity; for (let k = 0; k < 6; k++) { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(5); const foe = team === 'WEST' ? 'EAST' : 'WEST', dir = team === 'WEST' ? 1 : -1; const m = put(team, 'MEDIC', 400 - dir * 150, 150 + k * 40); go(400); put(foe, 'JEEP', 400 - dir * 60, 150 + k * 40); for (let i = 0, h = who(m).health; i < 90; i++) { go(1); const now = who(m)?.health; if (!now) break; if (h - now > 0.5) least = Math.min(least, h - now); h = now; } } return Math.round(least * 100) / 100; };
+    return { early, both, west: hit('WEST'), east: hit('EAST') };
   });
   check(out.trench.early === '1:0' && out.trench.both === '1:1', 'digging in: ' + JSON.stringify(out.trench));
-  check(out.trench.east > 0 && out.trench.west < out.trench.east * 0.85, 'in the hole: ' + JSON.stringify(out.trench));
+  check(Math.abs(out.trench.west / out.trench.east - 0.38 / 0.55) < 0.06, 'in the hole: ' + JSON.stringify(out.trench));
 
   // ── Militia ──
   await open();

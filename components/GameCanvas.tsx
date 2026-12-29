@@ -23,7 +23,7 @@ import { CRUST, FLOOD, ICE, LANDMARK_HP, LANDMARK_ID, LANDMARK_TEXT, appetite, c
 import { camp, canMarch, type Veteran } from '../march';
 import { LandmarkChip } from './BattleHud';
 import { airFor, catches, dampness, DOUSE, dump, FIRE_EVERY, FUEL, HEAT, LEAP, LIGHTNING, rollWind, SCORCH, WET_BOLT, windTo, wood, WOODS, type Wind } from '../wildfire';
-import { DEPOT_HP, BLOWN_TICKS, DEPOT_LANES, frontFor, NEAR, newDepot, stateOf, supply, travels, upInSmoke, type Depot } from '../depots';
+import { CARE, POUCHES_MS, DEPOT_HP, BLOWN_TICKS, DEPOT_LANES, frontFor, NEAR, newDepot, stateOf, supply, travels, upInSmoke, type Depot } from '../depots';
 import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
   CANVAS_WIDTH,
@@ -186,6 +186,8 @@ const OCCUPIES_BUILDING = (t: UnitType) =>
 
 // Foot units that can dig in while holding position
 const SCRIPTED = typeof location !== 'undefined' && /[?&]spectate\b.*[?&]script\b/.test(location.search);
+// `?spectate&depots=WEST`: only that side's purchases arrive at its depots, to measure what they are worth
+const DEPOTS_FOR = typeof location !== 'undefined' && /[?&]spectate\b/.test(location.search) ? location.search.match(/[?&]depots=(WEST|EAST)/)?.[1] : undefined;
 const ENTRENCHABLE = new Set([
   UnitType.SOLDIER, UnitType.SNIPER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER,
   UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.AIRBORNE,
@@ -2493,9 +2495,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
   // The depot the next purchase arrives at, or null: it starts at home. unload() takes the load
   const roadTo = (team: Team, type: UnitType, lane?: SpawnLane): Depot | null => {
-    if (!depotsOnRef.current || !travels(type, cardModsRef.current[team].quarter)) return null;
+    if (!depotsOnRef.current || (DEPOTS_FOR && team !== DEPOTS_FOR) || !travels(type, cardModsRef.current[team].quarter)) return null;
     return depotsRef.current[frontFor(depotsRef.current, team, lane, tickCountRef.current)] ?? null;
   };
+  /** Everybody on the field from place `from` on has just come up through a depot */
+  const fillPouches = (from: number) => { for (let i = from; i < unitsRef.current.length; i++) unitsRef.current[i].freshUntil = simNow() + POUCHES_MS; };
   const unload = (d: Depot, team: Team) => {
     d.stock--;
     depotStatsRef.current[team].came++;
@@ -2515,7 +2519,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const price = UNIT_CONFIG[type].cost;
         if (!canPlace(team, type, pos) || moneyRef.current[team] < price) break;
         let ok: void | false = undefined;
-        const road = cmd.front && !pos ? roadTo(team, type, lane) : null;
+        const road = cmd.front && !pos ? roadTo(team, type, lane) : null, here = unitsRef.current.length;
         if (type === UnitType.SOLDIER) {
           const squadId = simId();
           const men = 3 + (cardModsRef.current[team].extraRifleman ? 1 : 0);
@@ -2527,7 +2531,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ok = spawnUnit(team, type, { absolutePos: road ? { x: road.gx, y: road.gy } : pos, lane, squadId: type === UnitType.AIRBORNE ? simId() : undefined });
         }
         // A vetoed spawn (gunboat on dry land, locked air command) is free
-        if (ok !== false) { moneyRef.current[team] -= price; if (road) unload(road, team); }
+        if (ok !== false) { moneyRef.current[team] -= price; if (road) { unload(road, team); fillPouches(here); } }
         break;
       }
       case 'command': runCommand(cmd.team, cmd.cmd); break;
@@ -2710,6 +2714,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       mix(un.kills || 0); mix(un.veterancy || 0);
       mixF(un.suppressedUntil || 0); mix(un.boarded ? 1 : 0); mix(un.isEntrenched ? 1 : 0);
       mixS(un.targetId); mixS(un.orders ?? '');
+      mixF(un.freshUntil || 0);
       if (un.dig) { mixS(un.dig.phase); mix(un.dig.until); mixF(un.dig.x); mixF(un.dig.y); }
       if (un.coil) { mixS(un.coil.phase); mix(un.coil.until); }
       if (un.vel) { mixF(un.vel.x); mixF(un.vel.y); }
@@ -5308,8 +5313,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           (!unit.lastHitTime || simNow() - unit.lastHitTime > REPAIR_COMBAT_LOCKOUT_MS)) {
         const nearOwnEdge = unit.team === Team.WEST ? unit.position.x < REPAIR_ZONE : unit.position.x > CANVAS_WIDTH - REPAIR_ZONE;
         // Field Hospitals: foot troops patch up wherever they are, at half pace
-        const fieldCare = !nearOwnEdge && cardModsRef.current[unit.team].hospital && isSuppressible(unit.type);
-        if (nearOwnEdge || fieldCare) {
+        const atDepot = !nearOwnEdge && depotsOnRef.current && depotsRef.current.some((d, i) => d.owner === unit.team && Math.hypot(d.gx - unit.position.x, d.gy - unit.position.y) < CARE && stateOf(depotsRef.current, i, tickCountRef.current) === 'open');
+        const fieldCare = !nearOwnEdge && !atDepot && cardModsRef.current[unit.team].hospital && isSuppressible(unit.type);
+        if (nearOwnEdge || atDepot || fieldCare) {
           unit.health = Math.min(unit.maxHealth, unit.health + REPAIR_PER_TICK * (fieldCare ? 0.5 : 1));
           if ((tickCountRef.current + unit.id.charCodeAt(0)) % 90 === 0) {
             particlesRef.current.push({
@@ -5869,7 +5875,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
-        if (rallyOn[unit.team]) { moveX *= RALLY_SPEED_MULT; moveY *= RALLY_SPEED_MULT; } // rally surge
+        if (rallyOn[unit.team] || (unit.freshUntil ?? 0) > simNow()) { moveX *= RALLY_SPEED_MULT; moveY *= RALLY_SPEED_MULT; } // rally surge
         // Overdrive sprint rides the same commit point as the rally surge —
         // the branches above recompute speed and would walk out from under it
         if (unit.type === UnitType.TANK && (unit.abilityUntil ?? 0) > tickCountRef.current) {
@@ -6614,7 +6620,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // Rallied units reload faster (cooldown ticks down 45% quicker)
-      unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] ? RALLY_RELOAD_MULT : 1));
+      unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] || (unit.freshUntil ?? 0) > simNow() ? RALLY_RELOAD_MULT : 1));
 
       breakThrough(unit);
     });
@@ -7910,7 +7916,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (wanted.length) lane = wanted[Math.floor(srand() * wanted.length)];
               }
               // Up the road to a depot of its own, unless the enemy is at the gates or it falls back
-              const road = DIFF.commands > 0 && attacking !== 'gather' && !alarm && stancesRef.current[ME] !== 'retreat' ? roadTo(ME, chosen, lane) : null;
+              const road = DIFF.commands > 0 && attacking !== 'gather' && !alarm && stancesRef.current[ME] !== 'retreat' ? roadTo(ME, chosen, lane) : null, here = unitsRef.current.length;
               if (road) unload(road, ME);
               if (chosen === UnitType.SOLDIER) {
                 const soldierCfg = UNIT_CONFIG[UnitType.SOLDIER];
@@ -7936,6 +7942,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               } else {
                 spawnUnit(ME, chosen, road ? { absolutePos: { x: road.gx, y: road.gy } } : lane ? { lane } : undefined);
               }
+              if (road) fillPouches(here);
               moneyRef.current[ME] = Math.max(0, moneyRef.current[ME] - cost);
             }
           }

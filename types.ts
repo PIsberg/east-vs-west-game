@@ -165,6 +165,7 @@ export interface Unit {
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
+  freshUntil?: number;    // sim ms: came up through a depot, with full pouches (depots.ts)
   dig?: Dig;              // the Iron Mole: up, down, or about to come up, and where
   coil?: Coil;            // the Storm Walker: charging, lit or dark
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
