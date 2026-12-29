@@ -992,10 +992,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // mode (bonus 0 — flags pay nothing, they ARE the win). An uncontested unit
   // on a flag seizes it INSTANTLY; most flags at the clock wins, ties go to
   // overtime. Point-symmetric layout so neither side starts closer.
-  const ctfFlagsRef = useRef<CapturePoint[]>(gameMode === 'ctf'
-    ? [160, 400, 640].flatMap(x => [HORIZON_Y + 70, (HORIZON_Y + CANVAS_HEIGHT) / 2, CANVAS_HEIGHT - 70].map(y =>
-        ({ x, y, radius: 38, owner: null, progress: 0, bonus: 0 })))
-    : []);
+  // Set out by the terrain effect, not here: this mounts behind the menu, before
+  // anybody has picked a mode. Built here, a battle for the flags that was chosen
+  // in the menu had none, stood at 0-0 when the time was up, and never ended.
+  const ctfFlagsRef = useRef<CapturePoint[]>([]);
   const ctfOvertimeRef = useRef(false);
   const cpuTimerRef = useRef({ [Team.WEST]: 0, [Team.EAST]: 0 });
   // The commander a lone human fights: nobody in hotseat, spectate or online
@@ -1354,6 +1354,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let tid = 1;
     const gid = () => 't' + (tid++).toString(36);
     const trand = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_TERRAIN));
+    // What the menu decides about the opening, and what the ground below asks about
+    ctfFlagsRef.current = gameMode !== 'ctf' ? [] : [160, 400, 640].flatMap(x => [HORIZON_Y + 70, (HORIZON_Y + CANVAS_HEIGHT) / 2, CANVAS_HEIGHT - 70].map(y =>
+      ({ x, y, radius: 38, owner: null, progress: 0, bonus: 0 })));
+    if (tickCountRef.current === 0) nextWeatherRef.current = rollNextWeather(mapType, mulberry32(deriveSeed(simSeedRef.current, DOMAIN_WEATHER0))());
     const t: TerrainObject[] = [];
 
     // Helper: add a river channel, return its segments
@@ -1796,7 +1800,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     terrainRef.current = t;
     cratersRef.current = t.filter(o => o.type === 'crater');
-  }, [mapType]);
+  }, [mapType, gameMode]);
 
   // Optimize: Local frame state to drive R3F, decoupled from App state
   const [frame, setFrame] = useState(0);
