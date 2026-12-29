@@ -8,7 +8,7 @@ import type { BattleReport } from '../career';
 import type { CommanderId, Cue, CueKey } from '../commanders';
 import { Verdict } from './Commander';
 import { Fireworks } from './Fireworks';
-import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, DOMAIN_FORCE, DOMAIN_LANDMARK, type Rng } from '../utils/rng';
+import { mulberry32, deriveSeed, randomSeed, DOMAIN_SIM, DOMAIN_TERRAIN, DOMAIN_PERSONA, DOMAIN_WEATHER0, DOMAIN_TRAIN, DOMAIN_FORCE, DOMAIN_LANDMARK, DOMAIN_FIRE, DOMAIN_WOODS, type Rng } from '../utils/rng';
 import {
   type GoldTrain, type Rail, railX, pickRail, newTrain, rollTrain, ticksUntil, goldLeft, GOLD_CARS, CARS,
   SACK_VALUE, ROB_TICKS, ROB_REACH, TRAIN_MIN_HIT, TRAIN_FIRST_TICKS, TRAIN_GAP_TICKS, TRAIN_GAP_SPREAD, CRUSH_HALF, TRAIN_WARN_TICKS,
@@ -22,6 +22,7 @@ import { FALL_TICKS, LOB, METEOR, STRIDE, airless, hurled, inShade, leapAt, leap
 import { CRUST, FLOOD, ICE, LANDMARK_HP, LANDMARK_ID, LANDMARK_TEXT, appetite, crumble, fell, landmarkOf, landmarkText, spotFor, standing, type Landmark } from '../landmarks';
 import { camp, canMarch, type Veteran } from '../march';
 import { LandmarkChip } from './BattleHud';
+import { airFor, catches, dampness, DOUSE, dump, FIRE_EVERY, FUEL, HEAT, LEAP, LIGHTNING, rollWind, SCORCH, WET_BOLT, windTo, wood, WOODS, type Wind } from '../wildfire';
 import { FORCE_FIRST, FORCE_GAP, FORCE_GAP_SPREAD, FORCE_OF, FORCE_TEXT, KRAKEN_BOUNTY, KRAKEN_HP, SNOW_HALF, heed, raise, step, type Field, type Force } from '../forces';
 import {
   CANVAS_WIDTH,
@@ -363,6 +364,12 @@ const MiniMap: React.FC<{
         ctx.fillStyle = '#a8825f';
         ctx.fillRect(mx(t.x - (t.width ?? 85) / 2), my(t.y - (t.height ?? 40) / 2),
           Math.max(2, (t.width ?? 85) * sx), Math.max(2, (t.height ?? 40) * sy));
+      }
+      for (const t of terrainRef.current) { // what burns, and what would go up
+        const lit = t.state === 'burning' && t.type === 'tree';
+        if (!lit && (t.type !== 'barrel' || t.state === 'broken')) continue;
+        ctx.fillStyle = lit ? '#fb923c' : '#b91c1c';
+        ctx.fillRect(mx(t.x) - (lit ? 1.4 : 0.8), my(t.y) - (lit ? 1.4 : 0.8), lit ? 2.8 : 1.6, lit ? 2.8 : 1.6);
       }
       const rail = terrainRef.current.find(t => t.type === 'rail')?.rail;
       if (rail) {
@@ -769,6 +776,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const nextForceRef = useRef(FORCE_FIRST);
   const forceRngRef = useRef<Rng | null>(null);
   if (forceRngRef.current === null) forceRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FORCE));
+  // Chain reactions (wildfire.ts): the wind, and what is burning this tick. Sim state, on a stream of its own
+  const fireRngRef = useRef<Rng | null>(null);
+  const windRef = useRef<Wind>({ dir: 0, force: 0 });
+  // Once, and not as an argument to useRef: that is evaluated with every render, and would draw from the stream each time
+  if (fireRngRef.current === null) { fireRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FIRE)); windRef.current = rollWind(fireRngRef.current); }
+  const firesRef = useRef<TerrainObject[]>([]);
+  const fireSaidRef = useRef(-1e9); // the tick the feed last spoke of one
   const forceStatsRef = useRef({ came: 0, blows: 0, hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // The landmark (landmarks.ts): sim state, on a stream of its own. Null on a map without one, and on Winter, where it is the ice
   const landmarksOnRef = useRef(landmarks);
@@ -785,6 +799,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     return !!s && Math.abs(s.x - x) < s.width! / 2 && !terrainRef.current.some(b => b.type === 'bridge' && b.state !== 'broken' &&
       Math.abs(y - b.y) < (b.height || 40) / 2 && Math.abs(x - b.x) < (b.width || 60) / 2 + 10);
   };
+  // Open water at that point, with no bridge over it: whoever is there stands in it
+  const wetAt = (x: number, y: number) => terrainRef.current.find(s => s.type === 'river' && !s.frozen && !s.lava && !s.chasm && Math.abs(s.y - y) <= 11 && Math.abs(s.x - x) < s.width! / 2) &&
+    !terrainRef.current.some(b => b.type === 'bridge' && b.state !== 'broken' && Math.abs(y - b.y) < (b.height || 40) / 2 && Math.abs(x - b.x) < (b.width || 60) / 2);
   const meteorsRef = useRef<Meteor[]>([]); // on their way down (lunar.ts)
   const trainStatsRef = useRef({ runs: 0, derailed: 0, crushed: 0, robbed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // Armed C4 satchels in the field (engineer ability) — fuse counts down in ticks
@@ -1707,6 +1724,44 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
+    // The woods, and the fuel (wildfire.ts): trees close enough together for a fire
+    // to walk through, and barrels that take each other along. Every one has its
+    // twin on the other side of the field, so neither army starts with more. On
+    // their own stream: the rest of the map stays the map it was.
+    {
+      const rnd = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_WOODS)), turned = HORIZON_Y + CANVAS_HEIGHT;
+      const poles = [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current, ...ctfFlagsRef.current];
+      const clear = (x: number, y: number, room: number) => x > 60 && x < CANVAS_WIDTH - 60 && y > HORIZON_Y + 16 && y < CANVAS_HEIGHT - 14 && offRail(x, y, 26) &&
+        !poles.some(c => Math.hypot(c.x - x, c.y - y) < c.radius + 8) &&
+        !t.some(o => {
+          const dx = Math.abs(o.x - x), dy = Math.abs(o.y - y);
+          if (o.type === 'river') return dx < o.width! / 2 + 14 && dy < 24;
+          if (o.type === 'bridge') return dx < o.width! / 2 + 46 && dy < o.height! / 2 + 22; // the road to it stays open
+          if (o.type === 'building') return dx < (o.width || o.size * 2.6) / 2 + 20 && dy < (o.height || o.size * 2) / 2 + 20;
+          if (o.type === 'hill') return Math.hypot(dx, dy) < o.size * 0.7;
+          return Math.hypot(dx, dy) < (o.type === 'rock' ? o.size + 8 : o.type === 'crater' ? o.size : 20) + room;
+        });
+      const both = (p: { x: number; y: number }, room: number) => clear(p.x, p.y, room) && clear(CANVAS_WIDTH - p.x, turned - p.y, room);
+      const pair = (list: { x: number; y: number }[], make: (x: number, y: number, k: number) => TerrainObject) =>
+        list.forEach((p, k) => t.push(make(p.x, p.y, k), make(CANVAS_WIDTH - p.x, turned - p.y, k)));
+      const xMax = CANVAS_WIDTH / 2 - 55;
+      for (let left = WOODS[mapType] ?? 0, i = 0; left > 0 && i < 900; i++) {
+        const spot = wood(120 + rnd() * (xMax - 120), HORIZON_Y + 30 + rnd() * (CANVAS_HEIGHT - HORIZON_Y - 60), rnd).filter(p => both(p, 0));
+        // What the ground left of it still has to hang together
+        const whole = spot.filter(p => spot.some(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < 34));
+        if (whole.length < (i < 500 ? 7 : 5)) continue;
+        const size = 38 + rnd() * 14;
+        pair(whole, (x, y, k) => ({ id: gid(), x, y, type: 'tree', size: size + (k * 7) % 12 }));
+        left--;
+      }
+      for (let i = 0; i < 900; i++) {
+        const spot = dump(120 + rnd() * (xMax - 120), HORIZON_Y + 30 + rnd() * (CANVAS_HEIGHT - HORIZON_Y - 60), rnd);
+        if (!spot.every(p => both(p, i < 300 ? 6 : -6))) continue;
+        pair(spot, (x, y) => ({ id: gid(), x, y, type: 'barrel', size: 8, health: 1 }));
+        break;
+      }
+    }
+
     // The railway has a clear run
     for (let k = t.length - 1; k >= 0; k--) {
       const o = t[k];
@@ -2617,7 +2672,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     for (const t of terrainRef.current) {
       mixS(t.id); mixF(t.x); mixF(t.y); mixS(t.type); mixF(t.health ?? -1);
-      mixS(t.state ?? ''); mixS(t.occupant ?? ''); mix(t.garrisonUnits?.length ?? 0);
+      mixS(t.state ?? ''); mixS(t.occupant ?? ''); mix(t.garrisonUnits?.length ?? 0); mix(t.fuse ?? 0);
     }
     for (const fl of flyoversRef.current) { mixS(fl.id); mixF(fl.currentX); mixF(fl.health); mix(fl.missileCount || 0); }
     for (const m of missilesRef.current) { mixS(m.id); mixF(m.current.x); mixF(m.current.y); }
@@ -2627,6 +2682,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const h = helmRef.current[t];
       mixS(h.id); mix(h.mx); mix(h.my); mix(h.aim); mix(h.reach); mix(h.fire ? 1 : 0); mixF(h.hp);
     }
+    mixF(windRef.current.dir); mixF(windRef.current.force);
     mix(nextTrainRef.current);
     mix(nextForceRef.current);
     const lm = landmarkRef.current;
@@ -2691,8 +2747,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const isSearchTick = (u: Unit) =>
       ((tickCountRef.current + u.id.charCodeAt(0) + u.id.charCodeAt(u.id.length - 1)) & 3) === 0;
 
+    // A tree catches fire. Whoever hid behind it had better not, and what it does
+    // from then on is in the terrain pass (wildfire.ts)
+    const flammable = airFor(mapType);
+    const ignite = (t: TerrainObject) => {
+      if (!flammable || (t.type !== 'tree' && t.type !== 'bush') || t.state === 'burning' || t.state === 'burnt' || t.state === 'broken') return;
+      t.state = 'burning';
+      t.health = 500 + fireRngRef.current!() * 500;
+      for (const o of unitsRef.current) if (o.isInCover && Math.hypot(o.position.x - t.x, o.position.y - t.y) < 30) { o.isInCover = false; o.coverEnterTime = undefined; }
+    };
     // Break a battlefield prop: crates splinter, barrels cook off with a small
-    // neutral blast (damages both teams, never chains into other barrels).
+    // neutral blast (damages both teams), light the next barrel's fuse and the
+    // tree beside them.
     // A tree comes down: debris, no longer cover or a solid, swept like a broken prop
     const fellTree = (t: TerrainObject) => {
       t.state = 'broken';
@@ -2727,6 +2793,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (p.type === 'barrel') {
         soundService.playMineExplosion(p.x);
         fireball(p.x, p.y, 13);
+        for (const o of terrainRef.current) {
+          const d = Math.hypot(o.x - p.x, o.y - p.y);
+          if (o.type === 'barrel' && o.state !== 'broken' && !o.fuse && d < FUEL.reach) o.fuse = tickCountRef.current + FUEL.fuse + Math.floor(fireRngRef.current!() * FUEL.spread);
+          else if (d < FUEL.trees) ignite(o);
+        }
         spatialHash.current.queryCallback(p.x, p.y, 28, u => {
           if (Math.sqrt((u.position.x - p.x) ** 2 + (u.position.y - p.y) ** 2) < 28 && !(UNIT_CONFIG[u.type] as any).isFlying) {
             u.health -= 16;
@@ -3105,6 +3176,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       let blockT = Infinity, blockLat = 0, blockClear = 0;
       for (const o of terrainRef.current) {
         const isSolid = o.type === 'building' ||
+          (o.state === 'burning' && o.type === 'tree' && !plowsVegetation) || // nobody walks into a fire either
           (solidProps && ((o.type === 'tree' && !plowsVegetation && o.state !== 'broken') ||
             o.type === 'rock' || o.type === 'wreck' ||
             ((o.type === 'crate' || o.type === 'barrel') && o.state !== 'broken')));
@@ -3532,11 +3604,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
           // Burn all trees and bushes caught in the blast
           terrainRef.current.forEach(t => {
-            if ((t.type === 'tree' || t.type === 'bush') &&
-              Math.sqrt((t.x - m.target.x) ** 2 + (t.y - m.target.y) ** 2) < (radius || 800)) {
-              t.state = 'burning';
-              t.health = 200;
-            }
+            if (Math.sqrt((t.x - m.target.x) ** 2 + (t.y - m.target.y) ** 2) < (radius || 800)) ignite(t);
           });
         }
 
@@ -3834,7 +3902,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (d < a.r + u.width * 0.3 && outdoors(u) && !flies(u)) hurt(u, (isFoot(u) ? a.foot : a.hull) * (1 - 0.45 * Math.min(1, d / a.r)), a);
             }
             for (const t of terrainRef.current) {
-              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) fellTree(t);
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) { if (a.look === 'bomb') ignite(t); else fellTree(t); } // a lava bomb lights them
             }
             damageBridges(a.x, a.y, a.r * 0.8, a.look === 'slam' ? a.bridge : 45, false, true);
             shakeRef.current = Math.max(shakeRef.current, a.look === 'bomb' ? 6 : 9);
@@ -4099,11 +4167,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Ignite vegetation under the beam
         if (tickCountRef.current % 20 === 0) {
           terrainRef.current.forEach(t => {
-            if (t.type === 'tree' && t.state !== 'burnt' && t.state !== 'broken' &&
-              Math.sqrt((t.x - L.x) ** 2 + (t.y - L.y) ** 2) < L.radius) {
-              t.state = 'burning';
-              t.health = 300;
-            }
+            if (Math.sqrt((t.x - L.x) ** 2 + (t.y - L.y) ** 2) < L.radius) ignite(t);
           });
           soundService.playZapSound(L.x);
         }
@@ -4236,6 +4300,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const incoming = nextWeatherRef.current;
       const wasClear = weatherRef.current === 'clear';
       weatherRef.current = incoming;
+      windRef.current = rollWind(fireRngRef.current!); // it turns with the weather
       const holdMs =
         incoming === 'rain'  ? 15000 + srand() * 15000 :
         incoming === 'snow'  ? 18000 + srand() * 18000 :
@@ -4297,12 +4362,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const ly = HORIZON_Y + 60 + srand() * (CANVAS_HEIGHT - HORIZON_Y - 120);
       flashOpacity.current = Math.max(flashOpacity.current, 0.35);
       shakeRef.current = Math.max(shakeRef.current, 3);
+      // In a river it runs through the water, and finds everybody who stands in it
+      const inWater = !!wetAt(lx, ly);
       unitsRef.current.forEach(u => {
-        if (Math.sqrt((u.position.x - lx) ** 2 + (u.position.y - ly) ** 2) < 55) {
+        const d = Math.sqrt((u.position.x - lx) ** 2 + (u.position.y - ly) ** 2);
+        if (d < LIGHTNING.dry || (inWater && d < LIGHTNING.river && isSuppressible(u.type) && wetAt(u.position.x, u.position.y))) {
           u.health -= 25;
           u.lastHitTime = simNow();
         }
       });
+      for (const t of terrainRef.current) if (Math.hypot(t.x - lx, t.y - ly) < LIGHTNING.sparks) { if (t.type === 'barrel') breakProp(t); else ignite(t); }
       for (let k = 0; k < 10; k++) {
         particlesRef.current.push({ id: generateId(), position: { x: lx + (Math.random() - 0.5) * 30, y: ly + (Math.random() - 0.5) * 20 }, life: 10, color: '#fde68a', size: 5 + Math.random() * 4 });
       }
@@ -4385,8 +4454,47 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
+    // Chain reactions (wildfire.ts): what burns lights its neighbours, downwind first
+    firesRef.current = flammable ? terrainRef.current.filter(t => t.state === 'burning' && (t.type === 'tree' || t.type === 'bush')) : [];
+    const frand = fireRngRef.current!;
+    if (tickCountRef.current % FIRE_EVERY === 0) {
+      const wind = windRef.current, damp = dampness(weatherRef.current, mapType), fires = firesRef.current;
+      for (const f of fires) {
+        if (damp >= 1 && frand() < DOUSE) { f.state = 'normal'; f.health = undefined; continue; } // the rain got there first
+        for (const o of terrainRef.current) {
+          const dx = o.x - f.x, dy = o.y - f.y;
+          if (o === f || Math.abs(dx) > LEAP || Math.abs(dy) > LEAP) continue;
+          if (o.type === 'tree' || o.type === 'bush') { if (o.state !== 'burning' && o.state !== 'burnt' && o.state !== 'broken' && frand() < catches(dx, dy, wind, damp)) ignite(o); }
+          else if (o.type === 'barrel' && o.state !== 'broken' && !o.fuse && Math.hypot(dx, dy) < FUEL.trees && frand() < 0.2) o.fuse = tickCountRef.current + FUEL.fuse;
+        }
+        if (fires.length < 24) for (let k = 0; k < 2; k++) { // smoke and sparks, which show where the wind goes
+          const v = 0.35 + wind.force * 1.1, spark = k === 1;
+          particlesRef.current.push({
+            id: generateId(), position: { x: f.x + (Math.random() - 0.5) * 12, y: f.y + (Math.random() - 0.5) * 8 },
+            velocity: { x: Math.cos(wind.dir) * v * (spark ? 1.5 : 1) + (Math.random() - 0.5) * 0.2, y: Math.sin(wind.dir) * v * (spark ? 1.5 : 1) + (Math.random() - 0.5) * 0.2 }, drag: 0.995,
+            life: spark ? 26 + Math.random() * 24 : 70 + Math.random() * 50, color: spark ? '#fdba74' : Math.random() < 0.5 ? '#292524' : '#57534e',
+            size: spark ? 1.8 : 7 + Math.random() * 7, alt: spark ? 26 : 34, altVel: spark ? 0.1 : 0.4 + Math.random() * 0.3,
+          });
+        }
+      }
+      // A hulk that still burns, against a tree
+      if (flammable && damp < 1) for (const w of terrainRef.current) if (w.type === 'wreck' && w.state === 'burning') {
+        for (const o of terrainRef.current) if ((o.type === 'tree' || o.type === 'bush') && Math.abs(o.x - w.x) < 28 && Math.abs(o.y - w.y) < 28 && frand() < 0.03) ignite(o);
+      }
+      if (fires.length >= 5 && tickCountRef.current - fireSaidRef.current > 3000) {
+        fireSaidRef.current = tickCountRef.current;
+        pushEvent('force', `The woods are on fire, and the wind blows ${windTo(wind)}`);
+      }
+    }
+    if (firesRef.current.length) for (const u of unitsRef.current) {
+      if (u.boarded || u.leap || u.health <= 0 || (UNIT_CONFIG[u.type] as any).isFlying || (u.type === UnitType.AIRBORNE && simNow() - (u.spawnTime ?? 0) < 3000)) continue;
+      const share = isSuppressible(u.type) ? 1 : getMoveClass(u.type) === 'wheeled' ? 0.33 : 0;
+      if (share && firesRef.current.some(f => Math.hypot(f.x - u.position.x, f.y - u.position.y) < HEAT)) u.health -= SCORCH * share;
+    }
+
     // Terrain Logic (Burning & Destruction)
     terrainRef.current.forEach(t => {
+      if (t.fuse && t.state !== 'broken' && tickCountRef.current >= t.fuse) { breakProp(t); return; }
       if (t.type === 'tree' || t.type === 'bush') {
         // Burning Logic (strikes set bushes burning too — they burn down the same)
         if (t.state === 'burning') {
@@ -4721,6 +4829,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // either side) can level a strongpoint, garrisoned or empty. Raw HP over
         // the ~5s burn; the napalm's own flames and the building's burning state
         // carry the visuals (no per-tick dust — it would swamp the particle budget).
+        if (unit.health % 20 === 0) for (const o of terrainRef.current) if (Math.hypot(o.x - unit.position.x, o.y - unit.position.y) < burnRadius) {
+          if (o.type === 'barrel') breakProp(o); else ignite(o);
+        }
         terrainRef.current.forEach(b => {
           if (b.type !== 'building' || !b.occupiable || b.state === 'burnt') return;
           const bw = (b.width || b.size * 2.6) / 2, bh = (b.height || b.size * 2.0) / 2;
@@ -5009,7 +5120,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // camo counter never fired once across whole matches without this).
         if (stance === 'hold' && unit.type === UnitType.SNIPER && !unit.boarded && !unit.isInCover) {
           const tree = terrainRef.current.find(t =>
-            t.type === 'tree' && t.state !== 'broken' && t.state !== 'burnt' &&
+            t.type === 'tree' && t.state !== 'broken' && t.state !== 'burnt' && t.state !== 'burning' &&
             Math.hypot(t.x - unit.position.x, t.y - unit.position.y) < 175 &&
             !unitsRef.current.some(o => o.team === unit.team && o.id !== unit.id &&
               Math.hypot(o.position.x - t.x, o.position.y - t.y) < 28));
@@ -5066,7 +5177,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           moveX = helm.mx * pace; moveY = helm.my * pace;
           toldToStand = true; // the stuck watchdog keeps its hands off
           const still = !helm.mx && !helm.my;
-          const shelter = still && isSuppressible(unit.type) && terrainRef.current.find(t => (t.type === 'rock' || t.type === 'wreck' || (t.type === 'tree' && t.state !== 'broken' && t.state !== 'burnt')) && Math.hypot(t.x - unit.position.x, t.y - unit.position.y) < 24);
+          const shelter = still && isSuppressible(unit.type) && terrainRef.current.find(t => (t.type === 'rock' || t.type === 'wreck' || (t.type === 'tree' && t.state !== 'broken' && t.state !== 'burnt' && t.state !== 'burning')) && Math.hypot(t.x - unit.position.x, t.y - unit.position.y) < 24);
           unit.isInCover = !!shelter; // stop behind something and it covers you
           if (shelter) { unit.coverType = shelter.type === 'tree' ? 'tree' : 'rock'; unit.coverEnterTime = simNow(); unit.coverDuration = 1000; }
           if (config.isFlying) unit.rotation = -helm.aim / 1000;
@@ -5334,7 +5445,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   // Wrecks and shell craters are battlefield cover too — the
                   // fight creates its own
                   if (t.type !== 'tree' && t.type !== 'rock' && t.type !== 'wreck' && t.type !== 'crater') return false;
-                  if (t.type === 'tree' && t.state === 'broken') return false; // flattened — nothing left to hide behind
+                  if (t.type === 'tree' && (t.state === 'broken' || t.state === 'burning' || t.state === 'burnt')) return false; // flattened, on fire or gone: nothing to hide behind
                   if (t.id === unit.lastCoverId) return false;
                   if (unit.team === Team.WEST ? t.x < unit.position.x - coverBackBias : t.x > unit.position.x + coverBackBias) return false;
                   const dist = Math.sqrt((t.x - unit.position.x) ** 2 + (t.y - unit.position.y) ** 2);
@@ -5528,6 +5639,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const dir = unit.team === Team.WEST ? 1 : -1, way = heed(forceRef.current, tickCountRef.current, unit.position.x, unit.position.y, dir, isMechanical(unit.type) && inShade(shades, unit.position.x, unit.position.y));
           if (way === 'stand') { moveX = 0; moveY = 0; toldToStand = true; }
           else if (way === 'back') moveX = -dir * config.speed * weatherMovePenalty;
+        }
+        // Nobody stays in a fire, whatever his orders: he steps out of the heat
+        if (firesRef.current.length && !byHand && isSuppressible(unit.type)) {
+          for (const f of firesRef.current) {
+            const dx = unit.position.x - f.x, dy = unit.position.y - f.y, d = Math.hypot(dx, dy) || 1;
+            if (d < HEAT + 5) { moveX += (dx / d) * config.speed * 1.1; moveY += (dy / d) * config.speed * 1.1; unit.isInCover = false; }
+          }
         }
         // Up to the neck in snow, or the engine dead in a solar flare
         // or a track shot off: that one still shoots
@@ -5863,6 +5981,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 }
               }
             });
+            // The jet sets the wood alight that they stand in, and the fuel
+            if (fired) for (const o of terrainRef.current) {
+              if ((o.type !== 'tree' && o.type !== 'bush' && o.type !== 'barrel') || Math.hypot(o.x - jet.x, o.y - jet.y) > 26 || fireRngRef.current!() > 0.12) continue;
+              if (o.type === 'barrel') breakProp(o); else ignite(o);
+            }
             // The same cover-ignoring flame licks any manned enemy house it's up
             // against — the cheap, close-up way to burn a garrison out (the
             // airstrike is the standoff version). A strongpoint is no shelter from
@@ -6006,9 +6129,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               let from = { x: unit.position.x, y: unit.position.y - 10 };
               let link: Unit | undefined = primary;
               let dmg = config.damage * vetMult;   // primary bolt; each jump falls off
+              const rain = weatherRef.current === 'rain' || (weatherRef.current === 'storm' && flammable);
 
-              for (let hop = 0; hop < TESLA_CHAIN_MAX && link; hop++) {
-                link.health -= dmg;
+              for (let hop = 0, most = TESLA_CHAIN_MAX; hop < most && link; hop++) {
+                const wading = !!wetAt(link.position.x, link.position.y); // water carries it
+                if (wading) most = WET_BOLT.hops;
+                link.health -= dmg * (wading ? WET_BOLT.harder : 1);
                 link.lastHitTime = simNow();
                 link.lastAttackerId = unit.id;
 
@@ -6031,8 +6157,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 from = { x: link.position.x, y: link.position.y };
                 const here = link;
                 let next: Unit | undefined;
-                let best = TESLA_CHAIN_RADIUS;
-                for (const o of spatialHash.current.query(here.position.x, here.position.y, TESLA_CHAIN_RADIUS)) {
+                let best = TESLA_CHAIN_RADIUS * (wading ? WET_BOLT.wading : rain ? WET_BOLT.rain : 1);
+                for (const o of spatialHash.current.query(here.position.x, here.position.y, best)) {
                   if (o.team === unit.team || o.health <= 0 || o.boarded || zapped.has(o.id) || !isZappable(o)) continue;
                   const d = Math.hypot(o.position.x - here.position.x, o.position.y - here.position.y);
                   if (d < best) { best = d; next = o; }
@@ -6784,10 +6910,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           terrainRef.current.forEach(t => {
             if (t.type === 'tree' && t.state !== 'burnt' && t.state !== 'broken') {
               if (Math.abs(t.x - p.position.x) < 30 && Math.abs(t.y - p.position.y) < 30) {
-                if (srand() < 0.6) {
-                  t.state = 'burning';
-                  t.health = 500 + srand() * 500;
-                }
+                if (srand() < 0.6) ignite(t);
               }
             }
           });
@@ -7552,7 +7675,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, landmark: landmarkState(), train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, wind: flammable ? windRef.current : undefined, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, landmark: landmarkState(), train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0 })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -7621,6 +7744,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           overtime: ctfOvertimeRef.current,
           flags: ctfFlagsRef.current.map(f => ({ x: f.x, y: f.y, owner: f.owner })),
         } : undefined,
+        // Chain reactions: what can burn or go off, read now; light the nearest one; and
+        // the wind, which a test may turn
+        trees: () => terrainRef.current.filter(t => t.type === 'tree' || t.type === 'bush' || t.type === 'barrel').map(t => ({ type: t.type, x: t.x, y: t.y, state: t.state ?? 'normal' })),
+        plant: (type: 'tree' | 'barrel', x: number, y: number) => { terrainRef.current.push({ id: simId(), x, y, type, size: type === 'tree' ? 40 : 8, health: type === 'barrel' ? 1 : undefined }); },
+        ignite: (x: number, y: number) => {
+          const o = terrainRef.current.filter(t => t.type === 'tree' || t.type === 'barrel').sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0];
+          if (o?.type === 'barrel') breakProp(o); else if (o) ignite(o);
+        },
+        wind: (dir?: number, force = 1) => { if (dir !== undefined && !lockstep) windRef.current = { dir, force }; return { ...windRef.current, to: windTo(windRef.current) }; },
         vegDown: terrainRef.current.filter(t => (t.type === 'tree' || t.type === 'bush') && t.state === 'broken').length, // knockdown probe
         // Fog-of-war probes: cell state (0 hidden / 1 explored / 2 visible)
         fogOn: fogOnRef.current,
@@ -7733,7 +7865,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         assault: () => Object.fromEntries([Team.WEST, Team.EAST].map(t => { const a = assaultRef.current[t]; return [t, { phase: a.phase, until: a.until, lane: a.lane, x: a.x, y: a.y, men: a.men.length, left: stillUp(a), ids: a.men.map(u => u.id) }]; })),
         callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
         ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, cover: !!u.isInCover, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,

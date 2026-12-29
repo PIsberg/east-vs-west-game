@@ -17,6 +17,9 @@ branch in `components/Landscape.tsx`, and a menu entry in `App.tsx`.
 Last comes the railway (`layRail`): one `rail` object per map that houses,
 mines and props must keep clear of, see [[game-loop#The gold train]].
 
+The woods and the fuel dumps are placed after the props, in pairs turned half round
+the middle of the field and on their own stream, see [[game-loop#Chain reactions]].
+
 ## Relief and country
 
 Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`.

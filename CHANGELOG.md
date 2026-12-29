@@ -1,5 +1,12 @@
 # Changelog
 
+## Ground and fire (December 2026)
+
+- **Fire that runs.** A shell or a flamer used to set one tree alight, and there it ended. Now the fire goes from tree to tree, twice as far with the wind as without and hardly at all against it, and an arrow next to the weather shows where it blows. Countryside, Winter, Volcano and Archipelago have real woods for it to run through, the same on both sides. Whoever stands in it burns, nobody hides behind it, rain puts it out, and a tank rolling through leaves a firebreak.
+- **Fixed: men took cover behind burning trees**, and behind burnt ones.
+- **Fuel dumps.** Barrels stood alone and never set each other off. Every map now has two dumps of four, and they go up one after the other.
+- **Water conducts.** A Tesla bolt among men wading in a river jumps almost twice as far, to ten of them instead of six, and hits 40% harder. Lightning that strikes the river finds everybody in it.
+
 ## Harder fighting (December 2026)
 
 - **Every gun looks before it shoots.** The East's guns used to fire at the enemy furthest away of all they could reach, past the men in front of them, and the West's at the nearest. Now both sides go by the same rule: the nearest is the danger, but a tank shell is not wasted on one rifleman while a tank stands behind him, and whoever is nearly down gets finished.

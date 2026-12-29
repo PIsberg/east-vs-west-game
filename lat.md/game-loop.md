@@ -112,6 +112,17 @@ them bites. Between battles nothing runs; App keeps the state in `ewv-march` and
 `components/March.tsx`. Local play only. Covered by smoke57, measured with
 `scripts/march-harness.cjs`.
 
+## Chain reactions
+
+Fire runs from tree to tree on the wind, barrels set each other off, and a bolt
+travels further through water. On nobody's side, and always on.
+
+`wildfire.ts` is pure: how likely a tree catches at that distance and in that
+wind, how damp it is, how long a fuse burns. The tick keeps `windRef` (it turns
+with the weather) and `firesRef`, draws from a stream of its own
+(`DOMAIN_FIRE`), and `ignite` is the only way a tree starts to burn. Woods and
+fuel dumps come from [[map-system#Terrain generation]]. Covered by smoke61.
+
 ## The landmarks
 
 One thing per map that is worth more broken than whole: dam, wall tower,

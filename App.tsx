@@ -5,6 +5,7 @@ import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { FORCE_OF, FORCE_TEXT } from './forces';
+import { windTo } from './wildfire';
 import { uselessOn } from './lunar';
 import { CardDraft, cardKeysFor } from './components/WarCards';
 import { MapThumb } from './components/MapThumb';
@@ -1373,6 +1374,11 @@ const App: React.FC = () => {
                 </span>
               </div>
             )}
+            {gameState.wind && !compact && (() => { const w = gameState.wind!, how = w.force > 0.75 ? 'strong' : w.force > 0.45 ? 'fresh' : 'light'; return (
+              <div data-testid="wind" className="flex items-center text-stone-300" title={`A ${how} wind to the ${windTo(w)}: that is the way a fire runs`}>
+                <span className="text-[13px] leading-none transition-transform duration-1000" style={{ transform: `rotate(${w.dir}rad)`, opacity: 0.45 + w.force * 0.55 }}>➤</span>
+              </div>
+            ); })()}
             {gameState.weather === 'rain'  && <div className="flex items-center gap-1 text-blue-300 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">RAIN</span></div>}
             {gameState.weather === 'snow'  && <div className="flex items-center gap-1 text-slate-200 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">SNOW</span></div>}
             {gameState.weather === 'fog'   && <div className="flex items-center gap-1 text-slate-400 animate-pulse"><Wind size={14} /><span className="text-[10px] font-bold">{weatherName('fog')}</span></div>}
@@ -1605,6 +1611,9 @@ const App: React.FC = () => {
             <li><strong className="text-white">Resources:</strong> Money generates automatically over time.</li>
             <li><strong className="text-white">Terrain:</strong> Hills provide <span className="text-amber-400">1.3x Range</span> and <span className="text-amber-400">20% Faster Reload</span>.</li>
             <li><strong className="text-white">Cover:</strong> Trees & Hills provide <span className="text-amber-400">Protection</span>. Units will hide behind trees.</li>
+            {effMapType !== MapType.MOON && <li><strong className="text-white">Fire:</strong> Shells, flamers, napalm and lightning light the woods, and <span className="text-amber-400">the wind carries it on</span> (the arrow at the top says where to). Nobody hides behind a burning tree; rain puts it out, and a tank that rolls through leaves a firebreak.</li>}
+            <li><strong className="text-white">Fuel:</strong> One <span className="text-amber-400">barrel</span> sets off the next. Don't line up beside a dump, unless it is theirs.</li>
+            <li><strong className="text-white">Water:</strong> A Tesla bolt and lightning <span className="text-sky-300">run through a river</span> and find everybody who wades in it. In the rain a bolt jumps further as well.</li>
             <li><strong className="text-white">Veterancy:</strong> Kills promote units (3/7/12 kills = ★/★★/★★★): <span className="text-amber-400">+10% dmg, +6% reload, +HP</span> per rank.</li>
             <li><strong className="text-white">Capture Points:</strong> Hold the center flag uncontested for <span className="text-amber-400">+50% income</span>; the two smaller flank posts add <span className="text-amber-400">+12% each</span>.</li>
             <li><strong className="text-white">Goldmines:</strong> Two <span className="text-amber-400">gold dig sites</span> on the flanks' mirror diagonal pay <span className="text-amber-400">+25% income each</span> while you hold them — worth a detour, worth a fight.</li>

@@ -1,5 +1,6 @@
 import type { BossType } from './bosses';
 import type { ForceKind } from './forces';
+import type { Wind } from './wildfire';
 import type { LandmarkKind } from './landmarks';
 import type { Rail } from './goldTrain';
 import type { Leap } from './lunar';
@@ -82,6 +83,7 @@ export interface TerrainObject {
   chasm?: boolean;  // a gap in the ground (Moon): men leap it, machines need a bridge, whoever is over it without one falls
   natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks. Or a crater older than the war
   breach?: boolean;  // 'bridge' only: the rubble of the wall tower, a way through the wall (landmarks.ts)
+  fuse?: number;     // 'barrel' only: the next in the row went off, and this one does at that tick (wildfire.ts)
   thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
   landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
@@ -291,6 +293,7 @@ export interface GameState {
   matchPoint?: { team: Team; since: number };
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
+  wind?: Wind; // where it blows to and how hard (wildfire.ts); undefined where nothing burns
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
   op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; lineMin?: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
   landmark?: { guard?: { name: string; icon: string; text: string }; kind: LandmarkKind; hp: number; marked: Record<Team, boolean>; fell: boolean; left?: number }; // the one thing here worth bringing down (landmarks.ts): hp 0..1, whose guns are on it, and for the lava how many seconds the crust still carries
