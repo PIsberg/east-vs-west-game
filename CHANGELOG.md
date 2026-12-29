@@ -7,6 +7,7 @@
 - **Thrown tracks.** A tank shell or a sniper's round in the side or the back of a vehicle can knock a track off: it stands for five seconds, leaning and still shooting, unless an engineer is there to put it back on. The front plate never gives, so it pays to go round.
 - **Charge!** A new order for riflemen, special forces, paratroopers and flamers: out of cover and at the nearest enemy for three seconds, 1.7 times as fast, with a grenade in hand, and fire does not pin them. Nothing shields them either, so bring enough men.
 - **Assaults.** A Normal or Hard computer picks the lane where you are thinnest, announces it, gathers its fighters there for eight seconds and sends them in together, charging. Until now they came up the field one by one, as they were bought. The announcement is your chance to dig in or to shell the crowd.
+- **A Hard computer that is hard.** It spent every dollar the moment it came in, and there is not much for $25 but riflemen. Now it decides what it wants and saves for it, unless you stand at its door. It used to beat the Normal computer in 39 of 84 matches; now it is 52.
 
 ## Cooler laptops (December 2026)
 

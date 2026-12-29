@@ -13,6 +13,8 @@
  *   - A crowd shot to pieces before the whistle that attacks all the same, or for
  *     which the player gets no credit.
  *   - Five units that are sent off by themselves, and an Easy commander who mounts one.
+ *   - A Hard commander who spends every dollar as it comes in: on a quiet field he
+ *     made 13 rifle squads and 2 tanks out of 80 seconds of income.
  */
 const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
@@ -66,7 +68,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const crowd = mean(u => Math.hypot(u.x - a.x, u.y - a.y)), waiting = east().phase, x0 = mean(u => u.x);
     go(60);
     const phase = east().phase;
-    put('WEST', 'BUNKER', x0 - 200, a.y);
+    put('WEST', 'BUNKER', x0 - 170, a.y);
     const ran = new Set(), near = new Set();
     for (let t = 0; t < 300; t += 10) {
       const foe = __ewDebug.roster().find(u => u.type === 'BUNKER'); // half built, it does not last
@@ -115,6 +117,17 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.few === 'wait', `five tanks are sent off: ${out.few}`);
   out.easy = await battle('easy', () => { stage(10, []); __ewDebug.callAssault('EAST'); go(20); return east().phase; });
   check(out.easy === 'wait', `Easy mounts one: ${out.easy}`);
+
+  // With nobody at the door he saves for what he wants. His own men are taken off, so
+  // that no breakthrough pays him anything and nothing but his income counts
+  out.purse = await battle('hard', () => {
+    go(1100); __ewDebug.kill('WEST'); __ewDebug.flatten(); __ewDebug.setWeather('clear', 600);
+    const had = { ...__ewDebug.typeStats.EAST.spawned };
+    for (let t = 0; t < 6000; t += 100) { __ewDebug.kill('EAST'); go(100); }
+    const now = __ewDebug.typeStats.EAST.spawned, got = t => (now[t] || 0) - (had[t] || 0);
+    return { squads: got('SOLDIER') / 3, dear: ['TANK', 'APC', 'SNIPER', 'HELICOPTER', 'SPECIAL_FORCES', 'FIGHTER', 'TESLA'].reduce((n, t) => n + got(t), 0) };
+  });
+  check(out.purse.squads <= 6 && out.purse.dear >= 12, `80 quiet seconds of Hard's income became ${out.purse.squads} rifle squads and ${out.purse.dear} units of $90 or more`);
 
   await b.close();
   console.log(JSON.stringify(out));

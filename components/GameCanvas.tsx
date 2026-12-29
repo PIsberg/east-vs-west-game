@@ -193,10 +193,10 @@ const ENTRENCHABLE = new Set([
 // commands: how eagerly it buys economy upgrades / sounds the rally (0 = never)
 // stanceIQ: dynamically switches its army stance (regroup when weak, push when strong)
 // @lat: [[lat.md/cpu-ai#CPU opponent#Difficulty vs personality]]
-const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: number, special: number, counterSmart: number, commands: number, stanceIQ: boolean, assault: number }> = { // assault: ticks from one to the next (assault.ts), 0 is never
-  easy:   { interval: 1.9,  incomeBonus: 0,    special: 0.3, counterSmart: 0.3, commands: 0,   stanceIQ: false, assault: 0 },
-  normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false, assault: 4200 },
-  hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true, assault: 2700 },
+const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: number, special: number, counterSmart: number, commands: number, stanceIQ: boolean, assault: number, saves: boolean }> = { // assault: ticks from one to the next (assault.ts), 0 is never; saves: see savingRef
+  easy:   { interval: 1.9,  incomeBonus: 0,    special: 0.3, counterSmart: 0.3, commands: 0,   stanceIQ: false, assault: 0, saves: false },
+  normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false, assault: 4200, saves: false },
+  hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true, assault: 2700, saves: true },
 };
 
 // Whoever shoots at a marked landmark (landmarks.ts) before anything else
@@ -204,6 +204,10 @@ const SIEGE_GUNS = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitTyp
 
 // Guns (and as many mortars) a CPU commander keeps, half again if they are his taste
 const CPU_BATTERY_MAX = 4;
+// The dearest thing a commander who saves will wait for, and how long: a Tesla, 12 seconds
+const CPU_SAVE_MAX = 165, CPU_SAVE_TICKS = 900;
+// An enemy on foot or wheels this close to the edge, and he buys whatever he can pay for
+const CPU_ALARM = 160;
 
 // CPU commander personalities. Personality is taste, difficulty is competence:
 // these tables bias WHAT a commander likes to build and WHICH tactics it
@@ -527,6 +531,8 @@ interface GameCanvasProps {
   targetingInfo: { team: Team, type: UnitType } | null;
   cpuTeams: Team[]; // one entry = normal CPU opponent; two = CPU-vs-CPU spectator/balance mode
   cpuDifficulty: CpuDifficulty;
+  /** A level of its own for one side, to measure what a step up is worth (?spectate&west=normal&east=hard) */
+  levelBySide?: Partial<Record<Team, CpuDifficulty>>;
   cpuPersona?: CpuPersona; // 'random' resolves to a named commander once per mount
   fogOfWar?: boolean; // per-team visibility grid; App only enables it for single-human matches
   asymmetry?: boolean; // faction doctrine mode: FACTION_MODS stats + exclusive rosters
@@ -667,6 +673,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   warCards,
   counterRules = true,
   assaultBy,
+  levelBySide,
   goldTrain = true,
   forces = false,
   landmarks = false,
@@ -803,6 +810,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   assaultByRef.current = assaultBy;
   // The computer's assaults, one state a side (a human's stays idle)
   const assaultRef = useRef<Record<Team, Assault>>({ [Team.WEST]: idle(0), [Team.EAST]: idle(0) });
+  // What a commander is saving for, and until when he bothers. Hard looks into the
+  // shop so often that it never had more than small change: it put three times
+  // Normal's extra income into riflemen, 67 a minute, bought no more tanks than
+  // Normal and beat it in 39 of 84 matches. Making up its mind first: 52 of 84.
+  const savingRef = useRef<Record<Team, { type: UnitType, until: number } | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   const counterRulesRef = useRef(counterRules);
   counterRulesRef.current = counterRules;
   const cardsRef = useRef<Record<Team, { owned: WarCardId[]; offer: { stage: number; ids: WarCardId[]; at: number; tick: number } | null }>>({
@@ -7066,7 +7078,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // CPU AI — strategic commander for either side (or both, in spectator mode)
     for (const ME of cpuRef.current.teams) {
       const FOE = ME === Team.EAST ? Team.WEST : Team.EAST;
-      const DIFF = CPU_DIFFICULTY[cpuRef.current.difficulty];
+      const DIFF = CPU_DIFFICULTY[levelBySide?.[ME] ?? cpuRef.current.difficulty];
       const PERS = CPU_PERSONALITY[cpuRef.current.persona];
 
       cpuTimerRef.current[ME] += 1;
@@ -7126,7 +7138,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const isUnderPressure = myActive.length < foeActive.length - 2 || scoreDiff < -12;
       const spawnInterval = Math.round((isUnderPressure ? 88 : 145) * DIFF.interval);
 
-      if (cpuTimerRef.current[ME] >= spawnInterval) {
+      const goal = savingRef.current[ME];
+      const alarm = foeActive.some(u => !(UNIT_CONFIG[u.type] as any).isFlying && (ME === Team.WEST ? u.position.x : CANVAS_WIDTH - u.position.x) < CPU_ALARM);
+      if (goal && (alarm || tickCountRef.current >= goal.until)) savingRef.current[ME] = null; // needs must
+      const short = !!savingRef.current[ME] && moneyRef.current[ME] < (UNIT_CONFIG[savingRef.current[ME]!.type] as any).cost;
+      if (cpuTimerRef.current[ME] >= spawnInterval && !short) {
         cpuTimerRef.current[ME] = 0;
 
         // CPU generalship: read the balance of forces and set the army stance —
@@ -7205,7 +7221,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Persona doctrine multiplies every weight — counter-picks included, so
         // a specialist under-invests in answers it dislikes but never skips them
         // (table biases are clamped to ≥0.3 by convention).
-        const add = (t: UnitType, w: number) => { if (can(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
+        const saves = DIFF.saves && !alarm;
+        const wants = (t: UnitType) => can(t) || (saves && (UNIT_CONFIG[t] as any).cost <= CPU_SAVE_MAX && factionAllowed(ME, t, asymOnRef.current) && !bannedRef.current?.[ME]?.includes(t));
+        const add = (t: UnitType, w: number) => { if (wants(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
 
         // --- Counter-picks (emergency priority) ---
         // Lower difficulties often fail to read the foe's composition and
@@ -7458,8 +7476,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
 
             if (pool.length > 0) {
-              const chosen = pool[Math.floor(srand() * pool.length)];
+              const chosen = savingRef.current[ME]?.type ?? pool[Math.floor(srand() * pool.length)];
               const cost = (UNIT_CONFIG[chosen] as any).cost;
+              savingRef.current[ME] = null;
+              if (cost > money) { savingRef.current[ME] = { type: chosen, until: tickCountRef.current + CPU_SAVE_TICKS }; continue; }
               // Flank pressure (normal/hard): lean spawns toward flank posts
               // the CPU doesn't hold — easy keeps building blind
               let lane: SpawnLane | undefined;

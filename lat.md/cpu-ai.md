@@ -33,7 +33,8 @@ the reads behind it are correct.
 
 `CPU_DIFFICULTY` sets spawn cadence, special-tactic frequency, income bonus,
 `counterSmart` (chance to read composition and counter-pick), `commands`
-(economy/rally eagerness), `assault` (ticks between two of them) and `stanceIQ` (hard only — retreat when badly
+(economy/rally eagerness), `assault` (ticks between two of them), `saves` (put money by for the unit picked
+instead of buying what the purse can pay for; `savingRef`) and `stanceIQ` (hard only — retreat when badly
 outmatched, hold when slightly weaker, advance when stronger).
 
 `CPU_PERSONALITY` (`CpuPersonaId`: balanced/ivan/anna/kenji/frederick)
