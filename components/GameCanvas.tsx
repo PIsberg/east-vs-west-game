@@ -147,6 +147,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
+import { breadth, cornerOf, CRAFT, elbow, ELBOW, FOLLOWS, lee, pickCover, placeBehind, seats, SHIELDS, shelters } from '../fieldcraft';
 import { appeal, canLame, CHARGE, CHARGERS, charging, abilityOf, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
@@ -3269,12 +3270,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // @lat: [[lat.md/movement#Movement model#Obstacle avoidance]]
     const steerAroundObstacles = (
-      unit: Unit, mx: number, my: number, speed: number, body: number, solidProps: boolean
+      unit: Unit, mx: number, my: number, speed: number, body: number, solidProps: boolean, goal = Infinity
     ): Vector2D => {
       const mag = Math.hypot(mx, my);
       if (mag < 0.02) return { x: mx, y: my };
       const dirX = mx / mag, dirY = my / mag;
-      const look = AVOID_LOOKAHEAD * (speed > 0 ? Math.min(1.4, 0.6 + speed) : 1);
+      const look = Math.min(goal, AVOID_LOOKAHEAD * (speed > 0 ? Math.min(1.4, 0.6 + speed) : 1)); // what lies beyond his goal is not in his way
 
       // Tracked hulls don't steer around vegetation — they drive through it
       // and the knockdown pass flattens it under them. Rocks/wrecks stay solid.
@@ -3294,7 +3295,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const along = dx * dirX + dy * dirY;          // distance ahead
         if (along <= 0 || along > look) continue;
         const lat = dx * -dirY + dy * dirX;           // signed offset from the path
-        const clear = obstacleRadius(o) + body;
+        const clear = !solidProps && o.type === 'building' ? breadth(o, dirX, dirY) + 7 : obstacleRadius(o) + body;
         if (Math.abs(lat) > clear) continue;          // we already miss it
         if (along < blockT) { block = o; blockT = along; blockLat = lat; blockClear = clear; }
       }
@@ -3306,7 +3307,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Which way round? An active commitment wins — re-deciding every tick is
       // exactly how a tank ends up sawing back and forth against a wall. Fresh
       // decisions slide toward the edge we're already nearer.
-      const committed = !!unit.avoidDir && !!unit.avoidUntil && time < unit.avoidUntil!;
+      // A man at a house keeps to his side until he is round it.
+      const committed = !!unit.avoidDir && !!unit.avoidUntil && (time < unit.avoidUntil! || (!solidProps && block.type === 'building' && unit.avoidId === block.id));
       let side = committed
         ? unit.avoidDir!
         : (blockLat !== 0 ? -Math.sign(blockLat) : (unit.position.y > CANVAS_HEIGHT / 2 ? -1 : 1));
@@ -3319,6 +3321,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         unit.avoidDir = side;
         unit.avoidId = block.id;
         unit.avoidUntil = time + AVOID_COMMIT_MS;
+      }
+
+      // On foot he cuts the corner: straight for it, and close round the wall
+      if (!solidProps && block.type === 'building') {
+        const c = cornerOf(block, unit.position, side), dx = c.x - unit.position.x, dy = c.y - unit.position.y, d = Math.hypot(dx, dy);
+        return d > 2 ? { x: dx / d * mag, y: dy / d * mag } : { x: mx, y: my };
       }
 
       // Urgency: full sidestep when the obstacle is right there, a gentle
@@ -5065,6 +5073,110 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       throesRef.current.splice(i, 1);
     }
 
+    // Who is nearest, for a man's cover and for the shadow of a hull (fieldcraft.ts).
+    // A hull's own enemy is smoothed, or the men behind it would run about each
+    // time another one came a step closer.
+    const lookout = (unit: Unit) => {
+      let near: Vector2D | null = null, low: number = CRAFT.alert;
+      spatialHash.current.queryCallback(unit.position.x, unit.position.y, CRAFT.alert, o => {
+        if (o.team === unit.team || !isMark(o)) return;
+        const d = gap(unit, o);
+        if (d < low) { low = d; near = o.position; }
+      });
+      near ??= terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.occupant != null && b.occupant !== unit.team && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < CRAFT.alert) ?? null;
+      const k = unit.foe && !isSuppressible(unit.type) ? 0.15 : 1;
+      unit.foe = near ? { x: k * (near as Vector2D).x + (1 - k) * (unit.foe?.x ?? 0), y: k * (near as Vector2D).y + (1 - k) * (unit.foe?.y ?? 0) } : undefined;
+    };
+    const breakCover = (unit: Unit) => {
+      if (unit.isInCover) { unit.isInCover = false; unit.coverEnterTime = undefined; unit.lastCoverId = unit.coverId; }
+      unit.coverId = unit.post = unit.escort = undefined;
+    };
+    // Can he stand there? Not in water or on the far side of it, not beside a fire, not on somebody's feet
+    const roomAt = (unit: Unit) => (at: Vector2D): boolean => {
+      const { x, y } = unit.position;
+      if (at.y < HORIZON_Y + 14 || at.y > CANVAS_HEIGHT - 14 || at.x < 16 || at.x > CANVAS_WIDTH - 16 || inGulf(at.x, at.y)) return false;
+      if (firesRef.current.some(f => Math.hypot(f.x - at.x, f.y - at.y) < HEAT + 8)) return false;
+      if (terrainRef.current.some(r => r.type === 'river' && !r.frozen && !!r.width && Math.abs(r.y - at.y) <= 11 && Math.min(x, at.x) < r.x + r.width / 2 + 4 && Math.max(x, at.x) > r.x - r.width / 2 - 4)) return false;
+      return !unitsRef.current.some(o => o.team === unit.team && o.id !== unit.id && !o.boarded && o.health > 0 && (Math.hypot((o.post ?? o.position).x - at.x, (o.post ?? o.position).y - at.y) < CRAFT.room));
+    };
+    // What a man on foot does about an enemy near him (fieldcraft.ts): the step he
+    // takes this tick, or null when he goes on as ordered. He chooses on search
+    // ticks and walks on every one of them; steering only when he chose left three
+    // steps in four going the other way. `stay`: he was told to.
+    const shelter = (unit: Unit, stay: boolean, pace: number, range: number, underFire: boolean): Vector2D | null => {
+      const { x, y } = unit.position, dir = unit.team === Team.WEST ? 1 : -1, now = simNow(), tick = tickCountRef.current, search = isSearchTick(unit);
+      const foe = unit.foe ?? (underFire ? { x: x + dir * CRAFT.alert, y } : null);
+      const toward = (at: Vector2D, speed: number): Vector2D => { const d = Math.hypot(at.x - x, at.y - y) || 1, v = Math.min(d, speed); return { x: (at.x - x) / d * v, y: (at.y - y) / d * v }; };
+      const thing = (id: string) => { const o = terrainRef.current.find(t => t.id === id); return o && shelters(o, unit) ? o : null; };
+
+      if (unit.isInCover) {
+        const o = search && unit.coverId ? thing(unit.coverId) : null, at = o && foe ? lee(o, foe, unit.position) : null;
+        const off = at ? Math.hypot(at.x - x, at.y - y) : 0;
+        if (stay) unit.coverEnterTime = now;
+        else if (!foe) unit.coverDuration = Math.min(unit.coverDuration ?? 0, now - (unit.coverEnterTime ?? 0) + CRAFT.look[0]); // nobody left: up and on
+        let up = now - (unit.coverEnterTime ?? 0) > (unit.coverDuration ?? 8000);
+        // One runs while the others shoot
+        if (up && foe && unitsRef.current.filter(m => m.team === unit.team && m.post && !m.isInCover && gap(m, unit) < CRAFT.near).length >= CRAFT.runners) { unit.coverDuration = (unit.coverDuration ?? 0) + CRAFT.turn; up = false; }
+        if (up || off > CRAFT.lost || (search && unit.coverId && !o)) breakCover(unit);
+        else {
+          if (at && off > CRAFT.step) unit.post = { id: unit.coverId!, x: at.x, y: at.y, at: tick };
+          if (unit.post && Math.hypot(unit.post.x - x, unit.post.y - y) < 1.5) unit.post = undefined;
+          return unit.post ? toward(unit.post, pace * 0.6) : { x: 0, y: 0 }; // round the trunk with him
+        }
+      }
+      // The last stretch he runs
+      if (!stay && (dir > 0 ? x > CANVAS_WIDTH - 85 : x < 85)) { unit.post = unit.escort = undefined; return null; }
+
+      if (unit.escort) {
+        const e = unit.escort, hull = unitsRef.current.find(o => o.id === e.id && o.health > 0 && !o.scored);
+        if (hull?.vel && Math.hypot(hull.vel.x, hull.vel.y) > 0.1) e.until = tick + CRAFT.stood;
+        const at = hull && placeBehind(hull, hull.foe ?? foe ?? { x: hull.position.x + dir * CRAFT.alert, y: hull.position.y }, e.n);
+        const theirs = hull && (hull.orders ?? stancesRef.current[hull.team]);
+        if (!at || (!foe && !hull!.foe) || tick > e.until || theirs === 'retreat' || Math.hypot(at.x - x, at.y - y) > CRAFT.leave) { unit.lastCoverId = e.id; unit.escort = undefined; }
+        else {
+          // The man in front of him is gone: he closes up
+          if (search && e.n > 1 && !unitsRef.current.some(o => o.escort?.id === e.id && o.escort.n === e.n - 2 && o.health > 0)) e.n -= 2;
+          return toward(at, pace * CRAFT.keepUp);
+        }
+      }
+
+      if (unit.post) {
+        const p = unit.post, o = search ? thing(p.id) : null;
+        if (o && foe) { const at = lee(o, foe, unit.position); p.x = at.x; p.y = at.y; }
+        const d = Math.hypot(p.x - x, p.y - y);
+        if ((search && !o) || !foe || tick - p.at > CRAFT.late || d > CRAFT.dash * 2) unit.post = undefined;
+        else if (d < 3) {
+          const [least, more] = underFire ? CRAFT.pinned : Math.hypot(foe.x - x, foe.y - y) < range ? CRAFT.fight : CRAFT.look;
+          unit.isInCover = true;
+          unit.coverId = p.id;
+          unit.coverType = terrainRef.current.find(t => t.id === p.id)?.type === 'tree' ? 'tree' : 'rock'; // the sniper's ghillie only takes in foliage
+          unit.coverEnterTime = now;
+          unit.coverDuration = least + srand() * more;
+          unit.post = undefined;
+          return { x: 0, y: 0 };
+        } else return toward(p, pace * CRAFT.pace);
+      }
+
+      if (!search || !foe || unit.isEntrenched) return null;
+      const got = pickCover(unit, terrainRef.current, { foe, dir, hold: stay, pinned: underFire, range, free: roomAt(unit) });
+      // A hull that goes his way beats a rock, unless the rock is right there
+      if (FOLLOWS.has(unit.type)) {
+        let best: Unit | null = null, place = 0, low = got ? Math.hypot(got.at.x - x, got.at.y - y) + 25 : Infinity;
+        for (const hull of unitsRef.current) {
+          if (hull.team !== unit.team || !SHIELDS.has(hull.type) || hull.health <= 0 || hull.id === unit.lastCoverId || gap(hull, unit) > CRAFT.join + 60 || (hull.orders ?? stancesRef.current[hull.team]) === 'retreat') continue;
+          const taken = unitsRef.current.filter(o => o.escort?.id === hull.id && o.health > 0).map(o => o.escort!.n);
+          let n = 0; while (taken.includes(n)) n++;
+          if (n >= seats(hull)) continue;
+          const at = placeBehind(hull, hull.foe ?? foe, n), d = Math.hypot(at.x - x, at.y - y);
+          if (d < (stay ? CRAFT.holdDash : CRAFT.join) && d < low && (at.x - x) * dir > -CRAFT.backPinned) { low = d; best = hull; place = n; }
+        }
+        if (best) { unit.escort = { id: best.id, n: place, until: tick + CRAFT.stood }; return null; }
+      }
+      if (!got) return null;
+      unit.post = { id: got.o.id, x: got.at.x, y: got.at.y, at: tick };
+      return toward(got.at, pace * CRAFT.pace);
+    };
+
     // Units Logic
     unitsRef.current.forEach(unit => {
       if (isBoss(unit.type)) { driveBoss(unit); breakThrough(unit); return; }
@@ -5528,6 +5640,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // ── Ground Unit Movement ──────────────────────────────────────────
           let movingToHill = false;
           const hasEnemies = spatialHash.current.query(unit.position.x, unit.position.y, 600).some(u => u.team !== unit.team);
+          if (isSearchTick(unit) && (isSuppressible(unit.type) || SHIELDS.has(unit.type))) lookout(unit);
 
           // MEDIC: seek most-injured ally rather than advancing
           if (unit.type === UnitType.MEDIC && isSearchTick(unit)) {
@@ -5650,7 +5763,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // Hill seeking — forward-biased (don't retreat to hills behind you)
-          if (!movingToHill && !bound(unit) && !unit.isOnHill && hasEnemies && isSearchTick(unit)) {
+          if (!movingToHill && !bound(unit) && !unit.isOnHill && !unit.isInCover && !unit.post && !unit.escort && hasEnemies && isSearchTick(unit)) {
             const fwdBias = unit.team === Team.WEST ? unit.position.x - 20 : unit.position.x + 20;
             const hill = terrainRef.current.find(t => {
               if (t.type !== 'hill') return false;
@@ -5701,61 +5814,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             moveY *= 0.22;
           }
 
-          // Cover / obstacle logic
-          if (!movingToHill && !unit.isOnHill) {
-            if (!isVehicle) {
-              // Sniper holds in cover when enemies are in range
-              if (unit.type === UnitType.SNIPER && unit.isInCover) {
-                const inRange = spatialHash.current.query(unit.position.x, unit.position.y, config.range * currentScale)
-                  .some(o => o.team !== unit.team);
-                if (inRange) { moveX = 0; moveY = 0; }
-              }
-
-              if (unit.isInCover && unit.coverEnterTime) {
-                if (simNow() - unit.coverEnterTime > (unit.coverDuration || 8000)) {
-                  unit.isInCover = false;
-                  unit.lastCoverId = terrainRef.current.find(t =>
-                    Math.sqrt((t.x - unit.position.x) ** 2 + (t.y - unit.position.y) ** 2) < 60
-                  )?.id;
-                  unit.coverEnterTime = undefined;
-                } else {
-                  moveX = 0; moveY = 0;
-                }
-              } else if (!bound(unit) && isSearchTick(unit)) {
-                // Under fire: search wider radius and allow retreating to cover
-                const coverBackBias = isUnderFire ? 60 : 30;
-                const coverSearchRadius = isUnderFire ? 240 : 175;
-                const cover = terrainRef.current.find(t => {
-                  // Wrecks and shell craters are battlefield cover too — the
-                  // fight creates its own
-                  if (t.type !== 'tree' && t.type !== 'rock' && t.type !== 'wreck' && t.type !== 'crater') return false;
-                  if (t.type === 'tree' && (t.state === 'broken' || t.state === 'burning' || t.state === 'burnt')) return false; // flattened, on fire or gone: nothing to hide behind
-                  if (t.id === unit.lastCoverId) return false;
-                  if (unit.team === Team.WEST ? t.x < unit.position.x - coverBackBias : t.x > unit.position.x + coverBackBias) return false;
-                  const dist = Math.sqrt((t.x - unit.position.x) ** 2 + (t.y - unit.position.y) ** 2);
-                  if (dist > coverSearchRadius) return false;
-                  return !unitsRef.current.some(o =>
-                    o.team === unit.team && o.id !== unit.id &&
-                    Math.sqrt((o.position.x - t.x) ** 2 + (o.position.y - t.y) ** 2) < 28
-                  );
-                });
-                if (cover) {
-                  const dist = Math.sqrt((cover.x - unit.position.x) ** 2 + (cover.y - unit.position.y) ** 2);
-                  if (dist > 25) {
-                    const a = Math.atan2(cover.y - unit.position.y, cover.x - unit.position.x);
-                    moveX = (moveX * 0.35) + (Math.cos(a) * config.speed * 0.65);
-                    moveY = (moveY * 0.35) + (Math.sin(a) * config.speed * 0.65);
-                  } else {
-                    moveX = 0; moveY = 0;
-                    unit.isInCover = true;
-                    // Records what he's behind — the sniper's ghillie only takes in foliage
-                    unit.coverType = cover.type === 'tree' ? 'tree' : 'rock';
-                    unit.coverEnterTime = simNow();
-                    unit.coverDuration = isUnderFire
-                      ? 2500 + srand() * 3500
-                      : 4500 + srand() * 9000;
-                  }
-                }
+          // Cover, and the place behind a tank (fieldcraft.ts). Somebody with an errand,
+          // on a hill or on a charge has no time for either; a mortar that has a
+          // target sets up behind something near.
+          let goal = Infinity;
+          if (isSuppressible(unit.type)) {
+            const setUp = unit.type === UnitType.MORTAR && movingToHill && !moveX;
+            const called = stance === 'hold' && !toldToStand, fleeing = stance === 'retreat' && !toldToStand;
+            if (((movingToHill || unit.isOnHill) && !setUp) || bound(unit) || unit.muster || called || fleeing) {
+              if (!(unit.type === UnitType.SNIPER && toldToStand)) breakCover(unit);
+            } else {
+              const step = shelter(unit, toldToStand || setUp, config.speed * weatherMovePenalty, config.range * currentScale, isUnderFire);
+              if (step) {
+                moveX = step.x; moveY = step.y;
+                const at = unit.post;
+                if (at && !unit.isInCover) goal = Math.hypot(at.x - unit.position.x, at.y - unit.position.y);
+                if (moveX || moveY) movingToHill = true;
               }
             }
           }
@@ -5764,30 +5838,33 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // trees, rocks and crates as solid; infantry only has to clear
           // buildings (the rest is cover it wants to reach).
           const steered = steerAroundObstacles(
-            unit, moveX, moveY, config.speed, profile.radius, isVehicle
+            unit, moveX, moveY, config.speed, profile.radius, isVehicle, goal
           );
           moveX = steered.x; moveY = steered.y;
           if (movingToHill) toldToStand = false; // he has an errand after all
         }
 
-        // Separation force — single tuned system, replaces old dual-system
+        // Elbow room. Men open out, wider with an enemy near (fieldcraft.ts); for a
+        // vehicle they step aside, never the other way round: three of them used to
+        // shove a jeep at eight times its speed and hold it at the edge.
         if (!unit.isInCover && !byHand) {
-          // Men step aside for a vehicle, never the other way round: three of them
-          // used to shove a jeep at eight times its speed and hold it at the edge.
-          const sepRadius = profile.sepRadius;
-          const sepStr = profile.sepStr;
-          spatialHash.current.queryCallback(unit.position.x, unit.position.y, sepRadius, (other) => {
-            if (other.id !== unit.id && other.team === unit.team && !(UNIT_CONFIG[other.type] as any).isFlying && !(isVehicle && getMoveClass(other.type) === 'foot')) {
-              const dx = unit.position.x - other.position.x;
-              const dy = unit.position.y - other.position.y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              if (dist < sepRadius && dist > 0.1) {
-                const push = (sepRadius - dist) * sepStr;
-                moveX += (dx / dist) * push;
-                moveY += (dy / dist) * push;
-              }
+          const onFoot = isSuppressible(unit.type), mates: Vector2D[] = [];
+          const how = toldToStand ? 'stand' : unit.foe && !unit.muster ? 'fight' : 'march', { sepRadius, sepStr } = profile;
+          spatialHash.current.queryCallback(unit.position.x, unit.position.y, onFoot ? ELBOW.fight.r : sepRadius, (other) => {
+            if (other.id === unit.id || other.team !== unit.team || (UNIT_CONFIG[other.type] as any).isFlying || (isVehicle && getMoveClass(other.type) === 'foot')) return;
+            if (onFoot && isSuppressible(other.type)) { mates.push(other.position); return; }
+            if (other.id === unit.escort?.id) return;
+            const dx = unit.position.x - other.position.x;
+            const dy = unit.position.y - other.position.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < sepRadius && dist > 0.1) {
+              const push = (sepRadius - dist) * sepStr;
+              moveX += (dx / dist) * push;
+              moveY += (dy / dist) * push;
             }
           });
+          // On his way to a place of his own he does not dodge the others
+          if (mates.length && !unit.post && !unit.escort) { const push = elbow(unit.position, mates, how, config.speed); moveX += push.x; moveY += push.y; }
         }
 
         // River / Bridge Interactions — supports multiple channels (archipelago)
@@ -8047,7 +8124,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Chain reactions: what can burn or go off, read now; light the nearest one; and
         // the wind, which a test may turn
         trees: () => terrainRef.current.filter(t => t.type === 'tree' || t.type === 'bush' || t.type === 'barrel').map(t => ({ type: t.type, x: t.x, y: t.y, state: t.state ?? 'normal' })),
-        plant: (type: 'tree' | 'barrel', x: number, y: number) => { terrainRef.current.push({ id: simId(), x, y, type, size: type === 'tree' ? 40 : 8, health: type === 'barrel' ? 1 : undefined }); },
+        plant: (type: 'tree' | 'barrel' | 'rock' | 'building', x: number, y: number) => { terrainRef.current.push({ id: simId(), x, y, type, size: { tree: 40, barrel: 8, rock: 14, building: 24 }[type], health: type === 'barrel' ? 1 : undefined }); return terrainRef.current.at(-1)!.id; },
         ignite: (x: number, y: number) => {
           const o = terrainRef.current.filter(t => t.type === 'tree' || t.type === 'barrel').sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0];
           if (o?.type === 'barrel') breakProp(o); else if (o) ignite(o);
@@ -8168,7 +8245,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         assault: () => Object.fromEntries([Team.WEST, Team.EAST].map(t => { const a = assaultRef.current[t]; return [t, { phase: a.phase, until: a.until, lane: a.lane, x: a.x, y: a.y, men: a.men.length, left: stillUp(a), ids: a.men.map(u => u.id) }]; })),
         callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
         ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, cover: !!u.isInCover, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),

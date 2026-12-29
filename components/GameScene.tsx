@@ -1129,10 +1129,17 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
     // Told to hold (or already dug in) → hunker down: the soldier drops into a
     // low crouch, so a held line reads as a line of men gone to ground rather
     // than standing around. Squashing toward the feet keeps his boots planted.
-    const hunkered = (unit.orders === 'hold' || unit.isEntrenched) && !going.current;
+    // Behind a rock he does the same, and comes up to shoot; behind a tank he ducks.
+    const stoop = useRef(1), low = going.current ? (unit.escort ? 0.86 : 1)
+        : unit.orders === 'hold' || unit.isEntrenched ? 0.62
+        : unit.isInCover && !shooting ? 0.66 : unit.escort && !shooting ? 0.8 : 1;
+    useFrame((_, dt) => {
+        if (stoop.current === low) return;
+        stoop.current = Math.abs(low - stoop.current) < 0.01 ? low : stoop.current + (low - stoop.current) * Math.min(1, dt * 11);
+        group.current.scale.y = scale * stoop.current;
+    });
     return (
-        <group ref={group} userData={{ clip }} rotation={[0, Math.PI / 2, 0]}
-            scale={hunkered ? [scale, scale * 0.62, scale] : scale}>
+        <group ref={group} userData={{ clip }} rotation={[0, Math.PI / 2, 0]} scale={scale}>
             <primitive object={obj} />
         </group>
     );
@@ -1244,7 +1251,7 @@ const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
         isPointing(u) && u.vel && Math.cos(u.aim! - Math.atan2(u.vel.y, u.vel.x)) < -0.3 ? 1 : 0,
         firing ? u.attackCooldown : '', // recoil
         u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0,
-        u.isInCover ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0,
+        u.isInCover ? 1 : 0, u.escort ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0,
         u.jobX !== undefined ? 1 : 0, u.passengers?.length ?? 0, u.width, u.height,
         u.type === UnitType.SNIPER && Date.now() % 2400 < 180 ? 1 : 0, // the glint of his scope
     ].join();

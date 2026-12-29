@@ -214,7 +214,9 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **Entrenchment**: Foot soldiers that hold still under **Hold** orders dig in after ~6 seconds — a foxhole with sandbags appears and they take **45% less direct fire** until they move. Explosive weapons ignore foxholes.
 
 - **Hills**: Units on hills get **+30% Range** and **-20% Reload Time**. Key for artillery.
-- **Cover (Trees/Rocks)**: Infantry will automatically seek cover. Reduces incoming damage by **60%**.
+- **Cover (trees, rocks, wrecks, craters, house corners)**: with an enemy near, men on foot run to the nearest of them and stand on the side away from him, which takes **60%** off what hits them. They shift round it when he does, take turns to move on, and leave it when it burns. Under **Hold** they only go a few steps for it.
+- **Behind a tank**: up to four men walk behind a tank and three behind an APC, and what is shot at them hits the hull. Send armor and infantry up the same lane together.
+- **Elbow room**: men who stand in a bunch open out into a line when an enemy is near, so a shell or a grenade finds fewer of them.
 - **River**: Slows down infantry. Vehicles MUST use bridges to cross.
 - **Bridges are destructible**: Artillery, missiles and mines collapse them — vehicles are blocked until the bridge is repaired (infantry can wade, slowly). A broken bridge shows a bobbing wrench marker: build an **Engineer** and he'll walk there and reopen it in seconds. Left alone, bridges slowly self-repair (~1 minute), so the front never stalls forever.
 - **Water Disadvantage**: Units wading in the river (not on bridge) have **-60% Range**.

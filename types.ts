@@ -131,6 +131,9 @@ export interface Unit {
   coverEnterTime?: number;
   coverDuration?: number; // How long to stay
   lastCoverId?: string | null; // Don't reuse same cover immediately
+  foe?: Vector2D;       // where the enemy nearest to him was a moment ago (fieldcraft.ts); for a hull, smoothed
+  post?: { id: string; x: number; y: number; at: number }; // the cover he is running to, or shifting round, and since which tick
+  escort?: { id: string; n: number; until: number };       // the hull he walks behind, his place there, and the tick he goes on without it
   isOnHill?: boolean;
   downUntil?: number; // under an avalanche, or its engine killed by a solar flare: neither moves nor shoots until then (sim ms)
   leap?: Leap;          // in the air over a chasm (lunar.ts)

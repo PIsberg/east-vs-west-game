@@ -1,5 +1,13 @@
 # Changelog
 
+## Hard choices (December 2026)
+
+- **Men who move like men.** With an enemy within reach, foot soldiers now look for the nearest thing to hide behind and stand on the far side of it, seen from him: a tree, a rock, a wreck, a crater's edge or the corner of a house. When he walks round, they shift round with it. One or two run while the others shoot. With nobody there they march on; they used to stop at every tree in an empty field, on whichever side of it they came from.
+- **Behind the tank.** Riflemen, special forces, paratroopers, flamers, engineers and medics close up behind a tank or an APC that goes their way, four to a tank, and keep it between themselves and the enemy. Nothing is calculated for that: rounds simply hit the hull first. When it burns, they look for something else.
+- **Elbow room.** Men in a bunch open out sideways into a line, wider with an enemy near. They used to be pushed apart in all directions at up to five times the speed they can walk.
+- **Round the corner, not round the block.** Men on foot pass a house close to its wall, corner to corner.
+- **Fixed: the battle for the flags had no flags** when it was picked in the menu; it only worked if it was still picked from the last visit. The same slip let the forecast say rain on the Moon.
+
 ## Ground and fire (December 2026)
 
 - **Ground that counts.** A flag used to be money and nothing else. Now it is a depot as well: your infantry, jeeps and trucks arrive at the flags you hold, so taking one moves the front, and losing one behind your back cuts off the rest. Whoever arrives there fights as if the Rally Horn had been blown, for 10 seconds, and the wounded mend beside it. An enemy near it shuts it, and a hit on the ammunition takes everybody near with it. The computer uses its own and shells yours. Over 42 matches the loser came as close as before (63% of the winner's points, 61% without), and they end 48 seconds sooner. **Depots** on the menu switches it off; online the host decides.
