@@ -52,7 +52,7 @@ const SCHEDULED = [
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
-    await p.goto(BASE + `?spectate&cards&forces&seed=${SEED}&map=${MAP}&speed=6`,
+    await p.goto(BASE + `?spectate&cards&forces&depots&seed=${SEED}&map=${MAP}&speed=6`,
       { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 });
     await p.evaluate((sched) => {

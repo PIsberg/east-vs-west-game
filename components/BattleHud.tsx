@@ -76,7 +76,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
       {gs.bosses?.slice(0, 2).map(b => (
         <div key={b.id} data-testid="boss-bar" data-team={b.team} title={BOSSES[b.type].coming} className={`flex flex-col items-center rounded border border-white/20 bg-black/70 ${compact ? 'px-1.5 pb-0.5 w-32' : 'px-2.5 py-1 w-64'}`}>
           <div className={`flex w-full justify-between font-display font-bold uppercase tracking-[0.16em] whitespace-nowrap ${teamText(b.team, cb)} ${compact ? 'text-[8px]' : 'text-[11px]'}`}>
-            <span>{BOSSES[b.type].name}</span><span className="score-num">{Math.ceil(b.hp * 100)}%</span>
+            <span>{BOSSES[b.type].name}</span>{b.doing && <span data-testid="boss-doing" className={`normal-case tracking-normal ${b.doing === 'coil dark' || b.doing === 'on the surface' ? 'text-amber-300' : 'text-stone-300'}`}>{b.doing}</span>}<span className="score-num">{Math.ceil(b.hp * 100)}%</span>
           </div>
           <div className={`relative w-full rounded-sm overflow-hidden bg-white/15 ${compact ? 'h-1' : 'h-2'} ${b.stage === 2 ? 'bar-critical' : ''}`}>
             <div data-testid="boss-hp" className="absolute inset-y-0 left-0" style={{ width: `${b.hp * 100}%`, background: b.team === Team.EAST && cb ? EAST_BAR_CB : TEAM_BAR[b.team], transition: 'width 200ms linear' }} />

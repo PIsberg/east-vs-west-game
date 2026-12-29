@@ -1,4 +1,5 @@
 import { Unit, UnitType } from './types';
+import { isBoss } from './bosses';
 import { isMechanical, MOVE_CLASS, UNIT_CONFIG } from './constants';
 
 // Whom a gun picks, pure data-in/data-out. Every weapon that chooses for itself
@@ -78,7 +79,7 @@ export const LAME = {
 };
 /** Can this hit take the wheels from under it? `facing` is what armorFacingMult said: above 1 is flank or rear. */
 export const canLame = (u: Unit, damage: number, facing: number, now: number): boolean =>
-  isMechanical(u.type) && MOVE_CLASS[u.type] !== undefined && u.type !== UnitType.LEVIATHAN && facing > 1 &&
+  isMechanical(u.type) && MOVE_CLASS[u.type] !== undefined && !isBoss(u.type) && facing > 1 &&
   damage >= LAME.bite && u.health > 0 && now >= (u.lamedUntil ?? -Infinity) + LAME.mended;
 
 // ── Charge! ─────────────────────────────────────────────────────────────────

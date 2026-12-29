@@ -47,7 +47,7 @@ export interface OnlineSnapshot {
 }
 
 const DEFAULT_SETTINGS: LobbySettings = {
-  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, warCards: true, forces: true, hostTeam: 'WEST',
+  map: 'COUNTRYSIDE', mode: 'points', asymmetry: false, fogOfWar: false, warCards: true, forces: true, depots: true, hostTeam: 'WEST',
 };
 
 // Lockstep parameters (plan.md §Phase 4). stepTicks 3 ≈ 40ms of sim per
@@ -71,7 +71,7 @@ const finitePoint = (p?: { x: number; y: number }) => p === undefined || (Number
 export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): boolean {
   if (!cmd || cmd.team !== team) return false;
   switch (cmd.kind) {
-    case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']);
+    case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']) && oneOf(cmd.front, [undefined, true, false]);
     case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
     case 'order': return Array.isArray(cmd.ids) && cmd.ids.every(id => typeof id === 'string')
       && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell', 'charge']);

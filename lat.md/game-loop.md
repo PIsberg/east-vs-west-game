@@ -75,16 +75,30 @@ only, so it is not in the checksum. Drawn by `components/Operations.tsx` and
 function of the seed and its number, a boss comes every fifth, and every third
 deals the player a hand of [[game-loop#War Cards]]. Covered by smoke54.
 
+## Depots
+
+A flag a side holds is where its next men arrive: supplies come up to it, an
+enemy beside it shuts it, an enemy flag behind it cuts it off, a hit blows it up.
+
+`depots.ts` is pure: `supply` is one tick of one depot, `frontFor` says where the
+next purchase turns up, for the engine and for the panel alike. The tick keeps
+`depotsRef`, in the checksum, right after the capture income. A purchase says
+whether it wants the front, so that is part of the spawn command
+([[online-play#Lockstep scheduler]]). Drawn by `components/Depots.tsx`. Covered by smoke62.
+
 ## The bosses
 
-Two units nobody can buy: a land battleship and an airship. They break down in
-stages, take two seconds to die and hurt everybody near when they do.
+Four units nobody can buy: a land battleship, an airship, a drilling machine and
+a walker that throws lightning. They break down in stages, take two seconds to
+die and hurt everybody near when they do.
 
 `bosses.ts` is pure: what each stage still fires, how thick the plates are,
-where the airship steers. `driveBoss` in the tick moves and fires them in a
+where the airship steers and the Mole comes up. `driveBoss` in the tick moves and fires them in a
 branch of their own, ahead of everything an ordinary unit goes through.
 What is dying sits in `throesRef`, part of the checksum. They arrive through
-[[game-loop#War Cards]]. Drawn by `components/Bosses.tsx`. Covered by smoke52.
+[[game-loop#War Cards]], Endless and [[game-loop#The Long March]]. While the Mole is
+underground (`buried`) nothing sees or hurts it. Drawn by `components/Bosses.tsx`.
+Covered by smoke52 and smoke63.
 
 ## The forces of nature
 
@@ -149,7 +163,8 @@ and stage, owned cards and open offers are part of the checksum. An unanswered
 hand is settled by the next deal, so a stalled player cannot hold one open.
 The Daily Operation uses the same path to hand both sides a card on tick 1.
 Bonuses are read where a number is committed rather than written into
-`UNIT_CONFIG`. Covered by smoke30, and by smoke22 with `&cards`.
+`UNIT_CONFIG`. `barredCards` keeps blanks out of a hand. Covered by smoke30 and
+smoke64, and by smoke22 with `&cards`.
 
 ## The single projectile resolver
 

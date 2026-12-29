@@ -83,7 +83,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await p.waitForFunction(() => __ewDebug.cards.WEST.offer?.stage === 2, { timeout: 60000 }).catch(() => {});
   c = await cards(p);
   check(c.WEST.owned.length === 2 && c.WEST.owned[1] === second?.ids[0], `an ignored deal should settle on its first card, West has ${JSON.stringify(c.WEST.owned)}`);
-  check(new Set(c.WEST.offer?.ids ?? []).size === 3 && c.WEST.offer.ids.every(i => ['colossus', 'fortress', 'steelrain', 'airship'].includes(i)), `last deal is ${JSON.stringify(c.WEST.offer?.ids)}, want three of the four legends`);
+  check(new Set(c.WEST.offer?.ids ?? []).size === 3 && c.WEST.offer.ids.every(i => ['colossus', 'fortress', 'steelrain', 'airship', 'mole', 'walker'].includes(i)), `last deal is ${JSON.stringify(c.WEST.offer?.ids)}, want three of the six legends`);
   await p.close();
 
   // ── What the cards do ─────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
-import type { BossType } from './bosses';
+import type { BossType, Coil, Dig } from './bosses';
 import type { ForceKind } from './forces';
 import type { Wind } from './wildfire';
+import type { Depot } from './depots';
 import type { LandmarkKind } from './landmarks';
 import type { Rail } from './goldTrain';
 import type { Leap } from './lunar';
@@ -44,6 +45,8 @@ export enum UnitType {
   SMOKE = 'SMOKE',
   LEVIATHAN = 'LEVIATHAN', // the bosses (bosses.ts): not for sale
   ZEPPELIN = 'ZEPPELIN',
+  MOLE = 'MOLE',
+  WALKER = 'WALKER',
 }
 
 export enum MapType {
@@ -162,6 +165,8 @@ export interface Unit {
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
+  dig?: Dig;              // the Iron Mole: up, down, or about to come up, and where
+  coil?: Coil;            // the Storm Walker: charging, lit or dark
   // Engineer: the job he is currently walking to (mine, bridge or hurt machine).
   // Held between search ticks — recomputing it only every Nth tick but steering
   // only on those ticks let him drift back toward the enemy in between, so he
@@ -294,10 +299,11 @@ export interface GameState {
   callout?: Callout;
   wheelKills?: Record<Team, number>; // enemies destroyed from the driver's seat (wheel.ts)
   wind?: Wind; // where it blows to and how hard (wildfire.ts); undefined where nothing burns
+  depots?: Depot[]; // the flags as supply depots, top to bottom (depots.ts); undefined where they are off
   force?: { kind: ForceKind; inSec: number; hp?: number }; // a force of nature: seconds until it is here (0 = it is), and what the kraken has left (forces.ts)
   op?: { id: string; name: string; goal: string; note: string; done: number; line: number; lineMax: number; lineMin?: number; left: number | null; next: number | null; wave?: number }; // the special operation being fought (operations.ts)
   landmark?: { guard?: { name: string; icon: string; text: string }; kind: LandmarkKind; hp: number; marked: Record<Team, boolean>; fell: boolean; left?: number }; // the one thing here worth bringing down (landmarks.ts): hp 0..1, whose guns are on it, and for the lava how many seconds the crust still carries
-  bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number }[]; // on the field now (bosses.ts); hp is 0..1
+  bosses?: { id: string; type: BossType; team: Team; hp: number; stage: number; doing?: string }[]; // on the field now (bosses.ts); hp is 0..1, doing what the player has to watch for
   train?: { gold: number; west: number; east: number }; // the gold train while it runs: dollars aboard, and robbed by each side
   foe?: { team: Team; persona: CommanderId; start: number }; // the computer commander a lone human fights (commanders.ts)
   cues?: Cue[];        // the last few things that commander might remark on
@@ -331,7 +337,7 @@ export type Stance = 'advance' | 'hold' | 'retreat';
 export type SimCommand =
   // A purchase order, nothing more: the sim looks up the price, forms the squad
   // and checks the placement, so neither side has to trust the other's numbers.
-  | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot' }
+  | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot'; front?: boolean } // front: at a depot of ours, if there is one (depots.ts)
   | { kind: 'command'; team: Team; cmd: TeamCommand }
   | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' | 'charge' }
   // Per-team on purpose: online, each client commands one side — a whole-record

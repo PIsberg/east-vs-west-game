@@ -6,7 +6,7 @@ import { airless } from '../lunar';
 import { WAR_CARDS, type WarCardId } from '../warCards';
 import { KINDS } from '../endless';
 import { clock } from '../dailyOp';
-import { benched, COMPANIES, EVENTS, OATHS, STAGES, WOUND, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
+import { benched, bossNames, COMPANIES, EVENTS, OATHS, STAGES, WOUND, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
 import { MapThumb } from './MapThumb';
 import { UnitPicture } from './UnitPicture';
 import { UnitType } from '../types';
@@ -105,15 +105,15 @@ const spoilOf = (s: Spoil) => s.kind === 'card' ? { icon: WAR_CARDS[s.id].icon, 
   : { icon: '🪖', name: 'Reinforcements', text: `${s.text}, for as long as they live` };
 
 /** What waits at a stop you could go to */
-const Ahead: React.FC<{ s: Stop; army: Veteran[]; compact: boolean; onGo: () => void }> = ({ s, army, compact, onGo }) => (
+const Ahead: React.FC<{ s: Stop; bosses: string; army: Veteran[]; compact: boolean; onGo: () => void }> = ({ s, bosses, army, compact, onGo }) => (
   <div data-testid="march-ahead" className={`flex items-center rounded-lg border-2 ${EDGE[s.kind]} bg-stone-900 ${compact ? 'gap-2 p-1.5' : 'gap-4 p-3'}`}>
     {s.map && <MapThumb map={s.map} className={`rounded ${compact ? 'w-20 h-10' : 'w-40 h-20'}`} />}
     <div className="flex-1 min-w-0">
       <div className={`font-display font-bold uppercase tracking-wider text-stone-100 ${compact ? 'text-xs' : 'text-lg'}`}>{ICON[s.kind]} {s.kind === 'event' ? 'On the road' : stopName(s)}{s.map ? `, ${FIELD[s.map]}` : ''}</div>
       <div className={`font-sans text-stone-300 ${compact ? 'text-[10px]' : 'text-[13px]'}`}>
         {s.kind === 'depot' ? 'No battle. Repair the headquarters, drill the army or recruit.' : s.kind === 'event' ? 'No battle, as far as anybody knows.'
-          : s.kind === 'capital' ? 'Five waves, an airship and a battleship. Nothing comes after it.'
-          : <>{s.kind === 'boss' ? 'Four waves, and something very large among them. If it gets through, the battle is lost. ' : ''}<strong className="text-stone-100">{KINDS[s.foe!].say}.</strong> {airless(s.map!) ? KINDS[s.foe!].moon ?? KINDS[s.foe!].sub : KINDS[s.foe!].sub}.</>}
+          : s.kind === 'capital' ? `Five waves, among them ${bosses}. Nothing comes after it.`
+          : <>{s.kind === 'boss' ? `Four waves, and ${bosses} among them. If it gets through, the battle is lost. ` : ''}<strong className="text-stone-100">{KINDS[s.foe!].say}.</strong> {airless(s.map!) ? KINDS[s.foe!].moon ?? KINDS[s.foe!].sub : KINDS[s.foe!].sub}.</>}
         {s.twist && <span className="block text-red-300"><strong>{TWISTS[s.twist].name}:</strong> {(airless(s.map!) && TWISTS[s.twist].moon) || TWISTS[s.twist].text}. Worth a legend, if there is one left.</span>}
         {s.map && benched(army, s.map).length > 0 && <span className="block text-amber-200">{benched(army, s.map).length} of yours cannot fight without air. They wait behind and are back afterwards.</span>}
       </div>
@@ -182,7 +182,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           </div>
         </>}
 
-        {m.phase === 'road' && (chosen ? <Ahead s={chosen} army={m.army} compact={compact} onGo={() => { setPick(null); onGo(chosen.row); }} /> : <div className={title}>Choose the road: stage {m.stage + 2} of {STAGES}</div>)}
+        {m.phase === 'road' && (chosen ? <Ahead s={chosen} bosses={bossNames(m, chosen)} army={m.army} compact={compact} onGo={() => { setPick(null); onGo(chosen.row); }} /> : <div className={title}>Choose the road: stage {m.stage + 2} of {STAGES}</div>)}
 
         {m.phase === 'stop' && here && (what.length ? <>
           <div className={title}>{here.kind === 'event' ? `${EVENTS[here.event!].icon} ${EVENTS[here.event!].name}` : '🛠️ Depot'}</div>
@@ -190,7 +190,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           <div className={`flex ${compact ? 'gap-1.5' : 'gap-3'}`}>
             {what.map((c, i) => <Pick key={i} testId="march-choice" icon="" name={c.say} text={c.gives} compact={compact} off={!!c.can && !c.can(m)} onClick={() => onDecide(i)} />)}
           </div>
-        </> : <Ahead s={here} army={m.army} compact={compact} onGo={onFight} />)}
+        </> : <Ahead s={here} bosses={bossNames(m, here)} army={m.army} compact={compact} onGo={onFight} />)}
 
         {m.phase === 'over' && (
           <div data-testid="march-over" data-won={!!m.won} className={`flex items-center rounded-lg border-2 ${m.won ? 'border-amber-300 bg-amber-950/40' : 'border-red-700 bg-red-950/30'} ${compact ? 'gap-2 p-2' : 'gap-4 p-4'}`}>

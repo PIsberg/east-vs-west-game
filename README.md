@@ -22,10 +22,13 @@ The first team to reach **100 Points** wins.
 ### Resources
 - **Money** generates automatically over time.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
+- **Depots**: Supplies come up to every flag you hold, one load every 6 seconds, and your **men, jeeps and trucks arrive there** instead of at your edge, one purchase a load. The upper post fills up to 5 loads on your own side, the centre to 4, their post to 2. An enemy beside a flag shuts its depot, an enemy flag behind it cuts it off, and a missile, two shells or a fire blow it up with everybody near: the more lies there, the bigger the bang. **Arrive** beside the lanes says where the next purchase turns up and lets you choose your own edge; the lane buttons pick the depot. Tanks and guns start at home. Switch it off with **Depots** on the menu; the Special Operations, the challenges, Flags, Endless and the Long March are played without.
 - **Refunds**: Units that successfully reach the enemy edge refund 50% of their deployment cost. A squad is one purchase, so each of its men brings back his share.
 
 ### War Cards
-Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, artillery that never stops, or an airship; three of those four are dealt.
+Three times a battle both sides are dealt three cards and keep one for the rest of the match. The first two deals are army-wide upgrades (four-man squads, +25% machine HP, crews that bail out, faster strikes, cash now). The last one brings the **legends**: the Colossus super-tank, a gunship on patrol, artillery that never stops, an airship, a drilling machine or a walker that throws lightning; three of those six are dealt.
+- The deck has 21 ordinary cards. Some change how you fight and not only how hard: with the **Quartermaster** tanks arrive at your depots, **Incendiaries** make every wood a weapon, a **Storm Front** brings a storm whose lightning finds only the enemy, a **Minefield** goes down across the middle, and the **Militia** turns out when they break through.
+- A card that would be a blank is not dealt: no Quartermaster without depots, no fire and no storm on the Moon.
 - Click a card or press **Q / W / E** (in hotseat, East uses **U / I / O**). The battle keeps running while you choose.
 - A hand you leave unanswered is settled by the next deal, on its first card.
 - The chips under the scoreboard show what each side has in play. Hover one to read it.
@@ -45,14 +48,14 @@ Ten battles with an order of their own, on the menu beside the Grand Campaign. Y
 | **High Water** (Countryside) | Stop a column of thirteen tanks and carriers | Hardly anything you can buy will. The dam upstream will, once, if you break it shortly before they are at the bridges |
 | **Into the Caldera** (Volcano) | Silence three heavy guns in seven minutes | Smoke grounds your planes, and only three crossings lead over the lava |
 | **Lift-off** (The Moon) | Keep the last rocket standing for four and a half minutes | Their guns shoot at it as soon as they can reach it |
-| **Legends of War** (Winter) | Survive eight waves and both bosses | In the end both come at once |
+| **Legends of War** (Winter) | Survive eight waves, an airship and a battleship | In the end both come at once |
 
 There are no nukes, war cards or gold trains in them, except where the order is about a train. All ten won earns a medal. In High Water and Lift-off the landmark is what it is about; the others have none.
 
 #### Endless
 Under the ten operations is one without a last wave, on any of the seven battlefields and on new ground every time. The panel says what comes next, so you can buy the answer to it.
 - Every wave is dearer than the one before. From the fifteenth on they compound, so every run ends.
-- Every fifth wave is a boss: a Zeppelin, then a Leviathan, then both. After it, 4 points of the headquarters are repaired.
+- Every fifth wave is a boss, one of the four, in an order that is new every time; from the fifteenth wave on they come in pairs. After it, 4 points of the headquarters are repaired.
 - After every third wave you are dealt a hand of **War Cards**, for as long as there are cards left. Every third hand is legends.
 - You are paid by the wave ($74 with the second, $14 more with each after it), so clearing the field quickly costs you nothing.
 - Your best wave is kept for each battlefield. A run counts for XP, and does not break a row of wins.
@@ -62,7 +65,7 @@ Eight stages to their capital, on the menu beside the Special Operations. You ch
 - **Your army.** Whoever survives a battle marches into the next, with the rank he has earned. So does whoever crosses their edge of the field; he is not paid for, he has gone ahead. An army has 18 places, a machine takes three of them and a man one. When there are too many, the best march on. Bunkers, Tesla coils, boats and mines stay where they are.
 - **One headquarters.** It starts with 24 points and is only repaired where you are told so. A battle costs 12 of them at most: then the column falls back with whoever got away, without spoils, to where the road forks, and has to win there or go another way, against an enemy who has bled as well (20% fewer in the next battle). When the headquarters is gone, the march is over.
 - **War Cards.** After every battle you choose one of three things: cards, money, repairs or men. A card is in play from the start of every battle that follows, so a War Chest is $400 each time.
-- **The road.** A **?** is something on the road, with a choice to make and the price said before you make it. A **depot** repairs, drills or recruits. A skull is a **hard road**: a fourth wave, one more thing against you, and a legend for whoever wins it. The gatekeeper waits halfway, with a boss.
+- **The road.** A **?** is something on the road, with a choice to make and the price said before you make it. A **depot** repairs, drills or recruits. A skull is a **hard road**: a fourth wave, one more thing against you, and a legend for whoever wins it. The gatekeeper waits halfway, with a boss, and the road map says which.
 
 - **Oaths.** Before the first step you can swear up to seven: every enemy 15% stronger, waves 8 seconds sooner, a headquarters of 14 points instead of 24, no money carried from one battle to the next, an army of 12 places instead of 18, two things to choose from after a battle instead of three, no falling back. They hold to the end. The menu keeps the most oaths you took the capital under, and three earn a medal.
 
@@ -75,8 +78,10 @@ Two machines nobody can buy. A headline announces them, a health bar under the s
 | --- | --- | --- |
 | **Leviathan** (3200 HP, 25 points if it gets through) | Shells whatever stands thickest, rakes the rest with machine guns, shoots at aircraft and drives over everything in its way. On fire, it speeds up | A line of tanks on **Hold**, shooting together. Hits from behind do 2.8 times what they do in front |
 | **Zeppelin** (4800 HP, 15 points) | Drifts over your troops and bombs them. Only what flies or shoots at aircraft can reach it | Anti-air, fighters, helicopters. Keep everybody else spread out, and out from under it once it burns |
+| **Iron Mole** (2100 HP, 15 points) | Digs in where nothing reaches it and comes up under your thickest crowd, with three riflemen on board. A ring shows where, a second and a half ahead | Spread out and leave the ring. Hit it while it is up, best in the back. Half dead it brings no more men, and with a broken drill it stays up |
+| **Storm Walker** (3200 HP, 20 points) | Steps over rivers and houses. Its coil charges for four seconds, and the bolt then jumps from man to man, seven at most, further in the rain and in water | Spread out and bring tanks. Once it has struck, the coil is dark for three and a half seconds: it stands still and takes three times as much |
 
-Whoever brings one down collects $400 and has two seconds to get clear before it blows up. You meet them through the Airship card, in three of the Special Operations, in Endless and on the Long March.
+Whoever brings one down collects $400 (for the Mole $350) and has two seconds to get clear before it blows up. You meet them through the War Cards, in Endless and on the Long March, and the first two in three of the Special Operations. The bar at the top says what they are up to: underground, charging, coil dark.
 
 ### Forces of Nature
 From 75 seconds on, and every minute and a half or so after that, the battlefield itself takes a hand. You get 8 seconds of warning, it is on nobody's side, and there is an answer to each of them. The computer's units heed the warning, the better the higher its level; yours do what you tell them, so use **Hold** and **Fall Back**.

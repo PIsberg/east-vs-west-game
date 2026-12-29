@@ -5,6 +5,7 @@ import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
 import { FORCE_OF, FORCE_TEXT } from './forces';
+import { DEPOT_LANES, frontFor } from './depots';
 import { windTo } from './wildfire';
 import { uselessOn } from './lunar';
 import { CardDraft, cardKeysFor } from './components/WarCards';
@@ -17,6 +18,7 @@ import { BootCamp } from './components/BootCamp';
 import { EndlessResult, OperationResult, OperationsBoard, OperationsCard } from './components/Operations';
 import { endless, fileEndless, findOperation, loadEndless, saveEndless } from './endless';
 import * as marchRules from './march';
+import * as cardRules from './warCards';
 import { MarchBoard, MarchCard, MarchResult } from './components/March';
 import { OPERATIONS, fileOp, loadOps, notHere, saveOps, type Operation } from './operations';
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
@@ -26,7 +28,7 @@ import { abilityOf } from './gunnery';
 import { fileReport, graduate, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
-import { Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, Map as MapIcon } from 'lucide-react';
+import { Package, Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, Map as MapIcon } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
 import { OnlineSession, type OnlineSnapshot } from './services/online';
@@ -61,7 +63,7 @@ const REMATCH: string | null = (() => {
   } catch { return null; }
 })();
 // The day's battle for any moment, for tests that need to look at many days
-if (typeof window !== 'undefined') Object.assign(window as any, { __ewDaily: dailyOp, __ewMarch: marchRules });
+if (typeof window !== 'undefined') Object.assign(window as any, { __ewDaily: dailyOp, __ewMarch: marchRules, __ewCards: cardRules });
 // ?op=line starts that operation at once; &auto=hard has the computer fight it
 // (scripts/op-harness.cjs measures the missions that way)
 const PARAM_OP = URL_PARAMS.get('op');
@@ -130,7 +132,7 @@ const App: React.FC = () => {
   // ad environment, so the "watch ad" button only appears where ads actually serve.
   const [adCashBonus, setAdCashBonus] = useState(false);
   const [adsReady, setAdsReady] = useState(false);
-  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
+  const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot', front?: boolean }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[]>([]);
@@ -230,6 +232,13 @@ const App: React.FC = () => {
   const [forces, setForces] = useState<boolean>(() => {
     try { return localStorage.getItem('ewv-forces') !== '0'; } catch { return true; }
   });
+  // Depots: men arrive at the flags a side holds (depots.ts). On by default.
+  const [depots, setDepots] = useState<boolean>(() => {
+    try { return localStorage.getItem('ewv-depots') !== '0'; } catch { return true; }
+  });
+  const toggleDepots = () => setDepots(v => { const n = !v; try { localStorage.setItem('ewv-depots', n ? '1' : '0'); } catch { /* ignore */ } return n; });
+  // Where the next purchase turns up: at the front if a depot has something, or always at home
+  const [arrive, setArrive] = useState<Record<Team, 'front' | 'base'>>({ [Team.WEST]: 'front', [Team.EAST]: 'front' });
   const toggleForces = () => setForces(v => { const n = !v; try { localStorage.setItem('ewv-forces', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   const toggleWarCards = () => setWarCards(v => { const n = !v; try { localStorage.setItem('ewv-cards', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   // Colorblind-assist: East reads as amber across rings/minimap/pips/flags
@@ -305,11 +314,11 @@ const App: React.FC = () => {
   // The host's regular menu picks ARE the lobby settings — stream them over
   useEffect(() => {
     session?.setSettings({
-      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow, warCards, forces,
+      map: mapType, mode: gameMode, asymmetry: asym, fogOfWar: fow, warCards, forces, depots,
       hostTeam: playerSidePref === Team.EAST ? 'EAST' : 'WEST',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, mapType, gameMode, asym, fow, warCards, forces, playerSidePref]);
+  }, [session, mapType, gameMode, asym, fow, warCards, forces, depots, playerSidePref]);
 
   // lobby -> playing: boot the engine on the shared config (fresh mount = the
   // seed, banlists and lockstep all apply cleanly; same pattern as challenges)
@@ -839,7 +848,7 @@ const App: React.FC = () => {
   const processSpawn = (team: Team, type: UnitType, absolutePos?: { x: number, y: number }) => {
     const lane = laneChoice[team] === 'random' ? undefined : laneChoice[team] as 'top' | 'mid' | 'bot';
     // The sim charges for it and forms the squad (execInput in GameCanvas)
-    setSpawnQueue(prev => [...prev, { team, type, absolutePos, lane }]);
+    setSpawnQueue(prev => [...prev, { team, type, absolutePos, lane, front: arrive[team] === 'front' }]);
   };
 
   // Stable identity (recreated only when targeting/lane state changes) so the
@@ -857,7 +866,7 @@ const App: React.FC = () => {
       setTargetingInfo(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetingInfo, laneChoice]);
+  }, [targetingInfo, laneChoice, arrive]);
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -966,6 +975,31 @@ const App: React.FC = () => {
             ))}
           </div>
         </div>
+        {/* Where they arrive (depots.ts) */}
+        {gameState.depots && (() => {
+          const lane = laneChoice[team] === 'random' ? undefined : laneChoice[team] as 'top' | 'mid' | 'bot';
+          const at = frontFor(gameState.depots, team, lane, gameState.tick ?? 0);
+          return (
+            <div className="flex flex-col gap-1">
+              <div className="text-[8px] font-display font-bold text-stone-400 uppercase tracking-[0.2em] text-center border-b border-stone-700/70 pb-0.5 mb-0.5">Arrive</div>
+              <div className="flex gap-0.5 justify-center">
+                {([['front', 'Front', at < 0 ? 'none open' : `${laneOptions.find(o => o.key === DEPOT_LANES[at])!.label} · ${gameState.depots[at].stock}`], ['base', 'Base', 'home edge']] as const).map(([key, name, where]) => (
+                  <button
+                    key={key}
+                    data-testid={`arrive-${team}-${key}`}
+                    aria-pressed={arrive[team] === key}
+                    title={key === 'front' ? 'Men on foot, jeeps and trucks arrive at a flag you hold, as long as supplies last there: the one in your lane, or the furthest forward. Tanks and guns start from home' : 'Everything starts from your own edge'}
+                    onClick={() => setArrive(prev => ({ ...prev, [team]: key }))}
+                    className={`flex-1 rounded border transition-colors font-display font-bold uppercase leading-none ${compact ? 'py-1 text-[7px]' : 'py-1 text-[8px]'} ${arrive[team] === key ? 'border-amber-400 bg-amber-900/70 text-amber-300' : 'border-stone-700 text-stone-400 hover:text-white'}`}
+                  >
+                    {name}
+                    <span className={`block mt-0.5 normal-case font-normal tracking-normal ${compact ? 'text-[7px]' : 'text-[8px]'} ${key === 'front' && at < 0 ? 'text-stone-500' : ''}`}>{where}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         <UnitCatalogue
           groups={[
             { title: 'Infantry', units: [
@@ -1145,6 +1179,7 @@ const App: React.FC = () => {
                   <MenuLabel compact={compact} className={compact ? '' : 'w-[76px] shrink-0'}>Extras</MenuLabel>
                   <Switch testId="cards-toggle" compact={compact} label="War cards" icon={<Layers size={11} />} on={warCards} onFlip={toggleWarCards} title="War Cards: three times a battle both sides are dealt three cards and keep one, up to a legendary finale" />
                   <Switch testId="forces-toggle" compact={compact} label="Nature" icon={<Wind size={11} />} on={forces} onFlip={toggleForces} title={`Forces of nature: every map strikes back now and then, at both sides. Here: ${FORCE_TEXT[FORCE_OF[mapType]].name.toLowerCase()}`} />
+                  <Switch testId="depots-toggle" compact={compact} label="Depots" icon={<Package size={11} />} on={depots} onFlip={toggleDepots} title="Depots: men on foot, jeeps and trucks arrive at the flags you hold, unless the enemy is near or has cut the road" />
                   {cpuLevel !== 'off' && <Switch testId="radio-toggle" compact={compact} label="Radio" icon={<Radio size={11} />} on={radioOn} onFlip={toggleRadio} title="Enemy radio: the commander you are fighting has opinions. Off means silence" />}
                   {cpuLevel !== 'off' && <Switch testId="fow-toggle" compact={compact} label="Fog of war" icon={<Eye size={11} />} on={fow} onFlip={toggleFow} title="Fog of war: you only see what your units can see. Scout before you strike, a blind strike scatters" />}
                 </div>
@@ -1296,7 +1331,7 @@ const App: React.FC = () => {
                   <div className="flex flex-col items-center gap-1.5">
                     <span className="text-stone-300 text-[11px]">
                       <span className="text-green-400 font-bold">Opponent connected.</span>
-                      {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · {online.settings.forces ? 'nature on' : 'nature off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
+                      {' '}{online.settings.map.toLowerCase()} · {online.settings.mode} · {online.settings.asymmetry ? 'asymmetric' : 'classic'} · {online.settings.fogOfWar ? 'fog on' : 'fog off'} · {online.settings.warCards ? 'cards on' : 'cards off'} · {online.settings.forces ? 'nature on' : 'nature off'} · {online.settings.depots ? 'depots on' : 'depots off'} · you play <span className={((online.role === 'host') === (online.settings.hostTeam === 'WEST')) ? 'text-blue-400 font-bold' : 'text-red-400 font-bold'}>{(online.role === 'host') === (online.settings.hostTeam === 'WEST') ? 'WEST' : 'EAST'}</span>
                     </span>
                     {online.role === 'host'
                       ? <span className="text-stone-500 text-[10px]">Map, mode and side follow your menu choices above</span>
@@ -1412,7 +1447,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission?.march ? march && <MarchResult march={march} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={mission?.cards ?? (daily ? [daily.gear] : undefined)} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission?.march ? 'march' : mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} levelBySide={SPECTATE ? { [Team.WEST]: URL_PARAMS.get('west') as CpuDifficulty ?? undefined, [Team.EAST]: URL_PARAMS.get('east') as CpuDifficulty ?? undefined } : undefined} assaultBy={AUTO ? [] : SPECTATE && URL_PARAMS.has('assaults') ? URL_PARAMS.get('assaults')!.split(',') as Team[] : undefined} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} landmarks={onlinePlaying || (SPECTATE ? URL_PARAMS.has('landmarks') : mission ? !!mission.landmarks : !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!(mission.endless || mission.march) : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission?.march ? march && <MarchResult march={march} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={mission?.cards ?? (daily ? [daily.gear] : undefined)} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission?.march ? 'march' : mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} levelBySide={SPECTATE ? { [Team.WEST]: URL_PARAMS.get('west') as CpuDifficulty ?? undefined, [Team.EAST]: URL_PARAMS.get('east') as CpuDifficulty ?? undefined } : undefined} assaultBy={AUTO ? [] : SPECTATE && URL_PARAMS.has('assaults') ? URL_PARAMS.get('assaults')!.split(',') as Team[] : undefined} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} landmarks={onlinePlaying || (SPECTATE ? URL_PARAMS.has('landmarks') : mission ? !!mission.landmarks : !activeChallenge && !drill)} depots={onlinePlaying ? online!.config!.depots : SPECTATE ? URL_PARAMS.has('depots') : mission ? false : daily ? true : (depots && !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!(mission.endless || mission.march) : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1612,6 +1647,7 @@ const App: React.FC = () => {
             <li><strong className="text-white">Terrain:</strong> Hills provide <span className="text-amber-400">1.3x Range</span> and <span className="text-amber-400">20% Faster Reload</span>.</li>
             <li><strong className="text-white">Cover:</strong> Trees & Hills provide <span className="text-amber-400">Protection</span>. Units will hide behind trees.</li>
             {effMapType !== MapType.MOON && <li><strong className="text-white">Fire:</strong> Shells, flamers, napalm and lightning light the woods, and <span className="text-amber-400">the wind carries it on</span> (the arrow at the top says where to). Nobody hides behind a burning tree; rain puts it out, and a tank that rolls through leaves a firebreak.</li>}
+            <li><strong className="text-white">Depots:</strong> Supplies come up to every flag you hold, and your men, jeeps and trucks <span className="text-amber-400">arrive there</span>, one purchase a load. An enemy beside it shuts it, an enemy flag behind it <span className="text-amber-400">cuts it off</span>, and a hit <span className="text-red-400">blows it up</span> with everybody near it.</li>
             <li><strong className="text-white">Fuel:</strong> One <span className="text-amber-400">barrel</span> sets off the next. Don't line up beside a dump, unless it is theirs.</li>
             <li><strong className="text-white">Water:</strong> A Tesla bolt and lightning <span className="text-sky-300">run through a river</span> and find everybody who wades in it. In the rain a bolt jumps further as well.</li>
             <li><strong className="text-white">Veterancy:</strong> Kills promote units (3/7/12 kills = ★/★★/★★★): <span className="text-amber-400">+10% dmg, +6% reload, +HP</span> per rank.</li>
