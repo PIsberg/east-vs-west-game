@@ -52,12 +52,19 @@ const SCHEDULED = [
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.evaluateOnNewDocument(() => localStorage.setItem('ewv-fx', 'high'));
+    // The orders go in the moment the engine is there. Asking for them from out here
+    // took a loaded machine past tick 2400 now and then: one page got its tank, the
+    // other did not, and that looked exactly like a sim path gone astray.
+    await p.evaluateOnNewDocument((sched) => {
+      let hook;
+      Object.defineProperty(window, '__ewDebug', { configurable: true, get: () => hook, set: (v) => {
+        const first = !hook; hook = v;
+        if (first) { window.__orderedAt = v.tickCount; for (const s of sched) v.queueSpawn(s.tick, s.team, s.type); }
+      } });
+    }, SCHEDULED);
     await p.goto(BASE + `?spectate&cards&forces&depots&seed=${SEED}&map=${MAP}&speed=6`,
       { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction('!!window.__ewDebug', { timeout: 60000 });
-    await p.evaluate((sched) => {
-      for (const s of sched) window.__ewDebug.queueSpawn(s.tick, s.team, s.type);
-    }, SCHEDULED);
     return p;
   };
 
@@ -70,6 +77,7 @@ const SCHEDULED = [
   const collect = (p) => p.evaluate(() => ({
     seed: window.__ewDebug.simSeed,
     tick: window.__ewDebug.tickCount,
+    orderedAt: window.__orderedAt,
     checksums: window.__ewDebug.checksums,
     units: (window.__ewDebug.unitList ?? []).length,
   }));
@@ -87,6 +95,7 @@ const SCHEDULED = [
   console.log(`mismatched       : ${mismatches.length}${mismatches.length ? ' — first at tick ' + mismatches[0] : ''}`);
 
   const fail = [];
+  if (!(Math.max(a.orderedAt, bb.orderedAt) < SCHEDULED[0].tick / 2)) fail.push(`the scheduled spawns went in at ticks ${a.orderedAt} and ${bb.orderedAt}, too close to ${SCHEDULED[0].tick} to compare anything`);
   if (a.seed !== SEED || bb.seed !== SEED) fail.push('?seed= did not pin the match seed');
   if (common.length < 10) fail.push(`only ${common.length} common checkpoints — pages simulated too little to conclude anything`);
   if (mismatches.length) fail.push(`SIMULATIONS DIVERGED at tick ${mismatches[0]} — a sim path is drawing from Math.random/Date.now (see plan.md determinism rules)`);
