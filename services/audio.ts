@@ -541,6 +541,20 @@ class SoundService {
     this.snare(t, 0.16); this.snare(t + 0.16, 0.16); this.kick(t + 0.32, 0.5);
   }
 
+  // ── Charge! An officer's whistle: one long blast, the pea rattling in it ──
+  public playWhistle(x?: number) {
+    if (!this.ctx || !this.canPlay('charge', 900)) return;
+    this.ensureContext();
+    const { o, a } = this.spatial('high', x), t = this.ctx.currentTime + 0.01, dur = 0.75;
+    const osc = this.ctx.createOscillator(), pea = this.ctx.createOscillator(), depth = this.ctx.createGain(), amp = this.ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(2050, t); osc.frequency.linearRampToValueAtTime(2450, t + 0.08);
+    pea.type = 'square'; pea.frequency.value = 31; depth.gain.value = 130;
+    amp.gain.setValueAtTime(0.0001, t); amp.gain.linearRampToValueAtTime(0.09 * a, t + 0.04);
+    amp.gain.setValueAtTime(0.09 * a, t + dur - 0.12); amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    pea.connect(depth); depth.connect(osc.frequency); osc.connect(amp); amp.connect(o);
+    osc.start(t); pea.start(t); osc.stop(t + dur + 0.02); pea.stop(t + dur + 0.02);
+  }
+
   // ── The gold train ───────────────────────────────────────────────────────
   // A steam whistle is a chord of organ pipes with the steam audible in it:
   // one short, one long that sags as the pressure drops.

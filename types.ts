@@ -153,6 +153,10 @@ export interface Unit {
   deployed?: boolean;     // APC has already put its squad on the ground
   hpMult?: number;        // max-HP factor stamped at spawn (faction, War Cards); promotions keep it
   scored?: boolean;       // broke through: leaves the field this tick without dying
+  lamedUntil?: number;    // sim ms until which it stands with a track off (gunnery.ts)
+  muster?: { x: number; y: number }; // where an assault gathers him (assault.ts)
+  sent?: number;          // tick until which he belongs to that assault: no cover, no house, no lift
+  grenadeAt?: number;     // tick from which he can throw the next grenade (gunnery.ts)
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
@@ -167,7 +171,7 @@ export interface Unit {
   garrison?: number;      // infantry manning it — more guns in the slits, capped
   buildHp?: number;       // integrity gained from curing so far (kept separate from battle damage)
   // Active abilities (tick-based like the Air Command clock, so pause/2× behave)
-  abilityUntil?: number;  // tick the active effect ends (tank overdrive)
+  abilityUntil?: number;  // tick the active effect ends (tank overdrive, a charge)
   abilityReadyAt?: number;// tick the ability may fire again
   // Sniper camouflage: builds while motionless under 'hold' in forest cover,
   // broken (and locked out) by firing
@@ -205,6 +209,7 @@ export interface Projectile {
   // where in the arc it currently is; `arcH` is the apex.
   flightDist?: number;
   arcH?: number;
+  grenade?: boolean;  // thrown by hand (gunnery.ts)
   overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
   altFrom?: number; // drawn climbing or falling from one height to another over `flightDist` (15 where unset):
   altTo?: number;   // to and from the airship, which flies far above everything else
@@ -325,7 +330,7 @@ export type SimCommand =
   // and checks the placement, so neither side has to trust the other's numbers.
   | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot' }
   | { kind: 'command'; team: Team; cmd: TeamCommand }
-  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' }
+  | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' | 'charge' }
   // Per-team on purpose: online, each client commands one side — a whole-record
   // stance write from the guest would stomp the host's stance and vice versa.
   | { kind: 'stance'; team: Team; stance: Stance }

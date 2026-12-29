@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
-import type { CpuPersona } from './components/GameCanvas';
+import type { CpuDifficulty, CpuPersona } from './components/GameCanvas';
 import { ScoreBoard, CalloutBanner } from './components/BattleHud';
 import { CommanderRadio, Portrait } from './components/Commander';
 import { COMMANDERS } from './commanders';
@@ -21,6 +21,7 @@ import { OPERATIONS, fileOp, loadOps, notHere, saveOps, type Operation } from '.
 import { dailyOp, dailySides, fileDaily, loadDaily, rateDaily, saveDaily, type DailyOp } from './dailyOp';
 import { COUNTER_STEP, COUNTER_MIN_GAP, ESCALATION_TEXT } from './counterOffensive';
 import { SACK_VALUE } from './goldTrain';
+import { abilityOf } from './gunnery';
 import { fileReport, graduate, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
@@ -45,7 +46,7 @@ const ParachuteIcon = ({ size = 20 }: { size?: number }) => (
   </svg>
 );
 
-// Hidden harness params: ?spectate (CPU vs CPU), &map=URBAN, &speed=4, &mode=basehp
+// Hidden harness params: ?spectate (CPU vs CPU), &assaults=EAST (only that side mounts any), &west=hard&east=brutal, &map=URBAN, &speed=4, &mode=basehp
 const URL_PARAMS = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const SPECTATE = URL_PARAMS.has('spectate');
 // One-shot flag set by the victory screen's Rematch button: skip the splash
@@ -80,7 +81,7 @@ const DRILL_MAP = MapType.COUNTRYSIDE, DRILL_SEED = 59, DRILL_FUNDS = { [Team.WE
 // badges persist in ewv-challenges
 interface Challenge {
   id: string; name: string; desc: string;
-  map: MapType; mode: GameMode; cpu: 'easy' | 'normal' | 'hard';
+  map: MapType; mode: GameMode; cpu: CpuDifficulty;
   moneyMult?: number;    // handicap on the human side's starting funds
   maxDurSec?: number;    // must win within this time
   infantryOnly?: boolean; // human may only buy foot units
@@ -131,7 +132,7 @@ const App: React.FC = () => {
   const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot' }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
   const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
-  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'wheel' }[]>([]);
+  const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[]>([]);
   // Service record (career.ts), and what the battle just fought added to it
   const [career, setCareer] = useState(loadCareer);
   const [debrief, setDebrief] = useState<Debriefing | null>(null);
@@ -155,8 +156,8 @@ const App: React.FC = () => {
   const [playerSidePref, setPlayerSide] = useState<Team>(SAVED_PREFS.playerSide === Team.EAST ? Team.EAST : Team.WEST);
   // First visit: a gentle opponent. The default used to be hotseat, so a new
   // player pressed Deploy and stood alone on an empty field.
-  const [cpuLevel, setCpuLevel] = useState<'off' | 'easy' | 'normal' | 'hard'>(
-    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | 'easy' | 'normal' | 'hard' : 'easy')
+  const [cpuLevel, setCpuLevel] = useState<'off' | CpuDifficulty>(
+    SPECTATE ? 'normal' : (['off', 'easy', 'normal', 'hard', 'brutal'].includes(SAVED_PREFS.cpuLevel as string) ? SAVED_PREFS.cpuLevel as 'off' | CpuDifficulty : 'easy')
   );
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const fromUrl = URL_PARAMS.get('mode');
@@ -415,7 +416,7 @@ const App: React.FC = () => {
   // Online, the opponent's panel is dead space exactly like a CPU's — hide it
   const westIsCpu = SPECTATE || cpuTeam === Team.WEST || onlineFoe === Team.WEST;
   const eastIsCpu = SPECTATE || cpuTeam === Team.EAST || onlineFoe === Team.EAST;
-  const cycleCpuLevel = () => setCpuLevel(l => l === 'off' ? 'easy' : l === 'easy' ? 'normal' : l === 'normal' ? 'hard' : 'off');
+  const cycleCpuLevel = () => setCpuLevel(l => l === 'off' ? 'easy' : l === 'easy' ? 'normal' : l === 'normal' ? 'hard' : l === 'hard' ? 'brutal' : 'off');
 
   const [cmdHint, setCmdHint] = useState(false);
   const [troopHint, setTroopHint] = useState(false);
@@ -1126,8 +1127,9 @@ const App: React.FC = () => {
                 <Choice label="Computer" compact={compact} value={cpuLevel} onPick={setCpuLevel} options={[
                   { value: 'off', label: 'Off', title: 'No computer opponent: two players at one screen' },
                   { value: 'easy', label: 'Easy', title: 'Slow to act, rarely counters your army, never uses commands' },
-                  { value: 'normal', label: 'Normal', title: 'Reads your army, picks counters and calls strikes' },
+                  { value: 'normal', label: 'Normal', title: 'Reads your army, picks counters, calls strikes and masses assaults' },
                   { value: 'hard', label: 'Hard', title: 'Fast and ruthless: perfect counters, economy, rally horn, and an army that manoeuvres' },
+                  { value: 'brutal', label: 'Brutal', title: 'Hard with twice the extra income, less time to breathe and an assault every half minute' },
                 ]} />
                 <Choice label="Win by" compact={compact} value={gameMode} onPick={setGameMode} options={[
                   { value: 'points', label: 'Points', title: 'First to 100 points wins' },
@@ -1404,7 +1406,7 @@ const App: React.FC = () => {
               tearing it down mid-WebGL-init at match start raced R3F's event
               hookup into a null-target crash. Element is built unconditionally
               (inline hooks must run every render), mounted conditionally. */}
-          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission?.march ? march && <MarchResult march={march} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={mission?.cards ?? (daily ? [daily.gear] : undefined)} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission?.march ? 'march' : mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} landmarks={onlinePlaying || (SPECTATE ? URL_PARAMS.has('landmarks') : mission ? !!mission.landmarks : !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!(mission.endless || mission.march) : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
+          {(!online || onlinePlaying) ? <GameCanvas key={canvasKey} onGameStateChange={onGameStateChange} spawnQueue={spawnQueue} clearSpawnQueue={clearSpawnQueueCb} onCanvasClick={handleCanvasClick} targetingInfo={targetingInfo} cpuTeams={onlinePlaying ? [] : cpuTeams} cpuDifficulty={effCpu === 'off' ? 'normal' : effCpu} cpuPersona={campaignBattle && campaign ? campaign.enemyPersona : daily?.persona ?? cpuPersona} fogOfWar={onlinePlaying ? online!.config!.fogOfWar : daily ? daily.fog : (fow && !mission && cpuTeams.length === 1)} asymmetry={effAsym} onGameOver={handleGameOver} onEnded={handleEnded} debrief={debrief && <>{mission?.endless ? <EndlessResult map={mission.map} {...stood} compact={compact} /> : mission?.march ? march && <MarchResult march={march} compact={compact} /> : mission && <OperationResult op={mission} stars={opResult.stars} why={opResult.why} log={opLog} compact={compact} onNext={o => { try { localStorage.setItem('ewv-rematch', `op:${o.id}`); } catch { /* ignore */ } window.location.href = window.location.pathname; }} />}{daily && <DailyResult op={daily} stars={dailyStars} log={dailyLog} compact={compact} />}<DebriefCard debrief={debrief} compact={compact} /></>} moneyMultByTeam={mission ? { [Team.WEST]: mission.cash / INITIAL_MONEY, [Team.EAST]: 0 } : drill ? DRILL_FUNDS : daily ? { [Team.WEST]: daily.money, [Team.EAST]: daily.money } : campaignBattle?.mult} bannedUnits={banned} startCards={mission?.cards ?? (daily ? [daily.gear] : undefined)} operation={mission ?? undefined} briefing={mission ? { title: mission.name, sub: mission.goal } : daily ? { title: daily.name, sub: daily.twists.map(t => t.text).join(' · ') } : undefined} rematchAs={mission?.march ? 'march' : mission ? `op:${mission.id}` : drill ? 'bootcamp' : daily ? 'daily' : challenge ? `challenge:${challenge}` : undefined} mapType={effMapType} paused={onlinePlaying ? false : paused} gameSpeed={onlinePlaying ? 1 : gameSpeed} gameMode={effGameMode} stances={stances} commandQueue={commandQueue} clearCommandQueue={clearCommandQueueCb} orderQueue={orderQueue} clearOrderQueue={clearOrderQueueCb} onSelectUnits={onSelectUnitsCb} onSeat={onSeat} selectedIds={selection?.ids} compact={compact} fx={fx} cb={cb} startMoneyMult={CHALLENGES.find(c => c.id === challenge)?.moneyMult ?? (adCashBonus ? 1.5 : undefined)} challengeId={challenge} onChallengeWon={onChallengeWon} viewW={viewSize.w} viewH={viewSize.h} matchSeed={onlinePlaying ? online!.config!.seed : drill ? DRILL_SEED : mission ? PARAM_SEED ?? mission.seed : daily?.seed ?? PARAM_SEED} lockstep={onlinePlaying ? session!.scheduler ?? undefined : undefined} localTeam={onlineTeam ?? (drill || (mission && !AUTO) ? Team.WEST : undefined)} onNetChecksum={onlinePlaying ? session!.reportChecksum : undefined} peerChecksumsRef={peerChecksumsRef} onDesync={onlinePlaying ? session!.markDesync : undefined} held={showSplash && !splashFading && !onlinePlaying} counterRules={!activeChallenge && !drill && !mission} levelBySide={SPECTATE ? { [Team.WEST]: URL_PARAMS.get('west') as CpuDifficulty ?? undefined, [Team.EAST]: URL_PARAMS.get('east') as CpuDifficulty ?? undefined } : undefined} assaultBy={AUTO ? [] : SPECTATE && URL_PARAMS.has('assaults') ? URL_PARAMS.get('assaults')!.split(',') as Team[] : undefined} goldTrain={mission ? mission.trains !== undefined : !activeChallenge && !drill} forces={onlinePlaying ? online!.config!.forces : SPECTATE ? URL_PARAMS.has('forces') : mission ? !!mission.forces : daily ? true : (forces && !activeChallenge && !drill)} landmarks={onlinePlaying || (SPECTATE ? URL_PARAMS.has('landmarks') : mission ? !!mission.landmarks : !activeChallenge && !drill)} warCards={onlinePlaying ? online!.config!.warCards : SPECTATE ? URL_PARAMS.has('cards') : mission ? !!(mission.endless || mission.march) : daily ? true : (warCards && !activeChallenge && !drill)} cardQueue={cardQueue} clearCardQueue={clearCardQueueCb} />
           : <div style={{ width: viewSize.w, height: viewSize.h }} className="rounded-lg shadow-2xl border-4 border-stone-800 bg-stone-900" />}
           {/* Online status overlays. Order matters: desync trumps everything
               (the match is void), disconnect next, then the routine hold. */}
@@ -1511,20 +1513,21 @@ const App: React.FC = () => {
             if (liveIds.length === 0) return null;
             const isWest = selection.team === Team.WEST;
             const issue = (order: Stance | null) => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, order }]);
-            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell') => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability }]);
+            const issueAbility = (ability: 'overdrive' | 'c4' | 'sell' | 'charge') => setOrderQueue(prev => [...prev, { team: selection.team, ids: liveIds, ability }]);
             const btn = 'hud-chip px-2 py-1 rounded border text-[10px] font-display font-bold uppercase tracking-wide transition-colors active:scale-95';
             // Ability buttons appear when the selection contains a capable type;
             // disabled (with a countdown) while every such unit is on cooldown
             const selUnits = gameState.units.filter(u => liveIds.includes(u.id));
             const tick = gameState.tick ?? 0;
-            const abilityState = (type: UnitType) => {
-              const capable = selUnits.filter(u => u.type === type);
+            const abilityState = (ability: 'overdrive' | 'c4' | 'charge') => {
+              const capable = selUnits.filter(u => abilityOf(u.type) === ability);
               if (capable.length === 0) return null;
               const soonest = Math.min(...capable.map(u => u.abilityReadyAt ?? 0));
               return { ready: soonest <= tick, waitSec: Math.max(0, Math.ceil((soonest - tick) / 60)) };
             };
-            const od = abilityState(UnitType.TANK);
-            const c4 = abilityState(UnitType.ENGINEER);
+            const od = abilityState('overdrive');
+            const c4 = abilityState('c4');
+            const rush = abilityState('charge');
             const hasBunker = selUnits.some(u => u.type === UnitType.BUNKER);
             return (
               <div className={`absolute ${humanTeams.length === 1 && gameState.cards?.[humanTeams[0]].offer ? (compact ? 'bottom-[84px]' : 'bottom-[168px]') : 'bottom-[70px]'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-stone-900/95 border border-stone-500 rounded-lg px-2.5 py-1.5 shadow-2xl`}>
@@ -1534,6 +1537,12 @@ const App: React.FC = () => {
                 <button data-order="advance" onClick={() => issue('advance')} title="Selected troops push toward the enemy edge" className={`${btn} border-green-600 text-green-400 hover:bg-green-900/60`}>⚔ Attack</button>
                 <button data-order="hold" onClick={() => issue('hold')} title="Selected troops stop and defend (infantry can entrench)" className={`${btn} border-amber-600 text-amber-400 hover:bg-amber-900/60`}>⛨ Hold</button>
                 <button onClick={() => issue('retreat')} title="Selected troops withdraw toward your edge (they heal there)" className={`${btn} border-red-600 text-red-400 hover:bg-red-900/60`}>⏪ Fall Back</button>
+                {rush && (
+                  <button data-testid="ability-charge" disabled={!rush.ready} onClick={() => issueAbility('charge')}
+                    title="Charge: riflemen, special forces, paras and flamers leave their cover and run at the enemy for 3s, a grenade in hand. Fire does not pin them, but nothing shields them either"
+                    className={`${btn} ${rush.ready ? 'border-rose-500 text-rose-300 hover:bg-rose-900/60' : 'border-stone-700 text-stone-600'}`}>
+                    📯 Charge{!rush.ready && rush.waitSec > 0 ? ` ${rush.waitSec}s` : ''}</button>
+                )}
                 {od && (
                   <button data-testid="ability-overdrive" disabled={!od.ready} onClick={() => issueAbility('overdrive')}
                     title="Tank Overdrive: +40% speed for 6s, main gun locked — flank or fall back"
@@ -1590,6 +1599,7 @@ const App: React.FC = () => {
               <li><strong className="text-white">Victory:</strong> First team to <span className="text-amber-400">100 Points</span> wins.</li>
             )}
             <li><strong className="text-white">Scoring:</strong> Units reaching enemy edge {effGameMode === 'basehp' ? 'damage the base' : 'score points'} (Tank: 3, Others: 1).{!activeChallenge && effGameMode !== 'ctf' && <> Everything counts <span className="text-amber-400">{ESCALATION_TEXT.join(', ')}</span>.</>}</li>
+            {effCpu !== 'off' && effCpu !== 'easy' && effGameMode !== 'ctf' && <li><strong className="text-white">Assaults:</strong> The computer masses its men in one lane and <span className="text-amber-400">tells you which</span>, 8s before they come. Dig in there, or shell the crowd while it gathers.</li>}
             {!activeChallenge && effGameMode !== 'ctf' && <li><strong className="text-white">Counter-offensive:</strong> Every {effGameMode === 'basehp' ? `${COUNTER_STEP} HP your base loses` : `${COUNTER_STEP} points against you`} call up your reserves for free: a <span className="text-amber-400">barrage</span> on whoever stands in your half, then a <span className="text-amber-400">battle group</span> with 12s of rally. Not while you are within {COUNTER_MIN_GAP} of them.</li>}
             <li><strong className="text-white">Match point:</strong> When a side gets {effGameMode === 'basehp' ? 'the enemy base down to 15%' : 'to 85 points'}, the side about to lose makes a <span className="text-amber-400">last stand</span>: a free 12s rally surge.</li>
             <li><strong className="text-white">Resources:</strong> Money generates automatically over time.</li>
@@ -1604,6 +1614,9 @@ const App: React.FC = () => {
             <li><strong className="text-white">Orders:</strong> Set your army's stance (Advance/Hold/Fall Back). <span className="text-amber-400">Click an enemy unit</span> to focus fire on it.</li>
             <li><strong className="text-white">Troop Control:</strong> <span className="text-amber-400">Click your own unit</span> to select it (squads select together), <span className="text-amber-400">double-click for all of that type</span>, then give Attack/Hold/Fall Back orders that override the team stance. A badge over each unit shows its order — a <span className="text-green-400">forward arrow</span> to attack, an <span className="text-amber-400">amber pause symbol</span> to hold (the troops hunker down where they stand), a <span className="text-red-400">back arrow</span> to fall back. Esc deselects.</li>
             <li><strong className="text-white">Entrench:</strong> Foot soldiers holding still under <span className="text-amber-400">Hold</span> orders dig in after ~6s: <span className="text-amber-400">-45% direct fire damage</span> until they move. Explosives ignore foxholes.</li>
+            <li><strong className="text-white">Grenades:</strong> Riflemen, special forces and paras throw them at men <span className="text-amber-400">in cover, in foxholes or in a bunch</span>, at bunkers and at held houses. Only from close up.</li>
+            <li><strong className="text-white">Thrown Tracks:</strong> A heavy hit in a vehicle's <span className="text-amber-400">side or back</span> can stop it for 5s. It still shoots, and an engineer gets it going at once.</li>
+            <li><strong className="text-white">Charge:</strong> Select foot soldiers and press <span className="text-rose-300">📯 Charge</span>: 3s at a run, a grenade in hand, and fire doesn't pin them. Bring numbers.</li>
             <li><strong className="text-white">Landmarks:</strong> A dam, a tower, a refinery: every battlefield has one thing that changes it for good when it falls. The panel top left says what happens. <span className="text-amber-400">Click it</span> or press Open fire and your heavy guns turn on it.</li>
             <li><strong className="text-white">Strongpoints:</strong> Line infantry (riflemen, snipers, special forces, paras) <span className="text-amber-400">occupy buildings</span> — the first team to reach one raises its flag. Men inside are sheltered and fire from the windows; a <span className="text-amber-400">5/30 counter</span> shows how full it is (bigger houses hold more). <span className="text-amber-400">Each damage stage throws the garrison out</span> and leaves the house up for grabs, so an assault can seize it without felling it. If it <span className="text-red-400">collapses</span> most of the garrison dies — so burn the enemy out before you storm past. Rifles and artillery only hurt a <em>manned</em> house, but an <span className="text-amber-400">airstrike, missile or nuke levels any building</span> (occupied or empty) — the way to crack a strongpoint you can't storm.</li>
             <li><strong className="text-white">Economy:</strong> Invest in up to 3 income upgrades (<span className="text-amber-400">+25% each</span>) — units now vs. money later.</li>

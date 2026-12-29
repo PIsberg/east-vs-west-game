@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { FireLayer, Flame } from './FireFx';
 import { leanRig, type Stiff } from './rig';
 import { bumpTexture, lcg } from './groundTexture';
@@ -803,19 +803,21 @@ const bountyMaterial = (text: string): THREE.SpriteMaterial => {
         g.fillStyle = 'rgba(6,20,12,0.8)';
         g.fill();
         g.lineWidth = 4;
-        g.strokeStyle = '#22c55e';
+        const pay = text.startsWith('+'); // money is green, bad news amber
+        g.strokeStyle = pay ? '#22c55e' : '#f59e0b';
         g.stroke();
         g.font = `bold ${font}px system-ui, sans-serif`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillStyle = '#7ef0a6';
+        g.fillStyle = pay ? '#7ef0a6' : '#fcd34d';
         g.fillText(text, c.width / 2, c.height / 2 + 1);
         const tex = new THREE.CanvasTexture(c);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
         // World size for the sprite, scaled off the canvas aspect
-        m.userData = { w: (c.width / c.height) * 15, h: 15 };
+        const h = pay ? 15 : 8;
+        m.userData = { w: (c.width / c.height) * h, h };
         BOUNTY_CACHE.set(text, m);
     }
     return m;
@@ -1249,10 +1251,11 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
     // Gone over the edge of a chasm: smaller and smaller, end over end
     const fall = unit.falling !== undefined ? Math.min(1, unit.falling / FALL_TICKS) : 0;
     const turn = unit.team === Team.WEST ? 0 : Math.PI;
+    const list = (unit.lamedUntil ?? 0) > SIM_NOW ? 0.16 : 0; // a track off: it leans on that side
     return (
         <ClickableGroup
             position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y]}
-            rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [0, turn, 0]}
+            rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [list, turn, 0]}
             scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
             onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
         >
@@ -2667,7 +2670,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
             // Stretch into a tracer along the flight direction. Size and color come
             // from the shot: a tank shell is a fat glowing slug, a sniper round a
             // thin pale streak — they used to be the same 3.4x0.65 dash.
-            const round = proj.sourceType ? getRoundFx(proj.sourceType) : DEFAULT_ROUND_FX;
+            const round = proj.grenade ? GRENADE_FX : proj.sourceType ? getRoundFx(proj.sourceType) : DEFAULT_ROUND_FX;
             dummy.rotation.set(0, -Math.atan2(proj.velocity.y, proj.velocity.x), 0);
             dummy.scale.set(round.len, round.girth, round.girth);
             dummy.updateMatrix();

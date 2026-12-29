@@ -10,7 +10,7 @@
  * Against a frozen build, so that you can go on editing, and several at once:
  *   npx vite build --outDir <dir> && npx vite preview --outDir <dir> --port 3100
  *   node scripts/e2e/run-all.cjs --url=http://localhost:3100/east-vs-west-game/ --jobs=4
- * The tests in ALONE measure frame rates or real time and always run by themselves.
+ * The tests in ALONE measure frame rates, sound or real time, or play with a real mouse, and always run by themselves.
  *
  * Requires `puppeteer-core` on the resolve path (intentionally not a game
  * dependency) and Edge at its standard Windows install path — each test
@@ -53,6 +53,8 @@
  * machines need a bridge (smoke55), the landmarks and what their fall does (smoke56),
  * the Long March from the menu to the capital (smoke57), what the picture costs:
  * nothing on pause, few draw calls, and the same war at 60, 144 and 240 Hz (smoke58),
+ * how they fight: whom each gun picks, grenades, thrown tracks, a charge (smoke59),
+ * the computer's assaults (smoke60),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -73,7 +75,7 @@ const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('-
 const names = process.argv.slice(2).filter(a => !a.startsWith('--')).map(a => a.replace(/\.cjs$/, ''));
 const jobs = Math.max(1, Number(opt.jobs) || 1);
 if (opt.url) process.env.EW_URL = opt.url;
-const ALONE = ['smoke15', 'smoke17', 'smoke21', 'smoke23', 'smoke36'];
+const ALONE = ['smoke15', 'smoke17', 'smoke21', 'smoke23', 'smoke36', 'smoke39', 'smoke43'];
 const all = fs.readdirSync(dir).filter(f => f.endsWith('.cjs') && f !== 'run-all.cjs').map(f => f.slice(0, -4)).sort();
 const unknown = names.filter(n => !all.includes(n));
 if (unknown.length) { console.log('no such test: ' + unknown.join(', ')); process.exit(1); }

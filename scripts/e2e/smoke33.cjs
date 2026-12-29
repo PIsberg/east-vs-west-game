@@ -5,6 +5,7 @@
  *   - A win against the CPU is filed: the stored XP is the sum of the lines the
  *     end screen lists, the medals earned are the right ones, and enough XP
  *     shows a promotion.
+ *   - Brutal earns its medal and Giant Slayer, and the menu shows all five levels.
  *   - A comeback is told apart from a clean sheet by the course of the match.
  *   - A loss still pays, but ends the winning run.
  *   - The record is on the menu after a reload, and absent before any battle.
@@ -45,6 +46,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const menu = () => p.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.goto(url, { waitUntil: 'load', timeout: 60000 });
     await menu();
+    // The bar of a choice hides what does not fit into it
+    const clipped = await p.evaluate(() => [...document.querySelectorAll('button[aria-pressed]')].filter(x => x.getBoundingClientRect().right > x.parentElement.getBoundingClientRect().right + 1).map(x => x.textContent));
     const cardBefore = await p.evaluate(() => !!document.querySelector('[data-testid="service-card"]'));
     await p.evaluate(() => { Array.from(document.querySelectorAll('button')).find(x => x.textContent.includes('DEPLOY FORCES')).click(); });
     await p.waitForFunction(() => window.__ewDebug && window.__ewDebug.tickCount > 5, { timeout: 60000 });
@@ -76,7 +79,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await menu();
     const cardXp = await p.evaluate(() => Number(document.querySelector('[data-testid="service-card"]')?.dataset.xp ?? NaN));
     await ctx.close();
-    return { ...out, cardBefore, cardXp };
+    return { ...out, clipped, cardBefore, cardXp };
   };
   const sum = a => a.reduce((n, x) => n + x, 0);
 
@@ -89,6 +92,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(/Corporal/.test(win.promoted ?? ''), `promotion line says ${win.promoted}`);
   check(win.cardXp === win.career?.xp, `the menu card shows ${win.cardXp} XP, stored ${win.career?.xp}`);
   check(win.lit > 0, 'no fireworks for a win');
+
+  // The Brutal computer has a medal of its own, and pays more than any other
+  const wolf = await battle({ cpu: 'brutal' });
+  check(['brutal', 'giant-slayer', 'first-win'].every(m => wolf.medals.includes(m)), `beating Brutal earned ${JSON.stringify(wolf.medals)}`);
+  check(!win.medals.includes('brutal') && wolf.gains[0] === 250, `a win against Brutal pays ${wolf.gains[0]}`);
+  check(!wolf.clipped.length, `the menu cuts off ${wolf.clipped}`);
 
   // Forty behind, then the win; on a phone
   const back = await battle({
@@ -105,6 +114,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   });
   check(back.medals.includes('comeback') && !back.medals.includes('shutout'), `a comeback from 0-40 earned ${JSON.stringify(back.medals)}`);
   check(back.duration !== null && Math.abs(back.duration - back.fought) <= 1 && Math.abs(back.history - back.fought) <= 1, `${back.fought}s fought and 6s paused: the end screen says ${back.duration}s, the history ${back.history}s`);
+  check(!back.clipped.length, `on a phone the menu cuts off ${back.clipped}`);
   check(back.lit === 0, 'fireworks ignore reduced motion');
   for (const [name, r] of [['1200x760', win], ['844x390', back]]) for (const [what, ok] of Object.entries(r.visible)) check(ok === true, `${name}: the end screen's ${what} cannot be reached (${ok})`);
 

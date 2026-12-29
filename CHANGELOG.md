@@ -1,5 +1,15 @@
 # Changelog
 
+## Harder fighting (December 2026)
+
+- **Every gun looks before it shoots.** The East's guns used to fire at the enemy furthest away of all they could reach, past the men in front of them, and the West's at the nearest. Now both sides go by the same rule: the nearest is the danger, but a tank shell is not wasted on one rifleman while a tank stands behind him, and whoever is nearly down gets finished.
+- **Hand grenades.** Riflemen, special forces and paratroopers throw one when they get close: at men behind a rock or in a foxhole, at three or more in a bunch, at a bunker, and through the window of a house the enemy holds. Two squads in cover no longer shoot at each other until somebody buys a tank.
+- **Thrown tracks.** A tank shell or a sniper's round in the side or the back of a vehicle can knock a track off: it stands for five seconds, leaning and still shooting, unless an engineer is there to put it back on. The front plate never gives, so it pays to go round.
+- **Charge!** A new order for riflemen, special forces, paratroopers and flamers: out of cover and at the nearest enemy for three seconds, 1.7 times as fast, with a grenade in hand, and fire does not pin them. Nothing shields them either, so bring enough men.
+- **Assaults.** A Normal or Hard computer picks the lane where you are thinnest, announces it, gathers its fighters there for eight seconds and sends them in together, charging. Until now they came up the field one by one, as they were bought. The announcement is your chance to dig in or to shell the crowd.
+- **A Hard computer that is hard.** It spent every dollar the moment it came in, and there is not much for $25 but riflemen. Now it decides what it wants and saves for it, unless you stand at its door. It used to beat the Normal computer in 39 of 84 matches; now it is 52.
+- **Brutal**, a fourth level for whoever beats Hard: twice Hard's extra income, less time between two purchases and an assault every half minute. It beat Hard in 28 of 42 matches and Normal in 34 of 42. There is a medal for beating it, and it pays the most experience.
+
 ## Cooler laptops (December 2026)
 
 - **The same war on every screen.** On a 144 Hz display battles ran 2.4 times too fast, because the game took a full step for every picture the screen could show. Now it is 75 steps a second at 60, 144 and 240 Hz. Whoever got used to the rush on a fast screen will find it calmer; the 2x button is still there.

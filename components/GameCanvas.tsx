@@ -145,17 +145,19 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
+import { appeal, canLame, CHARGE, CHARGERS, charging, abilityOf, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
 import type { LockstepScheduler } from '../services/lockstep';
 import { peerMayIssue } from '../services/online';
+import { ASSAULT, beaten, idle, LANES, placeOf, plan, stillUp, type Assault } from '../assault';
 import { soundService } from '../services/audio';
 import { GameScene, type Marquee } from './GameScene';
 import { SpatialHash } from '../utils/spatialHash';
 import { useState } from 'react';
 
-export type CpuDifficulty = 'easy' | 'normal' | 'hard';
+export type CpuDifficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 export type SpawnLane = 'top' | 'mid' | 'bot';
 
 // interval: spawn-cadence multiplier · incomeBonus: extra money per tick · special: tactics-chance multiplier
@@ -191,10 +193,11 @@ const ENTRENCHABLE = new Set([
 // commands: how eagerly it buys economy upgrades / sounds the rally (0 = never)
 // stanceIQ: dynamically switches its army stance (regroup when weak, push when strong)
 // @lat: [[lat.md/cpu-ai#CPU opponent#Difficulty vs personality]]
-const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: number, special: number, counterSmart: number, commands: number, stanceIQ: boolean }> = {
-  easy:   { interval: 1.9,  incomeBonus: 0,    special: 0.3, counterSmart: 0.3, commands: 0,   stanceIQ: false },
-  normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false },
-  hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true },
+const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: number, special: number, counterSmart: number, commands: number, stanceIQ: boolean, assault: number, saves: boolean }> = { // assault: ticks from one to the next (assault.ts), 0 is never; saves: see savingRef
+  easy:   { interval: 1.9,  incomeBonus: 0,    special: 0.3, counterSmart: 0.3, commands: 0,   stanceIQ: false, assault: 0, saves: false },
+  normal: { interval: 1.0,  incomeBonus: 0.05, special: 1.0, counterSmart: 0.8, commands: 0.7, stanceIQ: false, assault: 4200, saves: false },
+  hard:   { interval: 0.62, incomeBonus: 0.15, special: 1.5, counterSmart: 1.0, commands: 1.2, stanceIQ: true, assault: 2700, saves: true },
+  brutal: { interval: 0.5,  incomeBonus: 0.3,  special: 1.8, counterSmart: 1.0, commands: 1.5, stanceIQ: true, assault: 2100, saves: true },
 };
 
 // Whoever shoots at a marked landmark (landmarks.ts) before anything else
@@ -202,6 +205,10 @@ const SIEGE_GUNS = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitTyp
 
 // Guns (and as many mortars) a CPU commander keeps, half again if they are his taste
 const CPU_BATTERY_MAX = 4;
+// The dearest thing a commander who saves will wait for, and how long: a Tesla, 12 seconds
+const CPU_SAVE_MAX = 165, CPU_SAVE_TICKS = 900;
+// An enemy on foot or wheels this close to the edge, and he buys whatever he can pay for
+const CPU_ALARM = 160;
 
 // CPU commander personalities. Personality is taste, difficulty is competence:
 // these tables bias WHAT a commander likes to build and WHICH tactics it
@@ -525,6 +532,8 @@ interface GameCanvasProps {
   targetingInfo: { team: Team, type: UnitType } | null;
   cpuTeams: Team[]; // one entry = normal CPU opponent; two = CPU-vs-CPU spectator/balance mode
   cpuDifficulty: CpuDifficulty;
+  /** A level of its own for one side, to measure what a step up is worth (?spectate&west=hard&east=brutal) */
+  levelBySide?: Partial<Record<Team, CpuDifficulty>>;
   cpuPersona?: CpuPersona; // 'random' resolves to a named commander once per mount
   fogOfWar?: boolean; // per-team visibility grid; App only enables it for single-human matches
   asymmetry?: boolean; // faction doctrine mode: FACTION_MODS stats + exclusive rosters
@@ -546,7 +555,7 @@ interface GameCanvasProps {
   commandQueue: { team: Team, cmd: TeamCommand }[];
   clearCommandQueue: () => void;
   // Per-unit orders: null order = clear the override (follow team stance)
-  orderQueue: { team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'wheel' }[];
+  orderQueue: { team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[];
   clearOrderQueue: () => void;
   /** Somebody at this screen climbed into a unit of theirs, or got out (null) */
   onSeat?: (team: Team | null) => void;
@@ -589,6 +598,8 @@ interface GameCanvasProps {
   warCards?: boolean;
   /** Counter-offensives and late breakthroughs that count double (counterOffensive.ts) */
   counterRules?: boolean;
+  /** Which computer commanders mount assaults (assault.ts); every one unless told otherwise. */
+  assaultBy?: Team[];
   /** The gold train (goldTrain.ts). Off in challenges; CTF never runs it. */
   goldTrain?: boolean;
   /** The forces of nature (forces.ts). Off in challenges and boot camp. */
@@ -662,6 +673,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   held,
   warCards,
   counterRules = true,
+  assaultBy,
+  levelBySide,
   goldTrain = true,
   forces = false,
   landmarks = false,
@@ -794,6 +807,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // the owned cards add up to, recomputed on each play.
   const cardsOnRef = useRef(!!warCards);
   cardsOnRef.current = !!warCards;
+  const assaultByRef = useRef(assaultBy);
+  assaultByRef.current = assaultBy;
+  // The computer's assaults, one state a side (a human's stays idle)
+  const assaultRef = useRef<Record<Team, Assault>>({ [Team.WEST]: idle(0), [Team.EAST]: idle(0) });
+  // What a commander is saving for, and until when he bothers. Hard looks into the
+  // shop so often that it never had more than small change: it put three times
+  // Normal's extra income into riflemen, 67 a minute, bought no more tanks than
+  // Normal and beat it in 39 of 84 matches. Making up its mind first: 52 of 84.
+  const savingRef = useRef<Record<Team, { type: UnitType, until: number } | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   const counterRulesRef = useRef(counterRules);
   counterRulesRef.current = counterRules;
   const cardsRef = useRef<Record<Team, { owned: WarCardId[]; offer: { stage: number; ids: WarCardId[]; at: number; tick: number } | null }>>({
@@ -2254,6 +2276,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     sp.spawned[type] = (sp.spawned[type] || 0) + 1;
   }, []);
 
+  // On his way to the enemy: he does not stop for a house, a lift, a rock or a view
+  const bound = (u: Unit) => charging(u, tickCountRef.current) || (u.sent ?? 0) > tickCountRef.current;
+  // Charge! Up, out of cover, a grenade in the hand (gunnery.ts)
+  const sendOff = (u: Unit) => {
+    u.abilityUntil = tickCountRef.current + CHARGE.ticks;
+    u.abilityReadyAt = tickCountRef.current + CHARGE.every;
+    u.grenadeAt = 0;
+    u.isInCover = false; u.entrench = 0; u.isEntrenched = false; u.suppressedUntil = undefined;
+    soundService.playWhistle(u.position.x);
+    for (let k = 0; k < 3; k++) particlesRef.current.push({ id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 10, y: u.position.y + 4 }, velocity: { x: (Math.random() - 0.5) * 0.8, y: 0.2 }, drag: 0.92, life: 20 + Math.random() * 10, color: '#a8a29e', size: 4 + Math.random() * 3, alt: 2, altVel: 0.25 });
+  };
+
   // Per-unit order overrides and ability triggers (selection panel). Runs
   // inside the tick via the input pipeline below — never directly from React.
   const applyOrder = ({ team, ids, order, ability }: Extract<SimCommand, { kind: 'order' }>) => {
@@ -2269,6 +2303,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (ability === 'overdrive' && u.type === UnitType.TANK) {
               u.abilityUntil = now + OVERDRIVE_DURATION_TICKS;
               u.abilityReadyAt = now + OVERDRIVE_COOLDOWN_TICKS;
+            } else if (ability === 'charge' && CHARGERS.has(u.type)) {
+              sendOff(u);
             } else if (ability === 'c4' && u.type === UnitType.ENGINEER) {
               // Resolve the demolition target NOW: nearest among enemy-half
               // bridges, enemy bunkers and enemy-held strongpoints. Restricting
@@ -2477,7 +2513,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // FX telemetry: particles ALIVE decays every tick, so sampling it cannot tell
   // you how big one shot was. These are monotonic counts of what was created.
-  const fxStatsRef = useRef({ shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
+  const fxStatsRef = useRef({ grenades: 0, shots: 0, fireParticles: 0, hits: 0, impactParticles: 0, breakthroughs: 0, breakthroughParticles: 0, fireballs: 0, planesDown: 0 });
 
   // A blast you can feel: one procedural fireball (FireFx.tsx). `r` is roughly
   // the radius of the burning ball in world units. Cosmetic, never sim state.
@@ -3151,6 +3187,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       else if (unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER) soundService.playRocketSound(unit.position.x);
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
+    };
+    // One grenade: over everybody's head, down where the man stood when it was thrown
+    const throwGrenade = (man: Unit, x: number, y: number) => {
+      const dist = Math.hypot(x - man.position.x, y - man.position.y), a = Math.atan2(y - man.position.y, x - man.position.x) + (srand() - 0.5) * 0.24;
+      projectilesRef.current.push({
+        id: simId(), team: man.team, position: { ...man.position }, velocity: { x: Math.cos(a) * GRENADE.speed, y: Math.sin(a) * GRENADE.speed },
+        damage: GRENADE.damage * (man.dmgMult ?? 1), maxRange: dist, distanceTraveled: 0, targetType: 'ground', explosionRadius: GRENADE.blast,
+        sourceType: man.type, sourceUnitId: man.id, grenade: true, overhead: true, flightDist: dist, arcH: GRENADE.arc * (airless(mapType) ? LOB.height : 1),
+      });
+      man.grenadeAt = tickCountRef.current + GRENADE.every;
+      man.attackCooldown = GRENADE.windup;
+      pointGun(man, a);
+      fxStatsRef.current.grenades++;
+      soundService.playMortarThunk(man.position.x);
     };
     // The round just fired is drawn going from one height to another over its flight
     const climb = (dist: number, from: number, to: number) => {
@@ -4738,7 +4788,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (unit.passengers.length < cap && inOwnHalf) {
           spatialHash.current.queryCallback(unit.position.x, unit.position.y, 44, o => {
             if (unit.passengers!.length >= cap) return;
-            if (o.team !== unit.team || o.boarded || o.byHand || o.health <= 0 || !TRANSPORTABLE.has(o.type)) return;
+            if (o.team !== unit.team || o.boarded || o.byHand || bound(o) || o.health <= 0 || !TRANSPORTABLE.has(o.type)) return;
             if (o.type === UnitType.AIRBORNE && simNow() - (o.spawnTime || 0) < 3000) return; // still descending
             // An engineer already working a job stays on it — a jeep driving past
             // must not abduct the mechanic mid-weld.
@@ -4813,7 +4863,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           unit.passengers = unit.passengers || [];
           spatialHash.current.queryCallback(unit.position.x, unit.position.y, BUNKER_GARRISON_RANGE, o => {
             if ((unit.garrison || 0) >= BUNKER_GARRISON_MAX) return;
-            if (o.team !== unit.team || o.boarded || o.byHand || o.health <= 0 || !GARRISONS(o.type)) return;
+            if (o.team !== unit.team || o.boarded || o.byHand || bound(o) || o.health <= 0 || !GARRISONS(o.type)) return;
             if ((o.orders ?? stancesRef.current[o.team]) !== 'hold') return; // only troops told to dig in man it
             o.boarded = true;
             o.isInCover = false;
@@ -4910,7 +4960,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // Pinned by incoming fire: he crawls until he gets a moment's peace
-      const suppressed = !byHand && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
+      const onCharge = charging(unit, tickCountRef.current);
+      const suppressed = !byHand && !onCharge && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
 
       if (unit.type !== UnitType.BUNKER && (unit.state === UnitState.MOVING || (unit.type === UnitType.ARTILLERY && !unit.isInCover)) && !isDescent) {
         const weatherMovePenalty = config.isFlying
@@ -4921,7 +4972,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Stance orders: per-unit overrides beat the team-wide setting. Hold
         // stops the advance, retreat pulls back toward your own edge (units
         // still fight, seek cover and keep separation).
-        const stance = unit.orders ?? stancesRef.current[unit.team];
+        const stance = onCharge ? 'advance' : unit.orders ?? stancesRef.current[unit.team];
         let toldToStand = stance === 'hold';
         if (stance === 'hold') {
           moveX = 0;
@@ -5100,6 +5151,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
           }
 
+          // Called to an assault: to his place in the crowd, and wait for the whistle
+          if (unit.muster && !movingToHill) {
+            const dx = unit.muster.x - unit.position.x, dy = unit.muster.y - unit.position.y, dist = Math.hypot(dx, dy);
+            const pace = dist > 8 ? config.speed * weatherMovePenalty * 1.2 : 0;
+            moveX = dist ? dx / dist * pace : 0; moveY = dist ? dy / dist * pace : 0;
+            movingToHill = true;
+          }
+
           // ENGINEER: walk to the nearest job — mines within 260px, broken
           // bridges from anywhere on the map, and hurt friendly machines within
           // 260px. Jobs compete on `score` (lower wins); `jobDist` stays a real
@@ -5168,18 +5227,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // FLAMETHROWER: charge aggressively at the nearest enemy, no cover
-          if (!movingToHill && unit.type === UnitType.FLAMETHROWER) {
+          // and so does everybody on a charge, as long as it is not back the way he came
+          if (!movingToHill && (unit.type === UnitType.FLAMETHROWER || onCharge)) {
             const nearby = spatialHash.current.query(unit.position.x, unit.position.y, 220);
-            const nearEnemy = nearby.find(o =>
+            const nearEnemy = choose(nearby, o =>
               o.team !== unit.team && o.type !== UnitType.NAPALM &&
-              o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK
-            );
+              !(onCharge && ((UNIT_CONFIG[o.type] as any).isFlying || (o.position.x - unit.position.x) * (unit.team === Team.WEST ? 1 : -1) < -20)) &&
+              o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK ? gap(unit, o) : null);
             if (nearEnemy) {
               const dx = nearEnemy.position.x - unit.position.x;
               const dy = nearEnemy.position.y - unit.position.y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              moveX = (dx / dist) * config.speed * 1.15;
-              moveY = (dy / dist) * config.speed * 1.15;
+              const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+              const pace = unit.type === UnitType.FLAMETHROWER ? 1.15 : dist > 20 ? 1 : 0; // right in front of him is close enough
+              moveX = (dx / dist) * config.speed * pace;
+              moveY = (dy / dist) * config.speed * pace;
               movingToHill = true; // skip cover
             }
           }
@@ -5194,7 +5255,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // Hill seeking — forward-biased (don't retreat to hills behind you)
-          if (!movingToHill && !unit.isOnHill && hasEnemies && isSearchTick(unit)) {
+          if (!movingToHill && !bound(unit) && !unit.isOnHill && hasEnemies && isSearchTick(unit)) {
             const fwdBias = unit.team === Team.WEST ? unit.position.x - 20 : unit.position.x + 20;
             const hill = terrainRef.current.find(t => {
               if (t.type !== 'hill') return false;
@@ -5240,7 +5301,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           // Suppression: infantry slows to a near-stop when recently hit
-          if (isUnderFire && !isVehicle && !movingToHill) {
+          if (isUnderFire && !isVehicle && !movingToHill && !onCharge) {
             moveX *= 0.22;
             moveY *= 0.22;
           }
@@ -5265,7 +5326,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 } else {
                   moveX = 0; moveY = 0;
                 }
-              } else if (isSearchTick(unit)) {
+              } else if (!bound(unit) && isSearchTick(unit)) {
                 // Under fire: search wider radius and allow retreating to cover
                 const coverBackBias = isUnderFire ? 60 : 30;
                 const coverSearchRadius = isUnderFire ? 240 : 175;
@@ -5429,6 +5490,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (unit.type === UnitType.TANK && (unit.abilityUntil ?? 0) > tickCountRef.current) {
           moveX *= OVERDRIVE_SPEED_MULT; moveY *= OVERDRIVE_SPEED_MULT;
         }
+        if (onCharge) { moveX *= CHARGE.speed; moveY *= CHARGE.speed; }
         // Doctrine speed delta (asymmetric mode) — same commit point as rally
         if (unit.speedMult) { moveX *= unit.speedMult; moveY *= unit.speedMult; }
         if (!config.isFlying) { // Blitz Orders
@@ -5468,7 +5530,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           else if (way === 'back') moveX = -dir * config.speed * weatherMovePenalty;
         }
         // Up to the neck in snow, or the engine dead in a solar flare
-        const buried = !!unit.downUntil && simNow() < unit.downUntil;
+        // or a track shot off: that one still shoots
+        const buried = (!!unit.downUntil && simNow() < unit.downUntil) || (!!unit.lamedUntil && simNow() < unit.lamedUntil);
         if (buried) { moveX = 0; moveY = 0; toldToStand = true; if (unit.vel) { unit.vel.x = 0; unit.vel.y = 0; } }
 
         // Inertia: a tank leans into a turn, a soldier just turns. Smoothing the
@@ -5705,10 +5768,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         } else if (unit.type === UnitType.ANTI_AIR) {
           // AA targets Drones AND Descending Paratroopers
-          let target = unitsRef.current.find(u => {
-            if (u.team === unit.team) return false;
+          let target = choose(unitsRef.current, u => {
+            if (u.team === unit.team) return null;
             const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
-            return isAirTarget && Math.sqrt((u.position.x - unit.position.x) ** 2 + (u.position.y - unit.position.y) ** 2) < range;
+            const d = gap(unit, u);
+            return isAirTarget && d < range ? d : null;
           });
 
           if (!target) {
@@ -5879,7 +5943,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     !(m.buildUntil && simNow() < m.buildUntil) &&
                     Math.sqrt((m.position.x - unit.position.x) ** 2 + (m.position.y - unit.position.y) ** 2) < ENGINEER_REPAIR_RANGE);
                 if (wrecks.length > 0) {
-                  const patient = wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
+                  const patient = wrecks.find(m => (m.lamedUntil ?? 0) > simNow()) ?? wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
+                  if ((patient.lamedUntil ?? 0) > simNow()) patient.lamedUntil = simNow(); // track back on
                   patient.health = Math.min(patient.maxHealth, patient.health + ENGINEER_REPAIR);
                   // Welding sparks, so a repair reads at a glance
                   for (let s = 0; s < 3; s++) {
@@ -5930,10 +5995,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // mortar behind the hill used to be left alone, because they were
             // not on a list of four.
             const isZappable = (o: Unit) => TRANSPORTABLE.has(o.type);
-            const primary = potentialTargets.find(o =>
-              o.team !== unit.team && isZappable(o) && !smokeBlocked(unit, o) &&
-              Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) < range
-            );
+            const primary = choose(potentialTargets, o => {
+              const d = gap(unit, o);
+              return o.team !== unit.team && isZappable(o) && d < range && !smokeBlocked(unit, o) ? d : null;
+            });
 
             if (primary) {
               soundService.playZapSound(unit.position.x);
@@ -6003,15 +6068,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
             // Helicopter Priority Target: Tesla
             if (!target && unit.type === UnitType.HELICOPTER) {
-              target = potentialTargets.find(o => o.team !== unit.team && o.type === UnitType.TESLA && Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range);
+              target = choose(potentialTargets, o => o.team !== unit.team && o.type === UnitType.TESLA && gap(unit, o) < range ? gap(unit, o) : null);
             }
 
             // Fighter Priority Target: enemy aircraft
             if (!target && unit.type === UnitType.FIGHTER) {
-              target = potentialTargets.find(o =>
-                o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying &&
-                Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range
-              ) || null;
+              target = choose(potentialTargets, o =>
+                o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying && gap(unit, o) < range ? appeal(unit, o, gap(unit, o), range) : null);
             }
 
             // Indirect fire (artillery, mortar) walks its shell onto the DENSEST
@@ -6025,13 +6088,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 o.type !== UnitType.NAPALM && o.type !== UnitType.MINE_PERSONAL && o.type !== UnitType.MINE_TANK &&
                 !smokeBlocked(unit, o) &&
                 Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) < range);
-              let best: Unit | null = null, bestCount = 1;
-              for (const c of inRange) {
+              // Of two knots alike, the nearer one
+              target = choose(inRange, c => {
                 let count = 0;
-                for (const o of inRange) if (Math.hypot(o.position.x - c.position.x, o.position.y - c.position.y) < blast) count++;
-                if (count > bestCount) { bestCount = count; best = c; }
-              }
-              if (best) target = best;
+                for (const o of inRange) if (gap(c, o) < blast) count++;
+                return count > 1 ? gap(unit, c) / range - count : null;
+              });
             }
 
             // Sniper's eye: a marksman spends his slow, powerful shot on the most
@@ -6041,35 +6103,32 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // the general pass if there's no worthwhile mark. This is what makes a
             // sniper feel like a sniper instead of an expensive, slow rifle.
             if (!target && unit.type === UnitType.SNIPER) {
-              let best: Unit | null = null, bestVal = -1;
-              for (const o of potentialTargets) {
-                if (o.team === unit.team || o.health <= 0) continue;
-                if ((UNIT_CONFIG[o.type] as any).isFlying || isMechanical(o.type)) continue;
-                if (o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) continue;
-                if (smokeBlocked(unit, o)) continue;
-                if (Math.hypot(o.position.x - unit.position.x, o.position.y - unit.position.y) > range) continue;
+              target = choose(potentialTargets, o => {
+                if (o.team === unit.team || o.health <= 0) return null;
+                if ((UNIT_CONFIG[o.type] as any).isFlying || isMechanical(o.type)) return null;
+                if (o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return null;
+                if (gap(unit, o) > range || smokeBlocked(unit, o)) return null;
                 // Worth = unit cost, with a bump for the high-value support/elite
                 // roles a marksman most wants gone (killing the medic hurts more
                 // than its price tag). Wounded marks are finished off first.
                 const prime = (o.type === UnitType.SNIPER || o.type === UnitType.SPECIAL_FORCES ||
                   o.type === UnitType.MEDIC || o.type === UnitType.ENGINEER || o.type === UnitType.MORTAR) ? 60 : 0;
                 const woundBonus = o.health < o.maxHealth ? 25 : 0;
-                const v = ((UNIT_CONFIG[o.type] as any).cost || 0) + prime + woundBonus;
-                if (v > bestVal) { bestVal = v; best = o; }
-              }
-              if (best) target = best;
+                return gap(unit, o) / range - ((UNIT_CONFIG[o.type] as any).cost || 0) - prime - woundBonus; // of equals, the nearest
+              });
             }
 
-            // Primary pass: ground targets (all unit types)
+            // Primary pass: ground targets (all unit types). Whom of them is a
+            // question for gunnery.ts, not for the order of the list
             if (!target) {
-              target = potentialTargets.find(o => {
-                if (o.team === unit.team || o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return false;
-                if ((UNIT_CONFIG[o.type] as any).isFlying) return false; // ground pass only
+              target = choose(potentialTargets, o => {
+                if (o.team === unit.team || o.health <= 0 || o.type === UnitType.NAPALM || o.type === UnitType.MINE_PERSONAL || o.type === UnitType.MINE_TANK) return null;
+                if ((UNIT_CONFIG[o.type] as any).isFlying) return null; // ground pass only
                 const oLife = simNow() - (o.spawnTime || 0);
-                if (o.type === UnitType.AIRBORNE && oLife < 3000 && unit.type !== UnitType.HELICOPTER) return false;
-                if (smokeBlocked(unit, o)) return false;
-                return Math.sqrt((o.position.x - unit.position.x) ** 2 + ((o.position.y - unit.position.y) * 2) ** 2) < range;
-              }) || null;
+                if (o.type === UnitType.AIRBORNE && oLife < 3000 && unit.type !== UnitType.HELICOPTER) return null;
+                const d = Math.sqrt((o.position.x - unit.position.x) ** 2 + ((o.position.y - unit.position.y) * 2) ** 2);
+                return d < range && !smokeBlocked(unit, o) ? appeal(unit, o, d, range) : null;
+              });
             }
 
             // Secondary pass: air targets — only infantry, snipers, and helicopters can engage air
@@ -6078,11 +6137,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const canEngageAir = unit.type === UnitType.SOLDIER || unit.type === UnitType.SPECIAL_FORCES ||
                 unit.type === UnitType.SNIPER || unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER;
               if (canEngageAir) {
-                target = potentialTargets.find(o => {
-                  if (o.team === unit.team) return false;
-                  if (!(UNIT_CONFIG[o.type] as any).isFlying) return false;
-                  return Math.sqrt((o.position.x - unit.position.x) ** 2 + (o.position.y - unit.position.y) ** 2) < range;
-                }) || null;
+                target = choose(potentialTargets, o =>
+                  o.team !== unit.team && (UNIT_CONFIG[o.type] as any).isFlying && gap(unit, o) < range ? appeal(unit, o, gap(unit, o), range) : null);
               }
             }
 
@@ -6104,6 +6160,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (!found && kr?.kind === 'kraken' && tickCountRef.current >= kr.live && Math.hypot(kr.x - unit.position.x, kr.y - unit.position.y) < range) { bx = kr.x; by = kr.y; found = true; }
               if (!found && siege) { bx = lm.x; by = lm.y; found = true; }
               if (found) target = { position: { x: bx, y: by }, type: UnitType.SOLDIER } as unknown as Unit;
+            }
+
+            // Close enough to throw: men who hide or stand together get a grenade,
+            // and so does a house they hold
+            if (target && THROWERS.has(unit.type) && tickCountRef.current >= (unit.grenadeAt ?? 0)) {
+              const reach = GRENADE.reach * currentScale * (lowGravity ? LOB.range : 1);
+              const at = grenadeFor(unit, potentialTargets.filter(o => o.team !== unit.team && o.health > 0 && gap(unit, o) < reach + GRENADE.blast &&
+                (o.type === UnitType.BUNKER || isSuppressible(o.type)) && !smokeBlocked(unit, o)), reach);
+              const house = at ? undefined : terrainRef.current.find(b => b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant != null && b.occupant !== unit.team && Math.hypot(b.x - unit.position.x, b.y - unit.position.y) < reach);
+              if (at || house) {
+                throwGrenade(unit, at ? at.position.x : house!.x, at ? at.position.y : house!.y);
+                target = null;
+              }
             }
 
             // Overdrive trade-off: the sprint locks the main gun
@@ -6258,7 +6327,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (bld.garrisonUnits.length < cap) {
         spatialHash.current.queryCallback(bld.x, bld.y, Math.max(hw, hd) + BUILDING_ENTRY_RANGE, o => {
           if (bld.garrisonUnits!.length >= cap) return;
-          if (o.boarded || o.byHand || o.sortie || o.health <= 0 || !OCCUPIES_BUILDING(o.type)) return;
+          if (o.boarded || o.byHand || bound(o) || o.sortie || o.health <= 0 || !OCCUPIES_BUILDING(o.type)) return;
           // A paratrooper still under canopy can't duck into a doorway
           if (o.type === UnitType.AIRBORNE && simNow() - (o.spawnTime || 0) < 3000) return;
           if (Math.abs(o.position.x - bld.x) > hw + BUILDING_ENTRY_RANGE ||
@@ -6600,6 +6669,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (isMechanical(target.type) && !(UNIT_CONFIG[target.type] as any).isFlying) {
               const facing = armorFacingMult(roundDir, facingOf(target));
               damage *= target.type === UnitType.LEVIATHAN ? plateMult(facing) : facing;
+              if (canLame(target, damage, facing, simNow()) && target.health > damage && srand() < LAME.chance) {
+                target.lamedUntil = simNow() + LAME.ms;
+                soundService.playMineExplosion(target.position.x);
+                particlesRef.current.push({ id: generateId(), position: { ...target.position }, velocity: { x: 0, y: 0.5 }, life: 90, color: '#f59e0b', size: 8, text: 'TRACK OFF' });
+                for (let k = 0; k < 10; k++) particlesRef.current.push({ id: generateId(), position: { ...target.position }, velocity: { x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 2 }, drag: 0.9, life: 22 + Math.random() * 14, color: k % 2 ? '#fbbf24' : '#57534e', size: 3 + Math.random() * 3, alt: 4, altVel: 0.7 });
+              }
             }
 
             target.health -= damage;
@@ -6639,12 +6714,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 40, color: '#57534e', size: 6, alt: 10, altVel: 0.6 });
         }
 
+        // A grenade is a small bang: no camera shake and no ring, dozens go off in a
+        // close fight. Bridges and landmarks shrug it off, a held house does not.
+        if (p.grenade) {
+          fireball(p.position.x, p.position.y, GRENADE.blast * 0.4);
+          for (let k = 0; k < 7; k++) {
+            const a = Math.random() * Math.PI * 2, s = 0.5 + Math.random() * 1.3;
+            particlesRef.current.push({ id: generateId(), position: { ...p.position }, velocity: { x: Math.cos(a) * s, y: Math.sin(a) * s }, drag: 0.9, life: 18 + Math.random() * 14, color: k % 3 ? '#78716c' : '#44403c', size: 3 + Math.random() * 4, alt: 3, altVel: 0.5 + Math.random() * 0.5 });
+          }
+          for (const b of terrainRef.current) {
+            if (b.type === 'building' && b.occupiable && b.state !== 'burnt' && b.occupant != null && b.occupant !== p.team &&
+                Math.abs(b.x - p.position.x) < (b.width || b.size * 2.6) / 2 + 6 && Math.abs(b.y - p.position.y) < (b.height || b.size * 2.0) / 2 + 6) damageBuilding(b, GRENADE.house, p.position.x, p.position.y);
+            else if (b.type === 'barrel' && b.state !== 'broken' && Math.hypot(b.x - p.position.x, b.y - p.position.y) < GRENADE.blast) breakProp(b);
+          }
+        }
+
         // Area Damage (Explosion Radius)
         if (p.explosionRadius) {
-          shakeRef.current = Math.max(shakeRef.current, Math.min(5, p.explosionRadius * 0.06));
-          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 14, color: '#fdba74', size: p.explosionRadius * 1.2, isShockwave: true });
-          fireball(p.position.x, p.position.y, p.explosionRadius * 0.42);
-          damageBridges(p.position.x, p.position.y, p.explosionRadius, p.damage, false, false, p.team);
+          if (!p.grenade) {
+            shakeRef.current = Math.max(shakeRef.current, Math.min(5, p.explosionRadius * 0.06));
+            particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 14, color: '#fdba74', size: p.explosionRadius * 1.2, isShockwave: true });
+            fireball(p.position.x, p.position.y, p.explosionRadius * 0.42);
+            damageBridges(p.position.x, p.position.y, p.explosionRadius, p.damage, false, false, p.team);
+          }
           // Artillery / Heavy Weapon Scorch Mark
           if (p.sourceType === UnitType.ARTILLERY || p.sourceType === UnitType.MISSILE_STRIKE) {
             particlesRef.current.push({
@@ -6661,7 +6753,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (u.team !== p.team && u.health > 0) {
               const d = Math.sqrt((u.position.x - p.position.x) ** 2 + (u.position.y - p.position.y) ** 2);
               if (d < p.explosionRadius!) {
-                u.health -= p.damage * (1 - d / p.explosionRadius!);
+                u.health -= p.damage * (1 - d / p.explosionRadius!) * (p.grenade && u.type === UnitType.BUNKER ? GRENADE.bunker : 1);
                 u.blown = { ...p.position, at: simNow() };
                 // Attribution matters: without it the blast kills nobody as far as
                 // the game is concerned — no veterancy for the gunner, and the
@@ -6688,7 +6780,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         // Tree Ignition Logic
-        if (p.explosionRadius || p.isHeavy || p.damage > 30) {
+        if (!p.grenade && (p.explosionRadius || p.isHeavy || p.damage > 30)) {
           terrainRef.current.forEach(t => {
             if (t.type === 'tree' && t.state !== 'burnt' && t.state !== 'broken') {
               if (Math.abs(t.x - p.position.x) < 30 && Math.abs(t.y - p.position.y) < 30) {
@@ -6987,7 +7079,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // CPU AI — strategic commander for either side (or both, in spectator mode)
     for (const ME of cpuRef.current.teams) {
       const FOE = ME === Team.EAST ? Team.WEST : Team.EAST;
-      const DIFF = CPU_DIFFICULTY[cpuRef.current.difficulty];
+      const DIFF = CPU_DIFFICULTY[levelBySide?.[ME] ?? cpuRef.current.difficulty];
       const PERS = CPU_PERSONALITY[cpuRef.current.persona];
 
       cpuTimerRef.current[ME] += 1;
@@ -7000,11 +7092,58 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ? baseHPRef.current[ME] - baseHPRef.current[FOE]  // + = CPU winning
         : scoreRef.current[ME] - scoreRef.current[FOE];   // + = CPU winning
 
+      // Assaults: announced, gathered, sent in together (assault.ts)
+      const attack = assaultRef.current[ME], nowTick = tickCountRef.current;
+      if (DIFF.assault && gameModeRef.current !== 'ctf' && (assaultByRef.current?.includes(ME) ?? true)) {
+        const rest = () => { attack.men.forEach(u => { u.muster = u.sent = undefined; }); assaultRef.current[ME] = idle(nowTick + DIFF.assault); };
+        if (attack.phase === 'wait') {
+          if (!attack.until) attack.until = DIFF.assault; // the first one needs an army
+          if (nowTick >= attack.until) {
+            const next = stancesRef.current[ME] === 'retreat' || nowTick < counterRef.current[ME].pushUntil ? null : plan(ME, myActive, foeActive);
+            if (!next) attack.until = nowTick + ASSAULT.retry;
+            else {
+              assaultRef.current[ME] = { ...next, phase: 'gather', until: nowTick + ASSAULT.gather };
+              next.men.forEach((u, i) => { u.muster = placeOf(next, ME, i, u); u.sent = nowTick + ASSAULT.gather + ASSAULT.push; u.isInCover = false; });
+              callout(2, 'Assault', `${teamName(ME)} gathers its men ${LANES[next.lane]}`, ME);
+              pushEvent('command', `${teamName(ME)} masses for an assault ${LANES[next.lane]}`, ME);
+              cue('assault', ME);
+            }
+          }
+        } else if (beaten(attack)) {
+          callout(2, 'Assault beaten off', `${stillUp(attack)} of ${attack.men.length} ${teamName(ME)} units left`, FOE);
+          pushEvent('command', `${teamName(FOE)} beats off the assault`, FOE);
+          cue('repelled', ME);
+          rest();
+        } else if (attack.phase === 'gather') {
+          // Rings where they stand, unless there is a fog to hide them
+          if (nowTick % 60 === 0 && !fogOnRef.current) particlesRef.current.push({ id: generateId(), position: { x: attack.x, y: attack.y }, life: 30, color: ME === Team.WEST ? '#60a5fa' : cbRef.current ? '#fbbf24' : '#f87171', size: 70, isShockwave: true });
+          if (nowTick >= attack.until) {
+            attack.phase = 'push';
+            attack.until = nowTick + ASSAULT.push;
+            attack.men.forEach(u => { u.muster = undefined; });
+            stancesRef.current[ME] = 'advance';
+            rallyRef.current[ME].until = Math.max(rallyRef.current[ME].until, simNow() + ASSAULT.surge);
+            soundService.playWhistle(attack.x);
+          }
+        } else if (nowTick >= attack.until) rest();
+        else if (nowTick % 15 === 0) {
+          for (const u of attack.men) {
+            if (u.health > 0 && !u.boarded && !u.scored && CHARGERS.has(u.type) && nowTick >= (u.abilityReadyAt ?? 0) &&
+                foeActive.some(f => !(UNIT_CONFIG[f.type] as any).isFlying && gap(u, f) < ASSAULT.charge)) sendOff(u);
+          }
+        }
+      }
+      const attacking = assaultRef.current[ME].phase;
+
       // Adaptive spawn rate: faster when losing or outnumbered
       const isUnderPressure = myActive.length < foeActive.length - 2 || scoreDiff < -12;
       const spawnInterval = Math.round((isUnderPressure ? 88 : 145) * DIFF.interval);
 
-      if (cpuTimerRef.current[ME] >= spawnInterval) {
+      const goal = savingRef.current[ME];
+      const alarm = foeActive.some(u => !(UNIT_CONFIG[u.type] as any).isFlying && (ME === Team.WEST ? u.position.x : CANVAS_WIDTH - u.position.x) < CPU_ALARM);
+      if (goal && (alarm || tickCountRef.current >= goal.until)) savingRef.current[ME] = null; // needs must
+      const short = !!savingRef.current[ME] && moneyRef.current[ME] < (UNIT_CONFIG[savingRef.current[ME]!.type] as any).cost;
+      if (cpuTimerRef.current[ME] >= spawnInterval && !short) {
         cpuTimerRef.current[ME] = 0;
 
         // CPU generalship: read the balance of forces and set the army stance —
@@ -7028,7 +7167,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (PERS.stanceBias === 'hold' && desired === 'advance' && foeVal > 200 && myVal < foeVal * 1.05) desired = 'hold';
           else if (PERS.stanceBias === 'advance' && desired === 'hold') desired = 'advance';
           // Reserves that wait for better odds are just more targets
-          if (tickCountRef.current < counterRef.current[ME].pushUntil) desired = 'advance';
+          if (attacking === 'push' || tickCountRef.current < counterRef.current[ME].pushUntil) desired = 'advance';
           if (stancesRef.current[ME] !== desired) {
             stancesRef.current[ME] = desired;
             pushEvent('command', `${teamName(ME)} army ${desired === 'retreat' ? 'falls back to regroup' : desired === 'hold' ? 'digs in' : 'advances'}!`, ME);
@@ -7083,7 +7222,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Persona doctrine multiplies every weight — counter-picks included, so
         // a specialist under-invests in answers it dislikes but never skips them
         // (table biases are clamped to ≥0.3 by convention).
-        const add = (t: UnitType, w: number) => { if (can(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
+        // Not in an operation, where only the harness has a commander (?op=…&auto=hard):
+        // against waves, on little money, saving took 4 of 12 marches instead of 9
+        const saves = DIFF.saves && !alarm && !opRef.current;
+        const wants = (t: UnitType) => can(t) || (saves && (UNIT_CONFIG[t] as any).cost <= CPU_SAVE_MAX && factionAllowed(ME, t, asymOnRef.current) && !bannedRef.current?.[ME]?.includes(t));
+        const add = (t: UnitType, w: number) => { if (wants(t) && !gunsFull(t)) prio[t] = (prio[t] || 0) + w * (PERS.unitBias[t] ?? 1); };
 
         // --- Counter-picks (emergency priority) ---
         // Lower difficulties often fail to read the foe's composition and
@@ -7336,12 +7479,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
 
             if (pool.length > 0) {
-              const chosen = pool[Math.floor(srand() * pool.length)];
+              const chosen = savingRef.current[ME]?.type ?? pool[Math.floor(srand() * pool.length)];
               const cost = (UNIT_CONFIG[chosen] as any).cost;
+              savingRef.current[ME] = null;
+              if (cost > money) { savingRef.current[ME] = { type: chosen, until: tickCountRef.current + CPU_SAVE_TICKS }; continue; }
               // Flank pressure (normal/hard): lean spawns toward flank posts
               // the CPU doesn't hold — easy keeps building blind
               let lane: SpawnLane | undefined;
-              if (DIFF.commands > 0 && srand() < 0.45) {
+              if (attacking !== 'wait') lane = (['top', 'mid', 'bot'] as const)[assaultRef.current[ME].lane]; // the next ones follow
+              else if (DIFF.commands > 0 && srand() < 0.45) {
                 // Lean toward any capture objective the CPU doesn't hold —
                 // flank posts AND goldmines (they pay income, so contest them
                 // like a post; and goldmines now sit at seeded spots, not always
@@ -7458,6 +7604,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         projectiles: projectilesRef.current.length,
         fxStats: { ...fxStatsRef.current },       // monotonic: particles CREATED by fire/impact, per shot and hit
         entrenched: unitsRef.current.filter(u => u.isEntrenched).length,
+        grenades: () => fxStatsRef.current.grenades, // thrown so far, read now
         suppressed: unitsRef.current.filter(u => u.suppressedUntil && simNow() < u.suppressedUntil).length,
         music: { ...musicDebugRef.current }, // adaptive-march probe: calls is monotonic, level post-hysteresis
         // Ability probes
@@ -7583,7 +7730,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           return !!u;
         },
         // Read now, not at the last UI tick: for probes that fast-forward
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        assault: () => Object.fromEntries([Team.WEST, Team.EAST].map(t => { const a = assaultRef.current[t]; return [t, { phase: a.phase, until: a.until, lane: a.lane, x: a.x, y: a.y, men: a.men.length, left: stillUp(a), ids: a.men.map(u => u.id) }]; })),
+        callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
+        ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         unitList: unitsRef.current.map(u => ({
           id: u.id, type: u.type, team: u.team, squadId: u.squadId,
@@ -7855,7 +8005,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           team={seat} chase={chaseRef} look={seatView} paused={paused} compact={compact} touch={TOUCH}
           send={s => scheduleInput({ kind: 'stick', team: seat, ...s })}
           strike={targetingInfo && targetingInfo.team === seat ? onCanvasClick : null}
-          onAbility={(id, type) => scheduleInput({ kind: 'order', team: seat, ids: [id], ability: type === UnitType.TANK ? 'overdrive' : 'c4' })}
+          onAbility={(id, type) => scheduleInput({ kind: 'order', team: seat, ids: [id], ability: abilityOf(type) ?? undefined })}
           onNext={nextWheel} onLeave={getOut}
         />
       )}
