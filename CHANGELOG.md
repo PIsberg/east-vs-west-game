@@ -1,5 +1,15 @@
 # Changelog
 
+## Ground and fire (December 2026)
+
+- **Ground that counts.** A flag used to be money and nothing else. Now it is a depot as well: your infantry, jeeps and trucks arrive at the flags you hold, so taking one moves the front, and losing one behind your back cuts off the rest. Whoever arrives there fights as if the Rally Horn had been blown, for 10 seconds, and the wounded mend beside it. An enemy near it shuts it, and a hit on the ammunition takes everybody near with it. The computer uses its own and shells yours. Over 42 matches the loser came as close as before (63% of the winner's points, 61% without), and they end 48 seconds sooner. **Depots** on the menu switches it off; online the host decides.
+- **Two more bosses.** The **Iron Mole** digs in and comes up under your thickest crowd with riflemen on board; a ring says where. The **Storm Walker** goes over rivers and houses on six legs, and its lightning jumps from man to man; once it has struck, it stands there with a dark coil and takes three times as much. Endless and the Long March now draw from all four, and the road map says who is waiting.
+- **Ten more War Cards**: Quartermaster, Incendiaries, Storm Front, Grenadiers, Minefield, Head Hunters, Trench Works and Militia, and the two new bosses as legends.
+- **Fire that runs.** A shell or a flamer used to set one tree alight, and there it ended. Now the fire goes from tree to tree, twice as far with the wind as without and hardly at all against it, and an arrow next to the weather shows where it blows. Countryside, Winter, Volcano and Archipelago have real woods for it to run through, the same on both sides. Whoever stands in it burns, nobody hides behind it, rain puts it out, and a tank rolling through leaves a firebreak.
+- **Fixed: men took cover behind burning trees**, and behind burnt ones.
+- **Fuel dumps.** Barrels stood alone and never set each other off. Every map now has two dumps of four, and they go up one after the other.
+- **Water conducts.** A Tesla bolt among men wading in a river jumps almost twice as far, to ten of them instead of six, and hits 40% harder. Lightning that strikes the river finds everybody in it.
+
 ## Harder fighting (December 2026)
 
 - **Every gun looks before it shoots.** The East's guns used to fire at the enemy furthest away of all they could reach, past the men in front of them, and the West's at the nearest. Now both sides go by the same rule: the nearest is the danger, but a tank shell is not wasted on one rifleman while a tank stands behind him, and whoever is nearly down gets finished.

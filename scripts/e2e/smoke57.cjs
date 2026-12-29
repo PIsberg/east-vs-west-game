@@ -203,10 +203,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
   // ── The capital: both bosses are among the waves, and taking it ends the march with a medal ──
   await board(`M => { let m = M.enlist(M.newMarch(8), 'guard', ['hurry', 'walls', 'light']); while (m.stage < 7) { if (m.phase === 'road') m = M.goTo(m, M.openRoads(m)[0].row); else if (m.phase === 'spoils') m = M.take(m, 0); else if (M.choices(m).length) m = M.decide(m, M.choices(m).findIndex(c => !c.can || c.can(m))); else m = M.fought(m, { won: true, line: 20, cash: 0, army: m.army, kills: 1, sec: 60 }); } return m; }`);
+  const [told, due] = await p.evaluate(() => { const M = __ewMarch, m = M.loadMarch(); return [document.querySelector('[data-testid=march-ahead]').textContent, [M.bossNames(m, M.stopOf(m)), M.bossesAt(m, M.stopOf(m)).sort().join()]]; });
+  check(told.includes(due[0]) && due[1].split(',').length === 2, `the road map on the capital: ${told}, ${due}`);
   await click('[data-testid=march-go]');
   await inBattle();
   const end = out.end = await p.evaluate(() => { const bosses = new Set(); for (let i = 0; i < 900 && !go(0).decided; i++) { for (const x of __ewDebug.bosses().up) if (x.team === 'EAST') bosses.add(x.type); __ewDebug.kill('EAST'); go(15); } return { over: op().over, bosses: [...bosses].sort().join() }; });
-  check(end.over?.won && end.bosses === 'LEVIATHAN,ZEPPELIN', `the capital: ${JSON.stringify(end)}`);
+  check(end.over?.won && end.bosses === due[1], `the capital: ${JSON.stringify(end)}`);
   await p.waitForSelector('[data-testid=march-result]');
   const home = out.home = await p.evaluate(() => ({ m: __ewMarch.loadMarch(), log: __ewMarch.loadMarchLog(), medals: JSON.parse(localStorage.getItem('ewv-career')).medals }));
   check(home.m.phase === 'over' && home.m.won && home.log.wins === 1 && home.log.best === 8 && home.log.oaths === 3 && home.medals.includes('long-march') && home.medals.includes('oathkeeper'), `home: ${JSON.stringify(home.log)}, medals ${home.medals}`);

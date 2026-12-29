@@ -56,8 +56,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(await p.evaluate(() => op().id) === 'endless:DESERT', 'another field than the one picked');
 
   const waves = out.waves = await until(6);
-  check(waves.length === 6 && waves[4].bosses.join() === 'ZEPPELIN' && waves.every((w, i) => i === 4 || !w.bosses.length), `bosses: ${JSON.stringify(waves.map(w => w.bosses))}`);
-  check(waves[4].said === 'Next: Zeppelin', `the fifth was announced as ${waves[4].said}`);
+  check(waves.length === 6 && waves[4].bosses.length === 1 && waves.every((w, i) => i === 4 || !w.bosses.length), `bosses: ${JSON.stringify(waves.map(w => w.bosses))}`);
+  const NAMES = { ZEPPELIN: 'Zeppelin', LEVIATHAN: 'Leviathan', MOLE: 'Iron Mole', WALKER: 'Storm Walker' };
+  check(waves[4].said === 'Next: ' + NAMES[waves[4].bosses[0]], `the fifth was announced as ${waves[4].said}`);
   check(waves[1].paid >= 70 && waves[3].paid > waves[1].paid, `paid ${waves.map(w => w.paid)}`);
   // What the panel says is what the headline says when it comes
   await p.waitForSelector('[data-testid=op-wave]');
@@ -88,7 +89,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const owned = await p.evaluate(() => __ewDebug.cards.WEST.owned.length);
   check(owned >= 4, `${owned} cards in play after sixteen waves`);
   check(more.find(w => w.wave === 11)?.mended === 3, `repairs after the second boss: ${more.find(w => w.wave === 11)?.mended} of 3 missing`);
-  check(more.find(w => w.wave === 10).bosses.join() === 'LEVIATHAN' && more.find(w => w.wave === 15).bosses.length === 2, `later bosses: ${JSON.stringify(more.map(w => w.bosses))}`);
+  const second = more.find(w => w.wave === 10).bosses, third = more.find(w => w.wave === 15).bosses;
+  check(second.length === 1 && second[0] !== waves[4].bosses[0] && third.length === 2 && third[0] !== third[1], `later bosses: ${JSON.stringify(more.map(w => w.bosses))}`);
   check(more.find(w => w.wave === 12).health > waves[1].health * 2, `wave 2 has ${waves[1].health} HP in all, wave 12 ${more.find(w => w.wave === 12).health}`);
 
   const fall = () => p.evaluate(() => { let n = 0; while (!go(0).decided && n++ < 60) { for (let k = 0; k < 4; k++) __ewDebug.spawn('EAST', 'TANK', 25, 180 + k * 50); go(60); } return op().run.wave; });

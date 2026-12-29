@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Team, UnitType } from '../types';
-import { THROES_TICKS, ZEPPELIN_ALT, BOSSES, type BossType, type Throes } from '../bosses';
+import { THROES_TICKS, ZEPPELIN_ALT, BOSSES, MOLE, WALKER, type BossType, type Coil, type Dig, type Throes } from '../bosses';
 import { Flame } from './FireFx';
 import { Kit, type V3 } from './kit';
 
-// What the bosses look like: the Leviathan (a battleship on four tracks) and the
-// Zeppelin. Vertex-coloured primitives merged per moving part, facing +x like
+// What the bosses look like: the Leviathan (a battleship on four tracks), the
+// Zeppelin, the Iron Mole and the Storm Walker. Vertex-coloured primitives merged per moving part, facing +x like
 // every hull. `paint` is the side's colour. The rules are in bosses.ts.
 
 const PALETTE = {
@@ -115,8 +115,63 @@ const buildZeppelin = (team: Team) => {
     return { skin: skin.done(), under: under.done(), trim: trim.done(), prop: prop.done(), bones: bones.done() };
 };
 
+// ── The Iron Mole ───────────────────────────────────────────────────────────
+const buildMole = (team: Team) => {
+    const c = PALETTE[team];
+    const hull = new Kit()
+        .add(lying(12.4, 13.6, 34, 20), c.hull, [-6, 15, 0]).add(lying(13.8, 12, 9, 20), c.dark, [-27.5, 15, 0]).add(new THREE.SphereGeometry(12, 18, 10).scale(0.5, 1, 1), IRON, [-32, 15, 0])
+        .add(lying(14.6, 14.6, 3), IRON, [11.5, 15, 0]).add(lying(14.2, 14.2, 2.2), c.dark, [-4, 15, 0]).add(lying(14.6, 14.6, 2.2), c.dark, [-18, 15, 0]);
+    // Tracks below on either side, and two along its back that grip the roof of the tunnel
+    for (const z of [-11, 11]) {
+        hull.box(36, 9, 7, TRACK, [-8, 5, z]).add(wheel(4.6, 7), TRACK, [10, 5, z]).add(wheel(4.6, 7), TRACK, [-26, 5, z]);
+        for (let x = -24; x <= 9; x += 6.6) hull.add(wheel(3.2, 7.8), IRON, [x, 5, z]).add(wheel(1.2, 8.4), STEEL, [x, 5, z]);
+        for (let x = -26; x <= 10; x += 3) hull.box(1.2, 0.9, 7.4, IRON, [x, 9.8, z]);
+        hull.box(26, 3, 5, TRACK, [-8, 27.4, z * 0.42]);
+        for (let x = -19; x <= 4; x += 3) hull.box(1.2, 0.8, 5.4, IRON, [x, 29.2, z * 0.42]);
+        hull.add(new THREE.SphereGeometry(3, 12, 8), c.deck, [2, 17, z * 1.2]).add(lying(0.7, 0.7, 11, 8), IRON, [9, 17, z * 1.24]); // the machine guns
+        hull.box(8, 5, 0.8, PIT, [-15, 17, z * 1.22]); // the hatch the riflemen come out of
+    }
+    for (let a = 0; a < 10; a++) { const t = a * Math.PI / 5; hull.add(new THREE.SphereGeometry(0.9, 6, 5), BRASS, [11.6, 15 + Math.cos(t) * 13.4, Math.sin(t) * 13.4]); }
+    for (const z of [-4, 4]) hull.add(new THREE.CylinderGeometry(1.5, 1.9, 11, 10), c.dark, [-29, 27, z], [0, 0, 0.5]).add(new THREE.CylinderGeometry(1.7, 1.7, 1.4, 10), PIT, [-31.6, 31.6, z], [0, 0, 0.5]);
+    // The drill, on an axis of its own: a cone with a ridge winding round it
+    const drill = new Kit().add(lying(0.6, 13.6, 30, 20), STEEL, [15, 0, 0]).add(lying(13.8, 13.8, 2.4, 20), IRON, [0.6, 0, 0]);
+    for (let i = 0; i < 46; i++) {
+        const u = i / 46, r = 13.6 * (1 - u) + 0.8, t = u * Math.PI * 7;
+        drill.box(2.4, 2.6, 4.4 * (1 - u * 0.5), i % 3 ? '#5d646b' : '#a7adb3', [1.5 + u * 27, Math.cos(t) * r, Math.sin(t) * r], [t, 0, 0.4]);
+    }
+    const trim = new Kit().add(lying(14, 14, 3.4, 20), '#ffffff', [5.5, 15, 0]).add(lying(14.2, 14.2, 2, 20), '#ffffff', [-11, 15, 0]);
+    // What shows of it while it is down: a ridge of broken earth
+    const mound = new Kit().add(new THREE.SphereGeometry(16, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.25, 0.42, 0.9), '#6b5138', [0, -0.5, 0]);
+    for (let i = 0; i < 16; i++) { const t = i * 2.4, r = 6 + i % 5 * 3; mound.add(new THREE.DodecahedronGeometry(2 + i % 3), i % 2 ? '#7d6144' : '#4a3826', [Math.cos(t) * r * 1.2, 5.4 - r * 0.32, Math.sin(t) * r * 0.9], [i, i * 2, 0]); }
+    return { hull: hull.done(), drill: drill.done(), trim: trim.done(), mound: mound.done() };
+};
+
+// ── The Storm Walker ────────────────────────────────────────────────────────
+const HIPS: V3[] = [[17, 0, 11], [0, 0, 14], [-17, 0, 11], [17, 0, -11], [0, 0, -14], [-17, 0, -11]];
+const THIGH = 26, SHIN = 40, HIP_Y = 34;
+const buildWalker = (team: Team) => {
+    const c = PALETTE[team];
+    const body = new Kit()
+        .add(new THREE.SphereGeometry(17, 20, 12).scale(1.45, 0.62, 1), c.hull, [0, 0, 0]).add(new THREE.CylinderGeometry(15, 17, 5, 18).scale(1.35, 1, 1), c.deck, [0, 6.5, 0])
+        .add(new THREE.SphereGeometry(8, 14, 10).scale(1.2, 0.8, 1), c.dark, [22, -0.5, 0])
+        .add(lying(1.1, 1.6, 9, 8), IRON, [30, -3, 3.6]).add(lying(1.1, 1.6, 9, 8), IRON, [30, -3, -3.6])
+        .box(15, 4, 17, IRON, [-20, 2, 0]);
+    for (const z of [-4.4, -1.5, 1.5, 4.4]) body.add(new THREE.SphereGeometry(1.7, 8, 6), '#ffcf70', [28.4, 2.4 - Math.abs(z) * 0.24, z]); // eyes
+    for (let i = 0; i < 5; i++) body.box(1.3, 5, 15, i % 2 ? c.dark : STEEL, [-25 + i * 2.6, 3, 0]);
+    for (const [x, , z] of HIPS) body.add(new THREE.SphereGeometry(4.6, 12, 8), IRON, [x * 1.05, -1, z * 1.12]);
+    // The mast: insulators, windings, and two horns the arc runs between
+    body.post(5.5, 8, 5, c.dark, [-2, 11, 0], 16);
+    for (let i = 0; i < 6; i++) body.post(4.6 - i * 0.3, 5 - i * 0.3, 1.5, i % 2 ? '#8a3f22' : '#d8d2c4', [-2, 14.5 + i * 2.7, 0], 16).post(2.6, 2.6, 1.3, BRASS, [-2, 15.8 + i * 2.7, 0], 12);
+    const trim = new Kit().add(new THREE.CylinderGeometry(15.4, 16, 2, 18).scale(1.36, 1, 1), '#ffffff', [0, 8, 0]).box(9, 1, 5, '#ffffff', [13, 9.6, 0]);
+    for (const z of [-1, 1]) trim.box(20, 4, 1, '#ffffff', [-2, 0.5, z * 16.6]);
+    // Legs: thigh and shin both hang from their joint along -y
+    const thigh = new Kit().add(new THREE.CylinderGeometry(3.2, 2.5, THIGH, 10).translate(0, -THIGH / 2, 0), c.hull, [0, 0, 0]).box(2, THIGH * 0.7, 6.4, c.dark, [0, -THIGH * 0.45, 0]).add(new THREE.SphereGeometry(3.7, 12, 8), IRON, [0, -THIGH, 0]);
+    const shin = new Kit().add(new THREE.CylinderGeometry(2.5, 1.2, SHIN - 5, 10).translate(0, -(SHIN - 5) / 2, 0), c.deck, [0, 0, 0]).add(new THREE.CylinderGeometry(1.4, 0.3, 6, 8), STEEL, [0, -SHIN + 3, 0]).add(new THREE.CylinderGeometry(3, 3.6, 2.4, 10), IRON, [0, -SHIN + 6.4, 0]).add(lying(0.9, 0.9, 7, 6), STEEL, [0, -7, 0], [0, 0, Math.PI / 2]);
+    return { body: body.done(), trim: trim.done(), thigh: thigh.done(), shin: shin.done() };
+};
+
 const once = <T,>(make: (t: Team) => T) => { const had: Partial<Record<Team, T>> = {}; return (t: Team) => (had[t] ??= make(t)); };
-const leviathan = once(buildLeviathan), zeppelin = once(buildZeppelin);
+const leviathan = once(buildLeviathan), zeppelin = once(buildZeppelin), mole = once(buildMole), walker = once(buildWalker);
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
 const MAT_CHARRED = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, shadowSide: THREE.BackSide, color: '#5a514b' });
@@ -173,8 +228,86 @@ export const Zeppelin = ({ team, paint, stage = 0, charred, seed = 0 }: { team: 
     );
 };
 
+const GEO_PIT = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), MAT_PIT = new THREE.MeshBasicMaterial({ color: '#1a120a', transparent: true, opacity: 0.45, depthWrite: false });
+/** `tick` is the sim's clock: everything it does hangs on that, so a pause stops it */
+export const IronMole = ({ team, paint, stage = 0, dig, tick = 0, charred }: { team: Team, paint: string, stage?: number, dig?: Dig, tick?: number, charred?: boolean }) => {
+    const g = mole(team), mat = charred ? MAT_CHARRED : MAT, coat = charred ? MAT_CHARRED : paintOf(paint), phase = dig?.phase ?? 'up';
+    if (!charred && (phase === 'under' || phase === 'warn')) {
+        const left = Math.max(0, dig!.until - tick), shake = phase === 'warn' ? Math.sin(tick * 1.7) * 0.5 : 0;
+        return (
+            <group>
+                <mesh geometry={g.mound} material={MAT} position={[0, shake, 0]} scale={phase === 'warn' ? 1.25 - left / MOLE.warn * 0.25 : 1} castShadow receiveShadow />
+                {phase === 'warn' && <>
+                    <mesh geometry={GEO_WARN} material={MAT_WARN} position={[0, 1.2, 0]} scale={MOLE.ring} />
+                    <mesh geometry={GEO_WARN} material={MAT_WARN} position={[0, 1.3, 0]} scale={MOLE.ring * (0.1 + 0.9 * left / MOLE.warn)} />
+                    <mesh geometry={GEO_PIT} material={MAT_PIT} position={[0, 0.9, 0]} scale={MOLE.ring} />
+                </>}
+            </group>
+        );
+    }
+    // Out of the ground nose first, and nose first back into it
+    const since = dig && phase === 'up' ? MOLE.up - (dig.until - tick) : 999, rise = Math.min(1, Math.max(0, since / 34)), sink = phase === 'dive' ? 1 - Math.max(0, dig!.until - tick) / MOLE.dive : 0;
+    const y = -30 * (1 - rise) - 44 * sink ** 1.4, pitch = 0.75 * (1 - rise) - 0.62 * Math.min(1, sink * 1.3);
+    return (
+        <group position={[0, y, 0]} rotation={[0, 0, pitch]}>
+            <mesh geometry={g.hull} material={mat} castShadow receiveShadow />
+            <mesh geometry={g.trim} material={coat} castShadow />
+            <mesh geometry={g.drill} material={mat} position={[13, 15, 0]} rotation={[charred ? 0.4 : tick * (stage === 2 ? 0.02 : phase === 'dive' || rise < 1 ? 0.5 : 0.14), 0, charred ? -0.3 : 0]} castShadow />
+            {stage >= 1 && !charred && <Flame size={14} position={[-20, 27, 3]} />}
+            {stage >= 2 && !charred && <><Flame size={20} position={[-6, 27, -4]} /><Flame size={13} position={[14, 24, 5]} /></>}
+        </group>
+    );
+};
+
+const COIL = new Map<string, THREE.MeshBasicMaterial>();
+const glow = (lit: number) => { // in steps, so that charging needs eight materials and not one a frame
+    const k = Math.round(Math.max(0, Math.min(1, lit)) * 7), key = String(k);
+    let m = COIL.get(key);
+    if (!m) COIL.set(key, m = new THREE.MeshBasicMaterial({ color: k ? new THREE.Color('#7de7ff').multiplyScalar(0.25 + k * 0.3) : new THREE.Color('#23282e'), toneMapped: false }));
+    return m;
+};
+const GEO_BALL = new THREE.SphereGeometry(6.4, 18, 12), GEO_HALO = new THREE.TorusGeometry(9.5, 0.7, 6, 28).rotateX(Math.PI / 2);
+/** `walked` is how far it has come: the legs hang on that, so they stand still when it does */
+export const StormWalker = ({ team, paint, stage = 0, coil, tick = 0, walked = 0, charred }: { team: Team, paint: string, stage?: number, coil?: Coil, tick?: number, walked?: number, charred?: boolean }) => {
+    const g = walker(team), mat = charred ? MAT_CHARRED : MAT, coat = charred ? MAT_CHARRED : paintOf(paint);
+    const lit = charred || !coil || coil.phase === 'dark' ? 0 : coil.phase === 'full' ? 0.9 + Math.sin(tick * 0.5) * 0.1 : 0.85 * (1 - Math.max(0, coil.until - tick) / (WALKER.charge * (stage ? WALKER.tired : 1)));
+    const low = coil?.phase === 'dark' ? 4 : 0, t = walked * 0.115, high = HIP_Y - low + Math.sin(t * 2) * 0.8;
+    return (
+        <group>
+            <group position={[0, high, 0]} rotation={[Math.sin(t) * 0.02, 0, stage === 2 ? -0.07 : 0]}>
+                <mesh geometry={g.body} material={mat} castShadow receiveShadow />
+                <mesh geometry={g.trim} material={coat} castShadow />
+                <mesh geometry={GEO_BALL} material={glow(lit)} position={[-2, 36, 0]} />
+                {lit > 0.3 && <mesh geometry={GEO_HALO} material={glow(lit)} position={[-2, 36 - (tick * 0.35) % 20, 0]} />}
+                {stage >= 1 && !charred && <Flame size={14} position={[-17, 8, 5]} />}
+                {stage >= 2 && !charred && <><Flame size={20} position={[4, 10, -6]} /><Flame size={12} position={[15, 7, 7]} /></>}
+            </group>
+            {HIPS.map(([x, , z], i) => {
+                // Three and three: one set is off the ground while the other carries
+                const s = t + (i % 2 ? Math.PI : 0), out = Math.sign(z), swing = Math.sin(s) * 7, lift = Math.max(0, Math.cos(s)) * 9;
+                const fx = x * 1.75 + swing, fz = z * 1.1 + out * 25, dx = fx - x * 1.05, dz = fz - z * 1.12, dy = high - 1 - lift - 1;
+                // Two bones between the hip and the foot, knee up
+                const flat = Math.hypot(dx, dz), d = Math.min(THIGH + SHIN - 0.5, Math.hypot(flat, dy)), down = Math.atan2(flat, dy);
+                const a = Math.acos((THIGH ** 2 + d ** 2 - SHIN ** 2) / (2 * THIGH * d)), k = Math.PI - Math.acos((THIGH ** 2 + SHIN ** 2 - d ** 2) / (2 * THIGH * SHIN));
+                return (
+                    <group key={i} position={[x * 1.05, high - 1, z * 1.12]} rotation={[0, -Math.atan2(dz, dx), 0]}>
+                        <group rotation={[0, 0, down + a]}>
+                            <mesh geometry={g.thigh} material={mat} castShadow />
+                            <mesh geometry={g.shin} material={mat} position={[0, -THIGH, 0]} rotation={[0, 0, -k]} castShadow />
+                        </group>
+                    </group>
+                );
+            })}
+        </group>
+    );
+};
+
 /** The hulk that stays on the field as cover */
-export const BossWreck = ({ of }: { of: BossType }) => of === UnitType.LEVIATHAN
+export const BossWreck = ({ of }: { of: BossType }) => of === UnitType.MOLE
+    ? <group position={[0, -5, 0]} rotation={[0.35, 0, -0.12]}><IronMole team={Team.EAST} paint="#5a514b" charred /></group>
+    : of === UnitType.WALKER
+    ? <group position={[0, -21, 0]} rotation={[0.22, 0, 0.1]}><StormWalker team={Team.EAST} paint="#5a514b" charred /></group>
+    : of === UnitType.LEVIATHAN
     ? <group position={[0, -2.5, 0]} rotation={[0.07, 0, -0.04]}><Leviathan team={Team.EAST} paint="#5a514b" charred /></group>
     : <mesh geometry={zeppelin(Team.EAST).bones} material={MAT_CHARRED} castShadow />;
 
@@ -193,7 +326,7 @@ const Dying = ({ t, tickRef, lift, paint }: { t: Throes, tickRef: React.MutableR
     });
     return (
         <>
-            <group ref={at}>{airship ? <Zeppelin team={t.team} paint={paint} stage={2} /> : <Leviathan team={t.team} paint={paint} stage={2} />}</group>
+            <group ref={at}>{airship ? <Zeppelin team={t.team} paint={paint} stage={2} /> : t.type === UnitType.MOLE ? <IronMole team={t.team} paint={paint} stage={2} /> : t.type === UnitType.WALKER ? <StormWalker team={t.team} paint={paint} stage={2} /> : <Leviathan team={t.team} paint={paint} stage={2} />}</group>
             <mesh ref={ring} geometry={GEO_WARN} material={MAT_WARN} />
         </>
     );

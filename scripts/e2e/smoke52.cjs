@@ -50,7 +50,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     check(bar?.[0] === 'EAST' && /leviathan\s*\d+%/i.test(bar[1]), `health bar: ${JSON.stringify(bar)}`);
     check(await p.evaluate(() => /leviathan/i.test(__ewDebug.callout?.title ?? '')), 'no headline for the Leviathan');
     const shop = await p.evaluate(() => [...document.querySelectorAll('[data-unit]')].map(n => n.dataset.unit));
-    check(shop.length > 10 && !shop.includes('LEVIATHAN') && !shop.includes('ZEPPELIN'), `bosses for sale: ${shop}`);
+    check(shop.length > 10 && !shop.includes('LEVIATHAN') && !shop.includes('ZEPPELIN') && !shop.includes('MOLE') && !shop.includes('WALKER'), `bosses for sale: ${shop}`);
 
     out.plates = await p.evaluate(() => {
       const shot = dx => { // three tanks, all on one side of it, and what they do in five seconds

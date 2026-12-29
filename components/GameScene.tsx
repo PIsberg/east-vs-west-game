@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { FireLayer, Flame } from './FireFx';
 import { leanRig, type Stiff } from './rig';
 import { bumpTexture, lcg } from './groundTexture';
@@ -22,8 +22,10 @@ import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherK
 import { railX, type GoldTrain } from '../goldTrain';
 import type { Force } from '../forces';
 import { Forces } from './Forces';
-import { BossThroes, BossWreck, Leviathan, Zeppelin } from './Bosses';
-import { ZEPPELIN_ALT, isBoss, type Throes } from '../bosses';
+import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
+import { DepotSite } from './Depots';
+import { stateOf, type Depot } from '../depots';
+import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
 import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge, helmetGeo } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
@@ -75,6 +77,7 @@ interface GameSceneProps {
     flanks?: CapturePoint[];
     mines?: CapturePoint[]; // goldmines — extra-income capture sites
     ctfFlags?: CapturePoint[]; // Capture the Flag mode's flag grid
+    depots?: Depot[]; // the flags as supply depots (depots.ts); empty while they are off
     onUnitClick?: (unit: Unit) => void;
     focusIds?: string[];
     // Sim clock of the frame being rendered (ms). Unit time-stamps (spawnTime,
@@ -1345,6 +1348,8 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                         </group>
                     )
                 }
+                {unit.type === UnitType.MOLE && <IronMole team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} dig={unit.dig} tick={SIM_NOW / SIM_MS_PER_TICK} />}
+                {unit.type === UnitType.WALKER && <StormWalker team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} coil={unit.coil} tick={SIM_NOW / SIM_MS_PER_TICK} walked={unit.team === Team.WEST ? unit.position.x : -unit.position.x} />}
                 {unit.type === UnitType.ZEPPELIN && <Zeppelin team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} seed={unit.id.charCodeAt(0)} />}
                 {
                     unit.type === UnitType.GUNBOAT && (
@@ -2380,6 +2385,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
         const e = camera.matrixWorld.elements, rx = e[0] / (Math.hypot(e[0], e[2]) || 1), rz = e[2] / (Math.hypot(e[0], e[2]) || 1);
 
         for (const u of units) {
+            if (buried(u)) continue; // the Mole, of which there is only a mound to see
             const cfg = UNIT_CONFIG[u.type] as any;
             const groundY = lift(u.position.x, u.position.y);
             const yOff = unitYOffset(u);
@@ -4298,7 +4304,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, depots, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -4435,6 +4441,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
                 {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
+                {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
+                    <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
 
                 <Headquarters team={Team.WEST} stage={hq?.west ?? 0} mapType={mapType} cb={!!cb} />
                 <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />

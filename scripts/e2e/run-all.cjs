@@ -54,7 +54,10 @@
  * the Long March from the menu to the capital (smoke57), what the picture costs:
  * nothing on pause, few draw calls, and the same war at 60, 144 and 240 Hz (smoke58),
  * how they fight: whom each gun picks, grenades, thrown tracks, a charge (smoke59),
- * the computer's assaults (smoke60),
+ * the computer's assaults (smoke60), fire that travels on the wind, fuel dumps and
+ * bolts in the water (smoke61), depots: arriving at the front, shut, cut off, blown
+ * up (smoke62), the Iron Mole and the Storm Walker (smoke63), the eight War Cards of
+ * "Ground and fire" (smoke64),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

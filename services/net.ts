@@ -47,6 +47,7 @@ export interface LobbySettings {
   fogOfWar: boolean;
   warCards: boolean;
   forces: boolean;      // the forces of nature (forces.ts)
+  depots: boolean;      // men arrive at the flags a side holds (depots.ts)
   hostTeam: 'WEST' | 'EAST';
 }
 

@@ -2,8 +2,9 @@ import { MapType, UnitType } from './types';
 import { UNIT_CONFIG, VET_KILLS, vetOf } from './constants';
 import { mulberry32, deriveSeed, type Rng } from './utils/rng';
 import { airless, uselessOn } from './lunar';
-import { WAR_CARDS, type WarCardId } from './warCards';
-import { KINDS, onMoon, spend, type Kind } from './endless';
+import { barredCards, WAR_CARDS, type WarCardId } from './warCards';
+import { BOSSES, type BossType } from './bosses';
+import { bossOrder, KINDS, onMoon, spend, type Kind } from './endless';
 import { holdOut, type Operation, type Wave } from './operations';
 
 // The Long March: eight stages to their capital, by a road of your own choosing,
@@ -185,28 +186,32 @@ export const purseAt = (stage: number) => Math.min(3000, 520 + 440 * stage);
 /** Times all of it, bosses included: the dial `--crowd` turns. With 1 and the falling back, the
  *  normal computer took the capital in 6 of 12 marches; with this in 4 of 12, the hard one in 7 of 12 */
 const CROWD = 1.15;
-const BOSS_HP = { gate: 0.9, [T.ZEPPELIN]: 1.2, [T.LEVIATHAN]: 1.5 };
-const FLIES: WarCardId[] = ['airwing', 'fortress', 'airship'];
+const BOSS_HP: Record<BossType, number> & { gate: number } = { gate: 0.9, [T.ZEPPELIN]: 1.2, [T.LEVIATHAN]: 1.5, [T.MOLE]: 1.6, [T.WALKER]: 1.35 };
+const seedAt = (m: March, at: Stop) => deriveSeed(m.seed, 400 + at.stage * ROWS + at.row);
+/** What is waiting at the gate, and the two of them in their capital: the road map names them, and battleOf sends them */
+export const bossesAt = (m: March, at: Stop): BossType[] => !at.map || (at.kind !== 'boss' && at.kind !== 'capital') ? []
+  : bossOrder(mulberry32(deriveSeed(seedAt(m, at), 2)), airless(at.map)).slice(0, at.kind === 'capital' ? 2 : 1);
+export const bossNames = (m: March, at: Stop) => bossesAt(m, at).map(t => `the ${BOSSES[t].name}`).join(' and ');
+const FLIES: WarCardId[] = ['airwing', 'fortress', 'airship', ...barredCards(MapType.MOON, true)];
 const LAST = { say: 'Their last reserves', sub: 'Nothing comes after this' };
 
 export function battleOf(m: March): Operation | null {
   const at = stopOf(m);
   if (!at?.map || at.foe === undefined) return null;
-  const { map, stage } = at, moon = airless(map), seed = deriveSeed(m.seed, 400 + stage * ROWS + at.row);
+  const { map, stage } = at, moon = airless(map), seed = seedAt(m, at), bosses = bossesAt(m, at);
   const main: Kind = KINDS[at.foe], rnd = mulberry32(deriveSeed(seed, 1)), boss = at.kind === 'boss', capital = at.kind === 'capital';
   const others = KINDS.filter((k, i) => i !== at.foe && k.from <= (stage < 2 ? 0 : 1));
   const hard = at.kind === 'elite', count = capital ? 5 : boss || hard ? 4 : 3, fast = at.twist === 'haste';
   const alarm = m.alarm * (sworn(m, 'hunted') ? 1.15 : 1), sooner = sworn(m, 'hurry') ? 8 : 0;
-  const airship = !moon && rnd() < 0.5;
   const waves = Array.from({ length: count }, (_, n): Wave => {
     const kind = n % 2 && n < count - 1 ? others[Math.floor(rnd() * others.length)] : main;
     const purse = purseAt(stage) * (0.7 + 0.3 * n) * (hard ? 1.2 : 1) * alarm;
     const w: Wave = { after: n ? Math.max(10, (fast ? 15 : 30) - sooner) : 25, say: `${kind.say}`, sub: moon ? kind.moon ?? kind.sub : kind.sub, send: spend(kind, purse, rnd), ...(at.twist === 'storm' ? { weather: ['storm', 45] as Wave['weather'] } : {}) };
     if (n === count - 1 && !boss && !capital) Object.assign(w, LAST);
     // The boss comes with half an escort, and in the capital there are two of them, one after the other
-    const which = boss && n === 2 ? airship ? T.ZEPPELIN : T.LEVIATHAN : capital && n === 2 ? T.ZEPPELIN : capital && n === 4 ? T.LEVIATHAN : null;
+    const which = n === 2 ? bosses[0] : capital && n === 4 ? bosses[1] : undefined;
     if (which) {
-      w.after += 8;
+      w.after += 8; w.say = BOSSES[which].name; w.sub = 'And an escort';
       w.send = [{ type: which, hp: (boss ? BOSS_HP.gate : BOSS_HP[which]) * alarm }, ...spend(KINDS[0], purse * 0.4, rnd)];
     }
     return moon ? onMoon(w) : w;
@@ -248,12 +253,12 @@ export function fought(m: March, f: Fought): March {
 // ── What a battle leaves ────────────────────────────────────────────────────
 export type Spoil = { kind: 'card'; id: WarCardId } | { kind: 'cash'; n: number } | { kind: 'mend'; n: number } | { kind: 'men'; army: Veteran[]; text: string };
 const LEGENDS = (Object.keys(WAR_CARDS) as WarCardId[]).filter(id => WAR_CARDS[id].suit === 'legend');
-// Nothing is paid back for a breakthrough on the march, so Plunder would be a blank
-const COMMON = (Object.keys(WAR_CARDS) as WarCardId[]).filter(id => WAR_CARDS[id].suit !== 'legend' && id !== 'plunder');
+// Nothing is paid back for a breakthrough on the march, and there are no depots, so these two would be blanks
+const COMMON = (Object.keys(WAR_CARDS) as WarCardId[]).filter(id => WAR_CARDS[id].suit !== 'legend' && id !== 'plunder' && id !== 'quarter');
 /** Some cards do their work when they are played, and here they are played in every battle */
 export const cardText = (id: WarCardId) => ({
-  chest: 'Every battle starts with $400 more', reserve: 'A tank and two rifle squads join every battle', colossus: 'A super-heavy tank fights in every battle, and never marches with you',
-  airship: 'A Zeppelin of your own flies in every battle that has air', bonds: '+25% base income', armor: 'All your machines have 25% more HP',
+  chest: 'Every battle starts with $400 more', minefield: 'Ten mines lie across the middle in every battle', stormfront: 'Every battle that has air begins in a storm, and its lightning finds only them', reserve: 'A tank and two rifle squads join every battle', colossus: 'A super-heavy tank fights in every battle, and never marches with you',
+  airship: 'A Zeppelin of your own flies in every battle that has air', mole: 'An Iron Mole of your own digs in every battle', walker: 'A Storm Walker of your own walks in every battle', bonds: '+25% base income', armor: 'All your machines have 25% more HP',
 } as Partial<Record<WarCardId, string>>)[id] ?? WAR_CARDS[id].text;
 const RECRUITS: { army: Veteran[]; text: string }[] = [
   { army: crew(T.SOLDIER, 6, 3), text: 'Six veteran riflemen' }, { army: crew(T.TANK, 1, 3), text: 'A veteran tank' }, { army: [...crew(T.SNIPER, 1, 3), ...crew(T.MEDIC, 2)], text: 'A sniper and two medics' },

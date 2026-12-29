@@ -112,7 +112,7 @@ export const TARGETED_TYPES = new Set<UnitType>([
 // May `team` buy this, there? The HUD asks so a bad click does nothing; the sim
 // asks again because its answer is the one both lockstep peers agree on.
 export const canPlace = (team: Team, type: UnitType, pos?: { x: number; y: number }): boolean => {
-  if (type === UnitType.NAPALM || type === UnitType.LEVIATHAN || type === UnitType.ZEPPELIN) return false; // the airstrike's canister and the bosses: not for sale
+  if (type === UnitType.NAPALM || type === UnitType.LEVIATHAN || type === UnitType.ZEPPELIN || type === UnitType.MOLE || type === UnitType.WALKER) return false; // the airstrike's canister and the bosses: not for sale
   if (TARGETED_TYPES.has(type) !== !!pos) return false;
   const ownHalf = !pos || (team === Team.WEST ? pos.x <= 400 : pos.x >= 400);
   if (type === UnitType.BUNKER) return ownHalf;
@@ -283,6 +283,30 @@ export const UNIT_CONFIG = {
     colorWest: '#1e3a8a',
     colorEast: '#7f1d1d',
     isFlying: true,
+  },
+  [UnitType.MOLE]: {
+    cost: 700,
+    health: 2100,
+    damage: 6,
+    speed: 0.17,
+    range: 130,
+    attackSpeed: 12,
+    width: 52,
+    height: 30,
+    colorWest: '#1e3a8a',
+    colorEast: '#7f1d1d',
+  },
+  [UnitType.WALKER]: {
+    cost: 900,
+    health: 3200,
+    damage: 78,
+    speed: 0.16,
+    range: 185,
+    attackSpeed: 570,
+    width: 56,
+    height: 40,
+    colorWest: '#1e3a8a',
+    colorEast: '#7f1d1d',
   },
   [UnitType.MISSILE_STRIKE]: {
     cost: 125,
@@ -850,6 +874,8 @@ export const MOVE_CLASS: Partial<Record<UnitType, MoveClass>> = {
   [UnitType.ARTILLERY]: 'tracked',
   [UnitType.TESLA]: 'tracked',
   [UnitType.LEVIATHAN]: 'tracked',
+  [UnitType.MOLE]: 'tracked',
+  [UnitType.WALKER]: 'tracked',
   [UnitType.JEEP]: 'wheeled',
   [UnitType.TRANSPORT]: 'wheeled',
   [UnitType.ANTI_AIR]: 'wheeled',
@@ -870,6 +896,8 @@ const VISION_OVERRIDES: Partial<Record<UnitType, number>> = {
   [UnitType.GUNBOAT]: 170,
   [UnitType.LEVIATHAN]: 240,
   [UnitType.ZEPPELIN]: 260,
+  [UnitType.MOLE]: 170,
+  [UnitType.WALKER]: 240,
 };
 export const getVision = (t: UnitType): number =>
   VISION_OVERRIDES[t] ?? (getMoveClass(t) === 'foot' ? 110 : 140);
