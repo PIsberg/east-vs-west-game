@@ -27,7 +27,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [], fails = [], out = {};
   const check = (ok, what) => { if (!ok) fails.push(what); };
-  const PREFS = JSON.stringify({ playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'ctf', mapType: 'URBAN', cpuPersona: 'anna' });
+  const PREFS = JSON.stringify({ playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'flags', mapType: 'URBAN', cpuPersona: 'anna' });
   const open = async (query, log) => {
     const ctx = await b.createBrowserContext(), p = await ctx.newPage();
     p.setDefaultTimeout(60000);

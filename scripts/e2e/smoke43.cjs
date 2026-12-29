@@ -28,7 +28,7 @@ const fails = [];
   await p.setViewport({ width: 1280, height: 800 });
   await p.setRequestInterception(true);
   p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
-  const PREFS = { playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'ctf', mapType: 'WINTER', cpuPersona: 'ivan' };
+  const PREFS = { playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'flags', mapType: 'WINTER', cpuPersona: 'ivan' };
   await p.evaluateOnNewDocument(prefs => {
     if (localStorage.getItem('seeded')) return;
     const all = { seeded: '1', 'ewv-music': '0', 'ewv-fx': 'low', 'ewv-prefs': JSON.stringify(prefs) };

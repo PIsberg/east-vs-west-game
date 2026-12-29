@@ -38,10 +38,10 @@ const RAINY = 1; // with this seed the Countryside's first weather is rain
     await p.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
     const r = await p.evaluate(async () => {
       const first = __ewDebug.weatherNext;
-      const flags = __ewDebug.flagPosts?.() ?? __ewDebug.ctf?.flags ?? [];
+      const flags = __ewDebug.flagClock?.flags ?? [];
       // A man on one of them, and it is his
       if (flags.length) { __ewDebug.stance('WEST', 'hold'); __ewDebug.spawn('WEST', 'MEDIC', flags[0].x, flags[0].y); __ewDebug.fastForward(5); await new Promise(r => setTimeout(r, 400)); __ewDebug.fastForward(1); }
-      return { first, flags: flags.length, taken: (__ewDebug.flagPosts?.() ?? __ewDebug.ctf?.flags ?? []).filter(f => f.owner === 'WEST').length };
+      return { first, flags: flags.length, taken: (__ewDebug.flagClock?.flags ?? []).filter(f => f.owner === 'WEST').length };
     });
     await tab.close();
     return r;
@@ -51,7 +51,10 @@ const RAINY = 1; // with this seed the Countryside's first weather is rain
   check(out.flags.flags === 9 && out.flags.taken === 1, `Flags picked in the menu: ${JSON.stringify(out.flags)}, want nine and one taken`);
   out.both = await battle({ mapType: 'COUNTRYSIDE', gameMode: 'points' }, ['Flags', 'Asymmetric']);
   check(out.both.flags === 9, `Flags and Asymmetric picked in the menu: ${out.both.flags} flags`);
-  out.points = await battle({ mapType: 'COUNTRYSIDE', gameMode: 'ctf' }, ['Points']);
+  // What the menu saved when the nine flags were still called 'ctf'
+  out.saved = await battle({ mapType: 'COUNTRYSIDE', gameMode: 'ctf' }, []);
+  check(out.saved.flags === 9, `an old saved choice of the flags: ${out.saved.flags} flags`);
+  out.points = await battle({ mapType: 'COUNTRYSIDE', gameMode: 'flags' }, ['Points']);
   check(out.points.flags === 0, `Points picked after a battle for the flags: ${out.points.flags} flags left over`);
   check(out.points.first === 'rain', `the seed no longer rains on the Countryside (${out.points.first}): the two below prove nothing`);
   for (const map of ['The Moon', 'Winter']) {

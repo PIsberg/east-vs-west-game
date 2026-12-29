@@ -135,7 +135,7 @@ import {
   RUBBLE_HP,
   BUNKER_SELL_REFUND,
   GOLDMINE_BONUS,
-  CTF_DURATION_TICKS,
+  FLAGS_TICKS,
   FOW_CELL,
   FOW_W,
   FOW_H,
@@ -301,8 +301,8 @@ const MiniMap: React.FC<{
   flankCapsRef: React.MutableRefObject<CapturePoint[]>;
   depotsRef: React.MutableRefObject<Depot[]>;
   goldMinesRef: React.MutableRefObject<CapturePoint[]>;
-  ctfFlagsRef: React.MutableRefObject<CapturePoint[]>;
-  isCtf?: boolean;
+  flagGridRef: React.MutableRefObject<CapturePoint[]>;
+  isFlags?: boolean;
   camApiRef: React.MutableRefObject<CamApi | null>;
   compact?: boolean;
   cb?: boolean;
@@ -311,7 +311,7 @@ const MiniMap: React.FC<{
   fogViewer?: Team | null;
   fogOnRef?: React.MutableRefObject<boolean>;
   mapType?: MapType;
-}> = ({ unitsRef, terrainRef, smokesRef, trainRef, forceRef, landmarkRef, depotsRef, captureRef, flankCapsRef, goldMinesRef, ctfFlagsRef, isCtf, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
+}> = ({ unitsRef, terrainRef, smokesRef, trainRef, forceRef, landmarkRef, depotsRef, captureRef, flankCapsRef, goldMinesRef, flagGridRef, isFlags, camApiRef, compact, cb, fogGridRef, fogViewer, fogOnRef, mapType }) => {
   const cvRef = useRef<HTMLCanvasElement>(null);
   const W = compact ? 104 : 150;
   const H = compact ? 48 : 68;
@@ -410,8 +410,8 @@ const MiniMap: React.FC<{
         ctx.fill();
       }
 
-      // CTF shows its flag grid instead of the income-point board
-      for (const cap of (isCtf ? ctfFlagsRef.current : [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current])) {
+      // a battle for the flags shows its grid instead of the income-point board
+      for (const cap of (isFlags ? flagGridRef.current : [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current])) {
         ctx.strokeStyle = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastUi : cb ? '#e7e5e4' : '#fbbf24';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -427,7 +427,7 @@ const MiniMap: React.FC<{
         else ctx.strokeRect(mx(d.gx) - r, my(d.gy) - r, r * 2, r * 2);
       });
       // Goldmines get a solid gold core so they read differently from the flags
-      if (!isCtf) for (const m of goldMinesRef.current) {
+      if (!isFlags) for (const m of goldMinesRef.current) {
         ctx.fillStyle = '#fbbf24';
         ctx.fillRect(mx(m.x) - 1.4, my(m.y) - 1.4, 2.8, 2.8);
       }
@@ -622,13 +622,13 @@ interface GameCanvasProps {
   counterRules?: boolean;
   /** Which computer commanders mount assaults (assault.ts); every one unless told otherwise. */
   assaultBy?: Team[];
-  /** The gold train (goldTrain.ts). Off in challenges; CTF never runs it. */
+  /** The gold train (goldTrain.ts). Off in challenges, and never in a battle for the flags. */
   goldTrain?: boolean;
   /** The forces of nature (forces.ts). Off in challenges and boot camp. */
   forces?: boolean;
   /** The landmark (landmarks.ts). Off in challenges, special operations and boot camp. */
   landmarks?: boolean;
-  /** Men arrive at the flags a side holds (depots.ts). Off in challenges, operations, boot camp and CTF. */
+  /** Men arrive at the flags a side holds (depots.ts). Off in challenges, operations, boot camp and a battle for the flags. */
   depots?: boolean;
   cardQueue?: { team: Team; stage: number; index: number }[];
   clearCardQueue?: () => void;
@@ -784,7 +784,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   mapTypeRef.current = mapType;
   // The gold train (goldTrain.ts): sim state, in the checksum
   const trainOnRef = useRef(goldTrain);
-  trainOnRef.current = goldTrain && gameMode !== 'ctf';
+  trainOnRef.current = goldTrain && gameMode !== 'flags';
   const trainRef = useRef<GoldTrain | null>(null);
   const nextTrainRef = useRef(TRAIN_FIRST_TICKS);
   // The forces of nature (forces.ts): sim state too, on a stream of their own
@@ -796,7 +796,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   if (forceRngRef.current === null) forceRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_FORCE));
   // The flags as depots (depots.ts), top to bottom. Sim state
   const depotsOnRef = useRef(false);
-  depotsOnRef.current = depots && gameMode !== 'ctf';
+  depotsOnRef.current = depots && gameMode !== 'flags';
   const depotsRef = useRef<Depot[]>([]);
   const depotStatsRef = useRef({ [Team.WEST]: { came: 0, blown: 0 }, [Team.EAST]: { came: 0, blown: 0 } });
   // Chain reactions (wildfire.ts): the wind, and what is burning this tick. Sim state, on a stream of its own
@@ -809,7 +809,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const forceStatsRef = useRef({ came: 0, blows: 0, hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 } }); // __ewDebug only
   // The landmark (landmarks.ts): sim state, on a stream of its own. Null on a map without one, and on Winter, where it is the ice
   const landmarksOnRef = useRef(landmarks);
-  landmarksOnRef.current = landmarks && gameMode !== 'ctf';
+  landmarksOnRef.current = landmarks && gameMode !== 'flags';
   const landmarkRef = useRef<Landmark | null>(null);
   const landmarkRngRef = useRef<Rng | null>(null);
   const landmarkStatsRef = useRef({ hit: 0, killed: { [Team.WEST]: 0, [Team.EAST]: 0 }, holes: 0 }); // __ewDebug only
@@ -991,15 +991,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     { x: 310, y: CANVAS_HEIGHT - 84, radius: 40, owner: null, progress: 0, bonus: GOLDMINE_BONUS },
     { x: 490, y: HORIZON_Y + 84, radius: 40, owner: null, progress: 0, bonus: GOLDMINE_BONUS },
   ]);
-  // Capture the Flag: a 3×3 spread of flags REPLACES the income points in ctf
+  // Flags: a 3×3 spread of flags REPLACES the income points in that
   // mode (bonus 0 — flags pay nothing, they ARE the win). An uncontested unit
   // on a flag seizes it INSTANTLY; most flags at the clock wins, ties go to
   // overtime. Point-symmetric layout so neither side starts closer.
   // Set out by the terrain effect, not here: this mounts behind the menu, before
   // anybody has picked a mode. Built here, a battle for the flags that was chosen
   // in the menu had none, stood at 0-0 when the time was up, and never ended.
-  const ctfFlagsRef = useRef<CapturePoint[]>([]);
-  const ctfOvertimeRef = useRef(false);
+  const flagGridRef = useRef<CapturePoint[]>([]);
+  const flagsOvertimeRef = useRef(false);
   const cpuTimerRef = useRef({ [Team.WEST]: 0, [Team.EAST]: 0 });
   // The commander a lone human fights: nobody in hotseat, spectate or online
   const foe = (): GameState['foe'] => cpuRef.current.teams.length === 1 ? { team: cpuRef.current.teams[0], persona: cpuRef.current.persona, start: simSeedRef.current % 7 } : undefined;
@@ -1170,10 +1170,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (!gameOver) return;
     soundService.setRotorLoop(false);
     soundService.setRain(0);
-    // Close the timeline with the final standings (CTF charts flag tallies)
+    // Close the timeline with the final standings (a battle for the flags charts its tallies)
     const hp = gameModeRef.current === 'basehp';
-    const stand = (t: Team) => gameModeRef.current === 'ctf'
-      ? ctfFlagsRef.current.filter(f => f.owner === t).length
+    const stand = (t: Team) => gameModeRef.current === 'flags'
+      ? flagGridRef.current.filter(f => f.owner === t).length
       : hp ? baseHPRef.current[t] : scoreRef.current[t];
     scoreHistoryRef.current.push({
       t: simNow(),
@@ -1188,7 +1188,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (human) {
       const foe = human === Team.WEST ? Team.EAST : Team.WEST;
       const mode = gameModeRef.current;
-      const whole = mode === 'ctf' ? ctfFlagsRef.current.length || 9 : mode === 'basehp' ? wholeBase : WIN_SCORE;
+      const whole = mode === 'flags' ? flagGridRef.current.length || 9 : mode === 'basehp' ? wholeBase : WIN_SCORE;
       report = {
         won: gameOver === human, map: mapType, mode,
         durSec: fought,
@@ -1198,7 +1198,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         bestStreak: streakRef.current[human].best,
         heroKills: heroRef.current[human]?.kills ?? 0,
         wheelKills: wheelKillsRef.current[human],
-        foeProgress: mode === 'ctf' ? stand(foe) / whole : winProgress(foe),
+        foeProgress: mode === 'flags' ? stand(foe) / whole : winProgress(foe),
         ...(opRef.current ? { op: { stars: opRef.current.over?.stars ?? 0, why: opRef.current.over?.why ?? 'The headquarters has fallen', ...(opRef.current.op.endless ? { wave: opRef.current.run.wave } : {}),
           ...(opRef.current.op.march ? { march: { line: baseHPRef.current[Team.WEST], cash: moneyRef.current[Team.WEST], army: column() } } : {}) } } : {}),
       };
@@ -1358,7 +1358,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const gid = () => 't' + (tid++).toString(36);
     const trand = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_TERRAIN));
     // What the menu decides about the opening, and what the ground below asks about
-    ctfFlagsRef.current = gameMode !== 'ctf' ? [] : [160, 400, 640].flatMap(x => [HORIZON_Y + 70, (HORIZON_Y + CANVAS_HEIGHT) / 2, CANVAS_HEIGHT - 70].map(y =>
+    flagGridRef.current = gameMode !== 'flags' ? [] : [160, 400, 640].flatMap(x => [HORIZON_Y + 70, (HORIZON_Y + CANVAS_HEIGHT) / 2, CANVAS_HEIGHT - 70].map(y =>
       ({ x, y, radius: 38, owner: null, progress: 0, bonus: 0 })));
     if (tickCountRef.current === 0) nextWeatherRef.current = rollNextWeather(mapType, mulberry32(deriveSeed(simSeedRef.current, DOMAIN_WEATHER0))());
     const t: TerrainObject[] = [];
@@ -1385,7 +1385,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // The railway. On its own stream, so it leaves the rest of the map alone.
     const layRail = (options: (side: number) => Rail[]) => {
       const side = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_TRAIN))() < 0.5 ? 1 : -1;
-      const poles = gameModeRef.current === 'ctf' ? ctfFlagsRef.current : [captureRef.current, ...flankCapsRef.current];
+      const poles = gameModeRef.current === 'flags' ? flagGridRef.current : [captureRef.current, ...flankCapsRef.current];
       const rail = pickRail(options(side), poles);
       railRef.current = rail;
       t.push({ id: gid(), x: rail.x, y: CANVAS_HEIGHT / 2, type: 'rail', size: 0, rail });
@@ -1611,10 +1611,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           Math.abs(o.x - x) < (o.width || o.size * 2.6) / 2 + w2 + 26 &&
           Math.abs(o.y - y) < (o.height || o.size * 2.0) / 2 + h2 + 18)) return false;
         if (![y - h2, y, y + h2].every(yy => offRail(x, yy, w2 + 16))) return false;
-        // Never on a goldmine's or CTF flag's capture ring: a house there
+        // Never on a goldmine's or a flag's capture ring: a house there
         // swallows the line infantry sent to hold it (they garrison instead
         // of capturing)
-        if ([...goldMinesRef.current, ...ctfFlagsRef.current].some(m => Math.hypot(m.x - x, m.y - y) < m.radius + Math.max(w2, h2) + 16)) return false;
+        if ([...goldMinesRef.current, ...flagGridRef.current].some(m => Math.hypot(m.x - x, m.y - y) < m.radius + Math.max(w2, h2) + 16)) return false;
         return true;
       };
       // Preferred siting also keeps a house off a hillside and clear of any tree
@@ -1759,7 +1759,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // their own stream: the rest of the map stays the map it was.
     {
       const rnd = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_WOODS)), turned = HORIZON_Y + CANVAS_HEIGHT;
-      const poles = [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current, ...ctfFlagsRef.current];
+      const poles = [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current, ...flagGridRef.current];
       const clear = (x: number, y: number, room: number) => x > 60 && x < CANVAS_WIDTH - 60 && y > HORIZON_Y + 16 && y < CANVAS_HEIGHT - 14 && offRail(x, y, 26) &&
         !poles.some(c => Math.hypot(c.x - x, c.y - y) < c.radius + 8) &&
         !t.some(o => {
@@ -1856,9 +1856,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // a caller that runs many ticks in one go.
   const matchDecided = () => {
     if (gameOverRef.current || opRef.current?.over) return true;
-    if (gameModeRef.current === 'ctf') {
-      const held = (t: Team) => ctfFlagsRef.current.filter(f => f.owner === t).length;
-      return tickCountRef.current >= CTF_DURATION_TICKS && held(Team.WEST) !== held(Team.EAST);
+    if (gameModeRef.current === 'flags') {
+      const held = (t: Team) => flagGridRef.current.filter(f => f.owner === t).length;
+      return tickCountRef.current >= FLAGS_TICKS && held(Team.WEST) !== held(Team.EAST);
     }
     return winProgress(Team.WEST) >= 1 || winProgress(Team.EAST) >= 1;
   };
@@ -2168,7 +2168,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (offer?.until && now >= offer.until) playCard(team, offer.ids[0]);
     }
     if (!opRef.current && quiet > 600 && ![Team.WEST, Team.EAST].some(t => cardsRef.current[t].offer?.until)) {
-      const progress = gameModeRef.current === 'ctf' ? now / CTF_DURATION_TICKS
+      const progress = gameModeRef.current === 'flags' ? now / FLAGS_TICKS
         : Math.max(winProgress(Team.WEST), winProgress(Team.EAST));
       if (dealDue(stage, progress, now)) dealHands([Team.WEST, Team.EAST]);
       else if (quiet > 900 && woeDue(woeStageRef.current, progress, now)) dealHardChoice();
@@ -2764,7 +2764,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     mixS(stancesRef.current[Team.WEST]); mixS(stancesRef.current[Team.EAST]);
     const cap = (c: CapturePoint) => { mixS(c.owner ?? ''); mixF(c.progress); };
-    cap(captureRef.current); flankCapsRef.current.forEach(cap); goldMinesRef.current.forEach(cap); ctfFlagsRef.current.forEach(cap);
+    cap(captureRef.current); flankCapsRef.current.forEach(cap); goldMinesRef.current.forEach(cap); flagGridRef.current.forEach(cap);
     for (const un of unitsRef.current) {
       mixS(un.id); mixS(un.team); mixS(un.type);
       mixF(un.position.x); mixF(un.position.y);
@@ -3604,11 +3604,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // Capture points: uncontested ground presence flips them; holders earn
     // bonus income (center +50%, flank posts +12% each)
-    // CTF swaps the whole income-point board for its flag grid, and captures
+    // Flags swaps the whole income-point board for its grid, and captures
     // there are INSTANT: proximity is control. An uncontested unit standing on a
     // neutral or enemy flag flips it to its colour this very tick.
-    const isCtf = gameModeRef.current === 'ctf';
-    for (const cap of (isCtf ? ctfFlagsRef.current : [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current])) {
+    const isFlags = gameModeRef.current === 'flags';
+    for (const cap of (isFlags ? flagGridRef.current : [captureRef.current, ...flankCapsRef.current, ...goldMinesRef.current])) {
       let westIn = false, eastIn = false;
       for (const u of unitsRef.current) {
         if (u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM) continue;
@@ -3618,31 +3618,31 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (westIn && eastIn) break;
         }
       }
-      // CTF: slam progress to the cap so the flag turns over immediately; income
+      // Flags: slam progress to the cap so the flag turns over immediately; income
       // points still ramp. Contested (both present) or empty flags hold as-is —
       // a captured flag stays yours until an enemy walks onto it alone.
-      if (westIn && !eastIn) cap.progress = isCtf ? CAPTURE_TICKS : Math.min(CAPTURE_TICKS, cap.progress + 1);
-      else if (eastIn && !westIn) cap.progress = isCtf ? -CAPTURE_TICKS : Math.max(-CAPTURE_TICKS, cap.progress - 1);
+      if (westIn && !eastIn) cap.progress = isFlags ? CAPTURE_TICKS : Math.min(CAPTURE_TICKS, cap.progress + 1);
+      else if (eastIn && !westIn) cap.progress = isFlags ? -CAPTURE_TICKS : Math.max(-CAPTURE_TICKS, cap.progress - 1);
       const bonus = cap.bonus ?? 0.5;
       const isCenter = cap === captureRef.current;
-      const label = isCtf ? 'a flag' : isCenter ? 'the capture point' : goldMinesRef.current.includes(cap) ? 'a goldmine' : 'a flank post';
-      const gain = isCtf
-        ? () => ` (⚑ ${ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length}–${ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length})`
+      const label = isFlags ? 'a flag' : isCenter ? 'the capture point' : goldMinesRef.current.includes(cap) ? 'a goldmine' : 'a flank post';
+      const gain = isFlags
+        ? () => ` (⚑ ${flagGridRef.current.filter(f => f.owner === Team.WEST).length}–${flagGridRef.current.filter(f => f.owner === Team.EAST).length})`
         : () => ` (+${Math.round(bonus * 100)}% income)`;
-      if (cap.progress >= CAPTURE_TICKS && cap.owner !== Team.WEST) { cap.owner = Team.WEST; pushEvent('capture', `West ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.WEST); soundService.playSpawnSound(false, cap.x); if (isCenter) cue('flag', Team.WEST); }
-      else if (cap.progress <= -CAPTURE_TICKS && cap.owner !== Team.EAST) { cap.owner = Team.EAST; pushEvent('capture', `East ${isCtf ? 'takes' : 'holds'} ${label}${gain()}`, Team.EAST); soundService.playSpawnSound(true, cap.x); if (isCenter) cue('flag', Team.EAST); }
+      if (cap.progress >= CAPTURE_TICKS && cap.owner !== Team.WEST) { cap.owner = Team.WEST; pushEvent('capture', `West ${isFlags ? 'takes' : 'holds'} ${label}${gain()}`, Team.WEST); soundService.playSpawnSound(false, cap.x); if (isCenter) cue('flag', Team.WEST); }
+      else if (cap.progress <= -CAPTURE_TICKS && cap.owner !== Team.EAST) { cap.owner = Team.EAST; pushEvent('capture', `East ${isFlags ? 'takes' : 'holds'} ${label}${gain()}`, Team.EAST); soundService.playSpawnSound(true, cap.x); if (isCenter) cue('flag', Team.EAST); }
       if (cap.owner) moneyRef.current[cap.owner] += MONEY_PER_TICK * bonus;
     }
-    // CTF clock: most flags when time is up wins; a tie goes to overtime and
+    // Its clock: most flags when time is up wins; a tie goes to overtime and
     // the first flag LEAD ends it (checked every tick past the horn, so the
     // moment the board tips, it's over)
-    if (isCtf && !gameOverRef.current && tickCountRef.current >= CTF_DURATION_TICKS) {
-      const w = ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length;
-      const e = ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length;
+    if (isFlags && !gameOverRef.current && tickCountRef.current >= FLAGS_TICKS) {
+      const w = flagGridRef.current.filter(f => f.owner === Team.WEST).length;
+      const e = flagGridRef.current.filter(f => f.owner === Team.EAST).length;
       if (w !== e) {
         setGameOver(w > e ? Team.WEST : Team.EAST);
-      } else if (!ctfOvertimeRef.current) {
-        ctfOvertimeRef.current = true;
+      } else if (!flagsOvertimeRef.current) {
+        flagsOvertimeRef.current = true;
         pushEvent('command', `⚑ OVERTIME — ${w}–${e} at the horn: first flag lead wins!`);
       }
     }
@@ -6768,7 +6768,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // ── Match point / last stand ─────────────────────────────────────────────
     // Runs right after the only place score and base HP move. Sim state only
     // (refs + simNow), so both lockstep peers fire it on the same tick.
-    if (gameModeRef.current !== 'ctf' && !gameOverRef.current) {
+    if (gameModeRef.current !== 'flags' && !gameOverRef.current) {
       for (const team of [Team.WEST, Team.EAST]) {
         if (matchPointRef.current[team] != null || winProgress(team) < MATCH_POINT_FRAC) continue;
         const now = simNow();
@@ -6786,7 +6786,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // @lat: [[lat.md/game-loop#Game loop#Counter-offensives]]
     // ── Counter-offensive (counterOffensive.ts) ──────────────────────────────
     // Same place and same terms as match point: sim state only.
-    if (gameModeRef.current !== 'ctf') {
+    if (gameModeRef.current !== 'flags') {
       for (const team of [Team.WEST, Team.EAST]) {
         const stage = hqStage(winProgress(team === Team.WEST ? Team.EAST : Team.WEST));
         if (stage <= hqRef.current[team]) continue;
@@ -6795,7 +6795,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         pushEvent('matchpoint', `${teamName(team)} headquarters ${['', 'is hit', 'is burning', 'is in ruins'][stage]}`, team);
       }
     }
-    if (counterRulesRef.current && gameModeRef.current !== 'ctf' && !gameOverRef.current) {
+    if (counterRulesRef.current && gameModeRef.current !== 'flags' && !gameOverRef.current) {
       for (const team of [Team.WEST, Team.EAST]) {
         const foe = team === Team.WEST ? Team.EAST : Team.WEST;
         const state = counterRef.current[team];
@@ -7633,7 +7633,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       // Assaults: announced, gathered, sent in together (assault.ts)
       const attack = assaultRef.current[ME], nowTick = tickCountRef.current;
-      if (DIFF.assault && gameModeRef.current !== 'ctf' && (assaultByRef.current?.includes(ME) ?? true)) {
+      if (DIFF.assault && gameModeRef.current !== 'flags' && (assaultByRef.current?.includes(ME) ?? true)) {
         const rest = () => { attack.men.forEach(u => { u.muster = u.sent = undefined; }); assaultRef.current[ME] = idle(nowTick + DIFF.assault); };
         if (attack.phase === 'wait') {
           if (!attack.until) attack.until = DIFF.assault; // the first one needs an army
@@ -8088,12 +8088,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // 1. Force R3F re-render locally 60fps (for smooth movement)
     setFrame(f => f + 1);
 
-    // Timeline sample for the victory-screen graph (CTF charts flag tallies)
+    // Timeline sample for the victory-screen graph (a battle for the flags charts its tallies)
     // On the sim clock: a pause must not stretch the graph, nor 2x thin it out
     if (tickCountRef.current % 300 === 0) {
       const hp = gameModeRef.current === 'basehp';
-      const stand = (t: Team) => gameModeRef.current === 'ctf'
-        ? ctfFlagsRef.current.filter(f => f.owner === t).length
+      const stand = (t: Team) => gameModeRef.current === 'flags'
+        ? flagGridRef.current.filter(f => f.owner === t).length
         : hp ? baseHPRef.current[t] : scoreRef.current[t];
       scoreHistoryRef.current.push({
         t: simNow(),
@@ -8105,7 +8105,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     // 2. Throttle App/UI updates to 10fps (for score/money/performance)
     if (Date.now() - lastUiUpdateRef.current > 100) {
-      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, wind: flammable ? windRef.current : undefined, depots: depotsRef.current.length ? depotsRef.current.map(d => ({ ...d })) : undefined, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), ctf: gameModeRef.current === 'ctf' ? { west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length, east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((CTF_DURATION_TICKS - tickCountRef.current) / 60)), overtime: ctfOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, landmark: landmarkState(), train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0, doing: u.dig ? { up: 'on the surface', dive: 'digging in', under: 'underground', warn: 'coming up' }[u.dig.phase] : u.coil ? { charge: 'charging', full: 'coil lit', dark: 'coil dark' }[u.coil.phase] : undefined })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
+      onGameStateChange({ units: fogFilterUnits(), projectiles: projectilesRef.current, particles: particlesRef.current, score: scoreRef.current, money: moneyRef.current, weather: weatherRef.current, weatherNext: { type: nextWeatherRef.current, at: weatherTimerRef.current }, wind: flammable ? windRef.current : undefined, depots: depotsRef.current.length ? depotsRef.current.map(d => ({ ...d })) : undefined, events: eventsRef.current, captureOwner: captureRef.current.owner, flankOwners: flankCapsRef.current.map(f => f.owner), mineOwners: goldMinesRef.current.map(m => m.owner), flagClock: gameModeRef.current === 'flags' ? { west: flagGridRef.current.filter(f => f.owner === Team.WEST).length, east: flagGridRef.current.filter(f => f.owner === Team.EAST).length, timeLeftSec: Math.max(0, Math.ceil((FLAGS_TICKS - tickCountRef.current) / 60)), overtime: flagsOvertimeRef.current } : undefined, incomeLevel: { ...incomeLevelRef.current }, rally: { [Team.WEST]: { ...rallyRef.current[Team.WEST] }, [Team.EAST]: { ...rallyRef.current[Team.EAST] } }, airOpsReadyIn: { [Team.WEST]: Math.max(0, Math.ceil((airOpsRef.current[Team.WEST] - tickCountRef.current) / 60)), [Team.EAST]: Math.max(0, Math.ceil((airOpsRef.current[Team.EAST] - tickCountRef.current) / 60)) }, baseHP: baseHPRef.current, matchPoint: matchPointLatest(), pointsMult: counterRulesRef.current ? escalationRef.current : undefined, force: forceRef.current ? { kind: forceRef.current.kind, inSec: Math.max(0, Math.ceil((forceRef.current.live - tickCountRef.current) / (60 * GAME_TEMPO))), hp: forceRef.current.kind === 'kraken' ? Math.max(0, forceRef.current.hp / KRAKEN_HP) : undefined } : undefined, landmark: landmarkState(), train: trainRef.current ? { gold: goldLeft(trainRef.current), west: trainRef.current.taken[Team.WEST], east: trainRef.current.taken[Team.EAST] } : undefined, bosses: unitsRef.current.filter(u => isBoss(u.type) && u.health > 0).map(u => ({ id: u.id, type: u.type as BossType, team: u.team, hp: u.health / u.maxHealth, stage: u.bossStage ?? 0, doing: u.dig ? { up: 'on the surface', dive: 'digging in', under: 'underground', warn: 'coming up' }[u.dig.phase] : u.coil ? { charge: 'charging', full: 'coil lit', dark: 'coil dark' }[u.coil.phase] : undefined })), op: opState(), callout: calloutRef.current, wheelKills: { ...wheelKillsRef.current }, foe: foe(), cues: cuesRef.current, cards: cardsOnRef.current ? { [Team.WEST]: { ...cardsRef.current[Team.WEST] }, [Team.EAST]: { ...cardsRef.current[Team.EAST] } } : undefined, tick: tickCountRef.current, simNowMs: simNow() });
       lastUiUpdateRef.current = Date.now();
 
       // Spatial listener: where the camera looks and how close it is. tx is
@@ -8167,12 +8167,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         craters: () => cratersRef.current.map(cr => ({ x: Math.round(cr.x), y: Math.round(cr.y), size: Math.round(cr.size), natural: !!cr.natural })),
         captureOwner: captureRef.current.owner, // the centre flag
         goldmines: goldMinesRef.current.map(m => ({ x: m.x, y: m.y, owner: m.owner })),
-        ctf: gameModeRef.current === 'ctf' ? {
-          west: ctfFlagsRef.current.filter(f => f.owner === Team.WEST).length,
-          east: ctfFlagsRef.current.filter(f => f.owner === Team.EAST).length,
-          ticksLeft: Math.max(0, CTF_DURATION_TICKS - tickCountRef.current),
-          overtime: ctfOvertimeRef.current,
-          flags: ctfFlagsRef.current.map(f => ({ x: f.x, y: f.y, owner: f.owner })),
+        flagClock: gameModeRef.current === 'flags' ? {
+          west: flagGridRef.current.filter(f => f.owner === Team.WEST).length,
+          east: flagGridRef.current.filter(f => f.owner === Team.EAST).length,
+          ticksLeft: Math.max(0, FLAGS_TICKS - tickCountRef.current),
+          overtime: flagsOvertimeRef.current,
+          flags: flagGridRef.current.map(f => ({ x: f.x, y: f.y, owner: f.owner })),
         } : undefined,
         // Chain reactions: what can burn or go off, read now; light the nearest one; and
         // the wind, which a test may turn
@@ -8536,10 +8536,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         shake={shakeRef}
         shock={shockRef}
         fogGrid={fogOfWar && humanTeam ? fogRef.current[humanTeam] : undefined}
-        capture={gameMode === 'ctf' ? undefined : captureRef.current}
-        flanks={gameMode === 'ctf' ? undefined : flankCapsRef.current}
-        mines={gameMode === 'ctf' ? undefined : goldMinesRef.current}
-        ctfFlags={gameMode === 'ctf' ? ctfFlagsRef.current : undefined}
+        capture={gameMode === 'flags' ? undefined : captureRef.current}
+        flanks={gameMode === 'flags' ? undefined : flankCapsRef.current}
+        mines={gameMode === 'flags' ? undefined : goldMinesRef.current}
+        flagGrid={gameMode === 'flags' ? flagGridRef.current : undefined}
         depots={depotsRef.current}
         onUnitClick={handleUnitClick}
         selectTeam={humanTeam}
@@ -8618,7 +8618,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       </div>}
 
       {!seat && !gameOver && !held && <LandmarkChip map={mapType} state={landmarkState()} teams={localTeam ? [localTeam] : ([Team.WEST, Team.EAST] as Team[]).filter(t => !cpuTeams.includes(t))} onMark={markLandmark} compact={!!compact} cb={!!cb} />}
-      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} forceRef={forceRef} landmarkRef={landmarkRef} depotsRef={depotsRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} ctfFlagsRef={ctfFlagsRef} isCtf={gameMode === 'ctf'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
+      <MiniMap unitsRef={unitsRef} terrainRef={terrainRef} smokesRef={smokesRef} trainRef={trainRef} forceRef={forceRef} landmarkRef={landmarkRef} depotsRef={depotsRef} captureRef={captureRef} flankCapsRef={flankCapsRef} goldMinesRef={goldMinesRef} flagGridRef={flagGridRef} isFlags={gameMode === 'flags'} camApiRef={camApiRef} compact={compact} cb={cb} fogGridRef={fogRef} fogViewer={humanTeam} fogOnRef={fogOnRef} mapType={mapType} />
 
       {paused && !gameOver && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-[2px] pointer-events-none">

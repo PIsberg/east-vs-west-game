@@ -27,7 +27,7 @@ export const teamText = (team: Team, cb?: boolean) =>
  * those rules are on).
  */
 export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: boolean; cb: boolean }> = ({ gs, mode, compact, cb }) => {
-  if (mode === 'ctf') return null; // the flag clock is that mode's scoreboard
+  if (mode === 'flags') return null; // the flag clock is that mode's scoreboard
   const hp = mode === 'basehp';
   const value = (t: Team) => hp ? (gs.baseHP?.[t] ?? BASE_HP) : gs.score[t];
   const full = hp ? BASE_HP : WIN_SCORE;

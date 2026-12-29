@@ -318,10 +318,10 @@ export interface GameState {
   // field in the state (rally, weatherNext, unit stamps) compares against THIS.
   simNowMs?: number;
   // Capture the Flag: per-team flag tallies and the match clock (overtime at 0 when tied)
-  ctf?: { west: number; east: number; timeLeftSec: number; overtime: boolean };
+  flagClock?: { west: number; east: number; timeLeftSec: number; overtime: boolean };
 }
 
-export type GameMode = 'points' | 'basehp' | 'ctf';
+export type GameMode = 'points' | 'basehp' | 'flags';
 
 // Team command buffs (sim-clock ms timestamps — compare against GameState.simNowMs)
 export interface RallyState {

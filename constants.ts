@@ -54,7 +54,7 @@ export const BUNKER_SELL_REFUND = 0.5;
 // flag flips it to its colour on the spot (the mechanic lives in GameCanvas's
 // capture loop). Most flags when the clock runs out wins; a tie goes to
 // overtime (first flag lead ends it).
-export const CTF_DURATION_TICKS = 14400; // ~4 minutes of nominal sim
+export const FLAGS_TICKS = 14400; // ~4 minutes of nominal sim
 
 // Goldmines: two neutral dig sites, seeded per map (point-symmetric about the
 // field centre so neither side starts closer — placement lives in GameCanvas's

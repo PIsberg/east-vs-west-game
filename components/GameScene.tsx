@@ -76,7 +76,7 @@ interface GameSceneProps {
     capture?: CapturePoint;
     flanks?: CapturePoint[];
     mines?: CapturePoint[]; // goldmines — extra-income capture sites
-    ctfFlags?: CapturePoint[]; // Capture the Flag mode's flag grid
+    flagGrid?: CapturePoint[]; // Capture the Flag mode's flag grid
     depots?: Depot[]; // the flags as supply depots (depots.ts); empty while they are off
     onUnitClick?: (unit: Unit) => void;
     focusIds?: string[];
@@ -4311,7 +4311,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, depots, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -4447,7 +4447,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {capture && <CapturePoint3D cap={capture} />}
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
-                {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
+                {flagGrid?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
                 {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
                     <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
 

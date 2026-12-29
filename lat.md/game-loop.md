@@ -30,7 +30,7 @@ and hands the *other* side a free last-stand rally (`LAST_STAND_MS`).
 
 It only extends `rallyRef.until`: no money, no `readyAt`, so every existing
 rally multiplier and the HUD's RALLYING chip apply unchanged. `matchPointRef`
-holds the sim ms it fired per side (once per side per match, CTF excluded),
+holds the sim ms it fired per side (once per side per match, flag battles excluded),
 and both lockstep peers fire it on the same tick because it reads sim state
 only. The march's tension layer keys off it too. Covered by smoke24.
 
@@ -43,7 +43,7 @@ together under the rally surge. Late breakthroughs count double, then triple.
 The rules are pure functions in `counterOffensive.ts`; the tick applies them in
 the same place as [[game-loop#Match point]], and `counterRef` is part of the
 checksum. They exist because the first big fight used to decide every match.
-Off in challenges and CTF. Covered by smoke37; tune with
+Off in challenges and flag battles. Covered by smoke37; tune with
 `scripts/match-harness.cjs`, never by feel.
 
 ## The gold train
@@ -55,7 +55,7 @@ and foot traffic while it passes.
 The line and the numbers are pure functions in `goldTrain.ts`; the state is
 `trainRef`, part of the checksum. The track is a `rail` terrain object laid by
 [[map-system#Terrain generation]], which keeps everything else off it, and
-drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
+drawn by `components/Railway.tsx`. Off in challenges and flag battles. Covered by
 smoke38.
 
 ## Special operations

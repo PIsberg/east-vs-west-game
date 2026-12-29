@@ -48,7 +48,7 @@ const BASE = HOME + `?loop&netcode=${CODE}&netauto`;
   // cpuLevel hid its spawn panels. Identical prefs would mask both bugs.
   const PREFS = {
     host: { playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE' },
-    join: { playerSide: 'EAST', cpuLevel: 'normal', gameMode: 'ctf', mapType: 'WINTER' },
+    join: { playerSide: 'EAST', cpuLevel: 'normal', gameMode: 'flags', mapType: 'WINTER' },
   };
   const mkPage = async (role) => {
     const p = await b.newPage();

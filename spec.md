@@ -35,7 +35,7 @@ A new **Online** section on the splash menu alongside the existing mode options:
 
 ### 4.2 Lobby
 
-- The **host** owns all match settings: map, win mode (points / base HP / CTF), asymmetry (Classic/Asymmetric), fog of war, and which side (WEST/EAST) the host plays. The guest sees the settings live (read-only) and gets the other side.
+- The **host** owns all match settings: map, win mode (points / base HP / flags), asymmetry (Classic/Asymmetric), fog of war, and which side (WEST/EAST) the host plays. The guest sees the settings live (read-only) and gets the other side.
 - Both players press **Ready**; the match starts on a short 3-2-1 countdown once both are ready.
 - Either player can leave the lobby; the other is returned to a waiting/entry state with a message.
 
@@ -85,7 +85,7 @@ A new **Online** section on the splash menu alongside the existing mode options:
 | Weather rolls and timing | Audio, music intensity, shell shock |
 | Economy, income, capture points, supply drops | HUD state, minimap viewport, FX quality |
 | Air ops clock, abilities, mines, smokes, wrecks, craters | Fog-of-war *rendering* (each side renders own team's grid) |
-| Score, base HP, CTF flags, match end | Event feed rendering (content identical, display local) |
+| Score, base HP, flags, match end | Event feed rendering (content identical, display local) |
 
 ## 7. Compatibility & constraints
 
