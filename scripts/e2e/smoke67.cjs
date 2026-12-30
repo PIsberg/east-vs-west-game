@@ -106,42 +106,47 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     // How far a tank gets and how far a man, while nobody shells them
     __ewDebug.stance('WEST', 'advance');
     const far = type => { __ewDebug.flatten(); /* and no wreck to drive round */ __ewDebug.spawn('WEST', type, 60, 420); const a = of('WEST', type)[0].x; go(200); const z = of('WEST', type)[0].x; __ewDebug.kill('WEST'); go(5); return z - a; };
-    const quick = [far('TANK'), far('SOLDIER')]; await give('fuel'); r.fuel = [far('TANK') / quick[0], far('SOLDIER') / quick[1]];
+    const quick = [far('TANK'), far('SOLDIER')]; await give('fuel'); r.fuel = [far('TANK') / quick[0], far('SOLDIER') / quick[1]]; await give('boots'); r.boots = [far('TANK') / quick[0], far('SOLDIER') / quick[1]];
     __ewDebug.stance('WEST', 'hold');
     await tell(); let m = money(); await give('levy'); go(1); await tell(); r.levy = [money().WEST - m.WEST, money().EAST - m.EAST];
-    m = money(); await give('codebook'); go(1); await tell(); r.codebook = [money().WEST - m.WEST, money().EAST - m.EAST];
+    // The enemy earns more from now on, and nobody else
+    const earns = async () => { await tell(); const a = money(); go(1500); await tell(); return [money().WEST - a.WEST, money().EAST - a.EAST]; };
+    m = await earns(); await give('codebook'); const richer = await earns(); r.codebook = [richer[0] / m[0], richer[1] / m[1]];
     put('WEST', 'SOLDIER', 9, 60); put('WEST', 'TANK', 3, 110); put('EAST', 'SOLDIER', 9, 740); put('EAST', 'TANK', 3, 690); go(2);
     const hp = (t, type) => of(t, type).map(u => Math.round(u.health));
     const tank = hp('WEST', 'TANK')[0], man = hp('WEST', 'SOLDIER')[0];
     await give('sabotage'); r.sabotage = [hp('WEST', 'TANK')[0] / tank, hp('EAST', 'TANK')[0] / tank];
+    __ewDebug.spawn('WEST', 'TANK', 110, 400); r.sabotage.push(hp('WEST', 'TANK').at(-1) / tank);
     await give('fever'); r.fever = [hp('WEST', 'SOLDIER')[0] / man, hp('EAST', 'SOLDIER')[0] / man];
     __ewDebug.spawn('WEST', 'SOLDIER', 60, 400); r.fever.push(Math.min(...hp('WEST', 'SOLDIER')) / man); __ewDebug.kill('WEST', 'SOLDIER'); go(2);
     put('WEST', 'SOLDIER', 9, 60); go(2);
-    const kills = () => JSON.stringify([__ewDebug.hero, __ewDebug.stats?.WEST?.lost]); const k0 = kills(), e$ = money().EAST;
-    await give('desertion'); go(1); await tell(); r.desertion = [of('WEST', 'SOLDIER').length, of('EAST', 'SOLDIER').length, kills() === k0, money().EAST - e$];
     await give('roads'); go(1); const mines = __ewDebug.roster().filter(u => /^MINE/.test(u.type)); r.roads = [mines.length, mines.every(u => u.team === 'EAST' && u.x < 400 && u.x > 100)];
-    const east = of('EAST').length; await give('division'); go(1); r.division = of('EAST').length - east;
+    go(1300); r.roads.push(__ewDebug.roster().filter(u => /^MINE/.test(u.type)).length);
     await give('grounded'); go(1); await tell(); r.grounded = [__ewDebug.airOps.WEST, __ewDebug.airOps.EAST];
     const before = hp('WEST', 'SOLDIER').reduce((a, b) => a + b, 0) + hp('WEST', 'TANK').reduce((a, b) => a + b, 0);
-    __ewDebug.kill('EAST'); await give('spotted'); go(1000); r.spotted = 1 - (hp('WEST', 'SOLDIER').reduce((a, b) => a + b, 0) + hp('WEST', 'TANK').reduce((a, b) => a + b, 0)) / before;
+    __ewDebug.kill('EAST'); await give('spotted'); go(2450); /* two salvoes */ r.spotted = 1 - (hp('WEST', 'SOLDIER').reduce((a, b) => a + b, 0) + hp('WEST', 'TANK').reduce((a, b) => a + b, 0)) / before;
+    // The East's men, because shells fall on the West's by now
+    __ewDebug.kill('WEST'); go(200); put('WEST', 'SOLDIER', 9, 60); put('EAST', 'SOLDIER', 9, 740); go(2); await tell();
+    const kills = () => JSON.stringify([__ewDebug.hero, __ewDebug.stats?.EAST?.lost]); const k0 = kills(), w$ = money().WEST;
+    await give('desertion', 'EAST'); go(1); await tell(); r.desertion = [of('EAST', 'SOLDIER').length, of('WEST', 'SOLDIER').length, kills() === k0, money().WEST - w$]; go(1130); r.desertion.push(of('EAST', 'SOLDIER').length);
     // What lasts: the numbers the engine reads
-    const M = ids => __ewCards.cardMods(ids), z = M([]), all = M(['austerity', 'nomedals', 'damp', 'fuel', 'barrels', 'grounded', 'thin']);
-    r.mods = [all.income - z.income, all.bounty, all.footReload, all.machineSpeed, all.machineDamage, all.airRearm, __ewCards.squadOf(all), __ewCards.squadOf(M(['thin', 'conscription']))];
+    const M = ids => __ewCards.cardMods(ids), z = M([]), all = M(['levy', 'austerity', 'nomedals', 'boots', 'fuel', 'barrels', 'grounded', 'thin']);
+    r.mods = [z.refund, all.refund, all.income - z.income, all.bounty, all.footSpeed, all.machineSpeed, all.machineReload, all.machineDamage, all.airRearm, __ewCards.squadOf(all), __ewCards.squadOf(M(['thin', 'conscription']))];
     return r;
   });
   await p.close();
   const d = out.does, near = (a, b, e = 0.03) => Math.abs(a - b) <= e;
-  check(near(d.levy[0], -300, 12) && near(d.levy[1], 0, 12), `War Levy: ${d.levy}`);
-  check(near(d.codebook[0], 0, 12) && near(d.codebook[1], 300, 12), `Codebook Sold: ${d.codebook}`);
-  check(near(d.sabotage[0], 0.6) && d.sabotage[1] === 1, `Sabotage: ${d.sabotage}`);
+  check(near(d.levy[0], -400, 12) && near(d.levy[1], 0, 12), `War Levy: ${d.levy}`);
+  check(near(d.codebook[0], 1, 0.04) && near(d.codebook[1], 1.2, 0.05), `Codebook Sold, what we and they earn: ${d.codebook}`);
+  check(near(d.sabotage[0], 0.75) && d.sabotage[1] === 1 && near(d.sabotage[2], 0.75), `Sabotage, now, theirs, later: ${d.sabotage}`);
   check(near(d.fever[0], 0.8, 0.05) && d.fever[1] === 1 && near(d.fever[2], 0.8, 0.05), `Trench Fever, now, theirs, later: ${d.fever}`);
-  check(d.desertion[0] === 6 && d.desertion[1] === 9 && d.desertion[2] && d.desertion[3] < 12, `Desertion leaves 6 of 9 men, and is nobody's kill: ${d.desertion}`);
-  check(d.roads[0] === 8 && d.roads[1], `Mined Roads: ${d.roads}`);
-  check(d.division === 7, `Fresh Division: ${d.division} more`);
+  check(d.desertion[0] === 6 && d.desertion[1] === 9 && d.desertion[2] && d.desertion[3] < 12 && d.desertion[4] === 3, `Desertion leaves 6 of 9 men and takes 3 more in 15 s, and is nobody's kill: ${d.desertion}`);
+  check(d.roads[0] === 6 && d.roads[1] && d.roads[2] > 6 && d.roads[2] <= 9, `Mined Roads: ${d.roads}`);
   check(d.grounded[0] > 0 && d.grounded[1] === 0, `Grounded: ${d.grounded}`);
   check(d.spotted > 0.05, `Spotted took ${d.spotted} of them`);
-  check(near(d.fuel[0], 0.75) && near(d.fuel[1], 1), `Fuel Shortage: a tank and a man get ${d.fuel} as far`);
-  check([-0.2, 0.7, 1.2, 0.75, 0.8, 1.6, 2, 3].every((v, i) => near(d.mods[i], v, 0.001)), `what lasts: ${d.mods}`);
+  check(near(d.fuel[0], 0.75) && near(d.fuel[1], 1), `Supply Shortage: a tank and a man get ${d.fuel} as far`);
+  check(near(d.boots[0], 0.75) && near(d.boots[1], 0.75), `Worn Boots, on top of that: ${d.boots}`);
+  check([1, 0, -0.2, 0.7, 0.75, 0.75, 1.25, 0.7, 1.6, 2, 3].every((v, i) => near(d.mods[i], v, 0.001)), `what lasts: ${d.mods}`);
 
   // ── The computer: picks for itself, and buys thin, feverish squads ────────
   p = await open('hard');

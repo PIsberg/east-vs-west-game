@@ -32,9 +32,9 @@ export interface WarCard {
 // WAR_CARDS (the deck, the Long March's spoils) must never come upon one
 export type WoeId =
   | 'levy' | 'austerity' | 'nomedals' | 'codebook'
-  | 'desertion' | 'fever' | 'damp' | 'thin'
+  | 'desertion' | 'fever' | 'boots' | 'thin'
   | 'fuel' | 'barrels' | 'sabotage'
-  | 'grounded' | 'roads' | 'division' | 'spotted';
+  | 'grounded' | 'roads' | 'spotted';
 export type CardId = WarCardId | WoeId;
 
 export const WAR_CARDS: Record<WarCardId, WarCard> = {
@@ -83,6 +83,7 @@ export const STEEL_RAIN_TICKS = 975;  // 13s
 export const STEEL_RAIN = { shells: 3, damage: 45, radius: 38, spread: 34 };
 export const COLOSSUS_BOUNTY = 250;   // what bringing it down is worth
 export const CHEST_CASH = 400;
+export const ARMOR_HP = 1.25;
 export const BAILOUT_CREW = 2;
 export const QUARTER_LOADS = 2;       // more in each depot
 export const INCENDIARY = { reach: 45, own: 0.3 }; // how near a tree takes fire, and what fire does to one's own
@@ -97,6 +98,7 @@ export const MILITIA_TICKS = 750;     // 10s
 export interface CardMods {
   income: number;        // added to the income multiplier
   footReload: number;    // multiplies reload time
+  footSpeed: number;
   machineDamage: number;
   machineHp: number;
   groundSpeed: number;
@@ -105,7 +107,10 @@ export interface CardMods {
   veterans: boolean;
   hospital: boolean;
   bailout: boolean;
-  plunder: boolean;
+  refund: number;        // multiplies what a breakthrough pays back
+  leak: boolean;         // the enemy earns more
+  mined: boolean;
+  deserting: boolean;
   fortress: boolean;
   steelrain: boolean;
   quarter: boolean;
@@ -117,6 +122,7 @@ export interface CardMods {
   militia: boolean;
   footHp: number;
   machineSpeed: number;
+  machineReload: number; // multiplies reload time
   thin: boolean;         // a man short in every squad
   spotted: boolean;
 }
@@ -126,16 +132,20 @@ export const cardMods = (owned: CardId[]): CardMods => {
   const has = (id: CardId) => owned.includes(id);
   return {
     income: (has('bonds') ? 0.25 : 0) - (has('austerity') ? WOE.income : 0),
-    footReload: (has('drill') ? 0.82 : 1) * (has('damp') ? WOE.reload : 1),
+    footReload: has('drill') ? 0.82 : 1,
+    footSpeed: has('boots') ? WOE.boots : 1,
     machineDamage: (has('tungsten') ? 1.2 : 1) * (has('barrels') ? WOE.damage : 1),
-    machineHp: has('armor') ? 1.25 : 1,
+    machineHp: (has('armor') ? ARMOR_HP : 1) * (has('sabotage') ? WOE.sabotage : 1),
     groundSpeed: has('blitz') ? 1.15 : 1,
     airRearm: (has('airwing') ? 0.6 : 1) * (has('grounded') ? WOE.rearm : 1),
     extraRifleman: has('conscription'),
     veterans: has('cadre'),
     hospital: has('hospital'),
     bailout: has('bailout'),
-    plunder: has('plunder'),
+    refund: has('levy') ? 0 : has('plunder') ? 2 : 1,
+    leak: has('codebook'),
+    mined: has('roads'),
+    deserting: has('desertion'),
     fortress: has('fortress'),
     steelrain: has('steelrain'),
     quarter: has('quarter'),
@@ -147,6 +157,7 @@ export const cardMods = (owned: CardId[]): CardMods => {
     militia: has('militia'),
     footHp: has('fever') ? WOE.fever : 1,
     machineSpeed: has('fuel') ? WOE.fuel : 1,
+    machineReload: has('fuel') ? WOE.supply : 1,
     thin: has('thin'),
     spotted: has('spotted'),
   };
@@ -226,30 +237,30 @@ export const CPU_PICK_DELAY = 200;
 // whoever fights with tanks shrugs at a fever, whoever is broke at a levy.
 
 export const WOE = {
-  cash: 300, income: 0.2, bounty: 0.7,
-  fever: 0.8, reload: 1.2, desert: 3 /* every third man */,
-  fuel: 0.75, damage: 0.8, sabotage: 0.4,
-  rearm: 1.6, mines: 8, shells: 2250 /* every 30s */,
+  cash: 400, income: 0.2, leak: 0.2, bounty: 0.7,
+  fever: 0.8, boots: 0.75, desert: 3 /* every third man */, desertEvery: 375 /* 5s */,
+  fuel: 0.75, supply: 1.25, damage: 0.7, sabotage: 0.75,
+  rearm: 1.6, mines: 6, mineEvery: 600 /* 8s */, minesMax: 14,
+  shells: 1350 /* every 18s */,
 } as const;
 
 /** Where it hurts. A hand holds three cards from three of these. */
 export type WoeField = 'money' | 'men' | 'machines' | 'front';
 export const WOES: Record<WoeId, WarCard & { field: WoeField }> = {
-  levy:      { id: 'levy', field: 'money', name: 'War Levy', icon: '🧾', suit: 'woe', text: '$300 is due now. What you do not have, you owe' },
+  levy:      { id: 'levy', field: 'money', name: 'War Levy', icon: '🧾', suit: 'woe', text: '$400 is due now, and breakthroughs pay nothing back' },
   austerity: { id: 'austerity', field: 'money', name: 'Empty Treasury', icon: '📉', suit: 'woe', text: '20% less base income for the rest of the war' },
   nomedals:  { id: 'nomedals', field: 'money', name: 'No Medals', icon: '🥀', suit: 'woe', text: 'Every kill pays 30% less' },
-  codebook:  { id: 'codebook', field: 'money', name: 'Codebook Sold', icon: '📕', suit: 'woe', text: 'The enemy gets $300, right now' },
-  desertion: { id: 'desertion', field: 'men', name: 'Desertion', icon: '🏃', suit: 'woe', text: 'Every third man on foot goes home, now' },
+  codebook:  { id: 'codebook', field: 'money', name: 'Codebook Sold', icon: '📕', suit: 'woe', text: 'The enemy earns 20% more base income for the rest of the war' },
+  desertion: { id: 'desertion', field: 'men', name: 'Desertion', icon: '🏃', suit: 'woe', text: 'Every third man on foot goes home now, and one more every 5s' },
   fever:     { id: 'fever', field: 'men', name: 'Trench Fever', icon: '🤒', suit: 'woe', text: 'Your foot troops lose 20% HP, now and later' },
-  damp:      { id: 'damp', field: 'men', name: 'Damp Powder', icon: '💧', suit: 'woe', text: 'Foot troops reload 20% slower' },
+  boots:     { id: 'boots', field: 'men', name: 'Worn Boots', icon: '🥾', suit: 'woe', text: 'Foot troops march 25% slower' },
   thin:      { id: 'thin', field: 'men', name: 'Thin Ranks', icon: '👥', suit: 'woe', text: 'Rifle squads march a man short, at the same price' },
-  fuel:      { id: 'fuel', field: 'machines', name: 'Fuel Shortage', icon: '⛽', suit: 'woe', text: 'Your machines drive 25% slower' },
-  barrels:   { id: 'barrels', field: 'machines', name: 'Worn Barrels', icon: '🪫', suit: 'woe', text: 'Your machines hit 20% weaker' },
-  sabotage:  { id: 'sabotage', field: 'machines', name: 'Sabotage', icon: '🧨', suit: 'woe', text: 'Every machine you have loses 40% of its health, now' },
+  fuel:      { id: 'fuel', field: 'machines', name: 'Supply Shortage', icon: '⛽', suit: 'woe', text: 'Your machines drive and reload 25% slower' },
+  barrels:   { id: 'barrels', field: 'machines', name: 'Worn Barrels', icon: '🪫', suit: 'woe', text: 'Your machines hit 30% weaker' },
+  sabotage:  { id: 'sabotage', field: 'machines', name: 'Sabotage', icon: '🧨', suit: 'woe', text: 'Your machines lose 25% HP, now and later' },
   grounded:  { id: 'grounded', field: 'front', name: 'Grounded', icon: '🛬', suit: 'woe', text: 'Air Command starts rearming now, and takes 60% longer from here on' },
-  roads:     { id: 'roads', field: 'front', name: 'Mined Roads', icon: '🚧', suit: 'woe', text: 'Eight enemy mines lie in your half, now' },
-  division:  { id: 'division', field: 'front', name: 'Fresh Division', icon: '🚩', suit: 'woe', text: 'The enemy gets a tank and two rifle squads, now' },
-  spotted:   { id: 'spotted', field: 'front', name: 'Spotted', icon: '🔭', suit: 'woe', text: 'Enemy shells fall on your thickest crowd every 30s' },
+  roads:     { id: 'roads', field: 'front', name: 'Mined Roads', icon: '🚧', suit: 'woe', text: 'Six enemy mines lie in your half, and every 8s one more' },
+  spotted:   { id: 'spotted', field: 'front', name: 'Spotted', icon: '🔭', suit: 'woe', text: 'Enemy shells fall on your thickest crowd every 18s' },
 };
 export const isWoe = (id: string): id is WoeId => id in WOES;
 export const cardOf = (id: string): WarCard => isWoe(id) ? WOES[id] : WAR_CARDS[id as WarCardId];
@@ -298,21 +309,20 @@ export const woePick = (seed: number, team: Team, n: number, offer: WoeId[], sma
   const foot = army.filter(isSuppressible).length, machines = army.filter(isMechanical).length, left = n === 0 ? 1 : 0.7; // what lasts hurts less the later it comes
   const pain = (id: WoeId): number => {
     switch (id) {
-      case 'levy': return money > 500 ? 0.8 : 1.1;
-      case 'codebook': return 1.1;
+      case 'levy': return money > 500 ? 1 : 1.4;
+      case 'codebook': return 1.5 * left;
       case 'austerity': return 1.5 * left;
       case 'nomedals': return 1.2 * left;
-      case 'desertion': return foot * 0.09;
+      case 'desertion': return 0.6 * left + foot * 0.07;
       case 'fever': return (0.6 + foot * 0.06) * left;
-      case 'damp': return (0.5 + foot * 0.05) * left;
+      case 'boots': return (0.7 + foot * 0.07) * left;
       case 'thin': return 1.3 * left;
-      case 'fuel': return (0.3 + machines * 0.08) * left;
-      case 'barrels': return (0.5 + machines * 0.12) * left;
-      case 'sabotage': return machines * 0.16;
+      case 'fuel': return (0.4 + machines * 0.12) * left;
+      case 'barrels': return (0.5 + machines * 0.16) * left;
+      case 'sabotage': return (0.4 + machines * 0.16) * left;
       case 'grounded': return 0.7 * left;
-      case 'roads': return 0.7;
-      case 'division': return army.length < 8 ? 1.6 : 1.1;
-      case 'spotted': return 1.1 * left;
+      case 'roads': return 1.2 * left;
+      case 'spotted': return 2 * left;
     }
   };
   const scored = offer.map(id => pain(id) * (0.8 + rng() * 0.4));

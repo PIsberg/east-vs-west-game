@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import {
-  cardOf, dealWoes, isWoe, squadOf, WOE, WOE_ANSWER, WOE_STAGE, woeDue, woePick, type CardId,
+  ARMOR_HP, cardOf, dealWoes, isWoe, squadOf, WOE, WOE_ANSWER, WOE_STAGE, woeDue, woePick, type CardId,
   barredCards, GRENADIERS, INCENDIARY, MILITIA_TICKS, MINE_LINE, QUARTER_LOADS, STORM_FRONT, TRENCH, cardMods, dealDue, dealCards, cpuPick, DEALS, CPU_PICK_DELAY, COLOSSUS, COLOSSUS_BOUNTY, CHEST_CASH,
   BAILOUT_CREW, FORTRESS_TICKS, STEEL_RAIN_TICKS, STEEL_RAIN, type WarCardId, type CardMods,
 } from '../warCards';
@@ -877,7 +877,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const woeStageRef = useRef(0);        // and hard choices
   const cardDealTickRef = useRef(-1e9); // tick the last one of either opened
   const cardClockRef = useRef({         // next run of the repeating legends
-    [Team.WEST]: { fortress: 0, rain: 0, militia: 0, spotted: 0 }, [Team.EAST]: { fortress: 0, rain: 0, militia: 0, spotted: 0 },
+    [Team.WEST]: { fortress: 0, rain: 0, militia: 0, spotted: 0, mine: 0, desert: 0 }, [Team.EAST]: { fortress: 0, rain: 0, militia: 0, spotted: 0, mine: 0, desert: 0 },
   });
 
   // Roster locks: a campaign's or a daily's, and what this battlefield has no use for
@@ -2070,6 +2070,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   };
 
+  // Who may run away from the war, and how he goes: nobody's kill
+  const deserters = (team: Team) => unitsRef.current.filter(u => u.team === team && u.health > 0 && !u.boarded && !u.byHand && !u.banner && isSuppressible(u.type));
+  const desert = (u: Unit) => {
+    u.scored = true; u.health = 0;
+    for (let k = 0; k < 5; k++) particlesRef.current.push({ id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 10, y: u.position.y + (Math.random() - 0.5) * 6 }, velocity: { x: (u.team === Team.WEST ? -1 : 1) * Math.random() * 1.2, y: 0 }, drag: 0.94, life: 30 + Math.random() * 20, color: '#d6d3d1', size: 5 + Math.random() * 4, alt: 4, altVel: 0.2 });
+  };
+
+  // An enemy mine on a side's way to the front, dry and off the railway; `at` is how far down the field, 0 to 1
+  const mineRoad = (team: Team, at: number, men: boolean) => {
+    const y = HORIZON_Y + 28 + at * (CANVAS_HEIGHT - HORIZON_Y - 56), s = team === Team.WEST ? 1 : -1;
+    let x = CANVAS_WIDTH / 2 - s * (95 + srand() * 150);
+    for (let k = 0; k < 8 && (wetAt(x, y) || inGulf(x, y) || (railRef.current && Math.abs(railX(railRef.current, y) - x) < 20)); k++) x -= s * 14;
+    spawnUnit(team === Team.WEST ? Team.EAST : Team.WEST, men ? UnitType.MINE_PERSONAL : UnitType.MINE_TANK, { absolutePos: { x, y }, free: true });
+  };
+
   // Put a card into play. Runs inside the tick only (input pipeline, the CPU's
   // pick, or a deal nobody answered), so both lockstep peers do it together.
   const playCard = (team: Team, id: CardId) => {
@@ -2082,40 +2097,31 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const edge = team === Team.WEST ? 30 : CANVAS_WIDTH - 30;
     if (id === 'chest') moneyRef.current[team] += CHEST_CASH;
     const foe = team === Team.WEST ? Team.EAST : Team.WEST;
-    if (id === 'armor' || id === 'fever') {
-      const k = id === 'armor' ? cardModsRef.current[team].machineHp : WOE.fever, whom = id === 'armor' ? isMechanical : isSuppressible;
+    if (id === 'armor' || id === 'fever' || id === 'sabotage') {
+      const k = id === 'armor' ? ARMOR_HP : id === 'fever' ? WOE.fever : WOE.sabotage, whom = id === 'fever' ? isSuppressible : isMechanical;
       for (const u of unitsRef.current) {
         if (u.team !== team || !whom(u.type)) continue;
         u.hpMult = (u.hpMult ?? 1) * k;
         u.maxHealth *= k; u.health *= k;
+        if (id === 'sabotage') fireball(u.position.x, u.position.y, 7);
       }
     }
-    if (id === 'reserve' || id === 'division') {
-      const whose = id === 'reserve' ? team : foe;
-      spawnUnit(whose, UnitType.TANK);
+    if (id === 'reserve') {
+      spawnUnit(team, UnitType.TANK);
       for (const lane of ['top', 'bot'] as const) {
         const squadId = simId();
-        for (let i = 0; i < 3; i++) spawnUnit(whose, UnitType.SOLDIER, { squadId, lane });
+        for (let i = 0; i < 3; i++) spawnUnit(team, UnitType.SOLDIER, { squadId, lane });
       }
     }
     if (id === 'levy') moneyRef.current[team] -= WOE.cash;
-    if (id === 'codebook') moneyRef.current[foe] += WOE.cash;
-    if (id === 'sabotage') for (const u of unitsRef.current) if (u.team === team && isMechanical(u.type) && u.health > 0) {
-      u.health *= 1 - WOE.sabotage;
-      fireball(u.position.x, u.position.y, 7);
+    if (id === 'desertion') {
+      deserters(team).forEach((u, i) => { if (i % WOE.desert === 0) desert(u); });
+      cardClockRef.current[team].desert = now + WOE.desertEvery;
     }
-    if (id === 'desertion') unitsRef.current.filter(u => u.team === team && u.health > 0 && !u.boarded && !u.byHand && isSuppressible(u.type)).forEach((u, i) => {
-      if (i % WOE.desert) return;
-      u.scored = true; u.health = 0; // gone, but nobody's kill
-      for (let k = 0; k < 5; k++) particlesRef.current.push({ id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 10, y: u.position.y + (Math.random() - 0.5) * 6 }, velocity: { x: (team === Team.WEST ? -1 : 1) * Math.random() * 1.2, y: 0 }, drag: 0.94, life: 30 + Math.random() * 20, color: '#d6d3d1', size: 5 + Math.random() * 4, alt: 4, altVel: 0.2 });
-    });
     if (id === 'grounded') airOpsRef.current[team] = Math.max(airOpsRef.current[team], now + Math.round(AIR_OPS_COOLDOWN_TICKS * cardModsRef.current[team].airRearm));
-    if (id === 'roads') for (let i = 0; i < WOE.mines; i++) {
-      // On the way to the front, one in every lane, dry and off the railway
-      const y = HORIZON_Y + 28 + i * (CANVAS_HEIGHT - HORIZON_Y - 56) / (WOE.mines - 1), s = team === Team.WEST ? 1 : -1;
-      let x = CANVAS_WIDTH / 2 - s * (95 + srand() * 150);
-      for (let k = 0; k < 8 && (wetAt(x, y) || inGulf(x, y) || (railRef.current && Math.abs(railX(railRef.current, y) - x) < 20)); k++) x -= s * 14;
-      spawnUnit(foe, i % 2 ? UnitType.MINE_PERSONAL : UnitType.MINE_TANK, { absolutePos: { x, y }, free: true });
+    if (id === 'roads') {
+      for (let i = 0; i < WOE.mines; i++) mineRoad(team, i / (WOE.mines - 1), i % 2 > 0);
+      cardClockRef.current[team].mine = now + WOE.mineEvery;
     }
     if (id === 'spotted') cardClockRef.current[team].spotted = now + 450;
     if (id === 'colossus') {
@@ -2198,7 +2204,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const offer = cardsRef.current[team].offer;
       if (offer?.until && now >= offer.until) playCard(team, offer.ids[0]);
     }
-    if (!opRef.current && quiet > 600 && ![Team.WEST, Team.EAST].some(t => cardsRef.current[t].offer?.until)) {
+    if (cardsOnRef.current && !opRef.current && quiet > 600 && ![Team.WEST, Team.EAST].some(t => cardsRef.current[t].offer?.until)) {
       const progress = gameModeRef.current === 'flags' ? now / FLAGS_TICKS
         : Math.max(gameModeRef.current === 'ctf' ? now / CTF.ticks : 0, winProgress(Team.WEST), winProgress(Team.EAST));
       if (dealDue(stage, progress, now)) dealHands([Team.WEST, Team.EAST]);
@@ -2237,6 +2243,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const at = thickestCluster(foe);
         clock.rain = now + (at ? STEEL_RAIN_TICKS : 120);
         if (at) shells(team, at);
+      }
+      if (m.deserting && now >= clock.desert) {
+        clock.desert = now + WOE.desertEvery;
+        const men = deserters(team);
+        if (men.length) desert(men[Math.floor(srand() * men.length)]);
+      }
+      if (m.mined && now >= clock.mine) {
+        clock.mine = now + WOE.mineEvery;
+        const lying = unitsRef.current.filter(u => u.team === foe && (u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK) && (u.position.x < CANVAS_WIDTH / 2) === (team === Team.WEST)).length;
+        if (lying < WOE.minesMax) mineRoad(team, srand(), srand() < 0.5);
       }
       if (m.spotted && now >= clock.spotted) {
         const at = thickestCluster(team);
@@ -3642,10 +3658,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (briefing) callout(3, briefing.title, briefing.sub);
       cue('open');
     }
-    if (cardsOnRef.current && !gameOverRef.current) tickCards();
+    if (!gameOverRef.current) tickCards(); // deals only if War Cards are on, but whoever holds one (the harness hands them out) gets what it does
 
     for (const t of [Team.WEST, Team.EAST]) {
-      moneyRef.current[t] += MONEY_PER_TICK * (opRef.current?.op.income ?? 1) * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income);
+      moneyRef.current[t] += MONEY_PER_TICK * (opRef.current?.op.income ?? 1) * (1 + INCOME_UPGRADE_BONUS * incomeLevelRef.current[t] + cardModsRef.current[t].income + (cardModsRef.current[t === Team.WEST ? Team.EAST : Team.WEST].leak ? WOE.leak : 0));
     }
 
     // Rally status computed once per tick, read in the unit loop
@@ -4820,7 +4836,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // On the march he has gone ahead: there again in the next battle, so not paid for
         const ahead = !!opRef.current?.op.march && unit.team === Team.WEST;
         if (ahead) aheadRef.current.push(...[unit, ...(unit.passengers ?? [])].map(u => ({ type: u.type, kills: u.kills ?? 0 })));
-        const refund = ahead ? 0 : Math.floor(UNIT_CONFIG[unit.type].cost / share * (cardModsRef.current[unit.team].plunder ? 1 : 0.5));
+        const refund = ahead ? 0 : Math.floor(UNIT_CONFIG[unit.type].cost / share * 0.5 * cardModsRef.current[unit.team].refund);
         const spared = !!opRef.current && unit.team === Team.WEST; // nothing over there to damage
         if (gameModeRef.current === 'basehp') {
           const defender = unit.team === Team.WEST ? Team.EAST : Team.WEST;
@@ -6128,8 +6144,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (unit.banner) { moveX *= CTF.pace; moveY *= CTF.pace; }
         // Doctrine speed delta (asymmetric mode) — same commit point as rally
         if (unit.speedMult) { moveX *= unit.speedMult; moveY *= unit.speedMult; }
-        if (!config.isFlying) { // Blitz Orders, Fuel Shortage
-          const k = cardModsRef.current[unit.team].groundSpeed * (isVehicle ? cardModsRef.current[unit.team].machineSpeed : 1);
+        if (!config.isFlying) { // Blitz Orders, Supply Shortage, Worn Boots
+          const k = cardModsRef.current[unit.team].groundSpeed * (isVehicle ? cardModsRef.current[unit.team].machineSpeed : cardModsRef.current[unit.team].footSpeed);
           if (k !== 1) { moveX *= k; moveY *= k; }
         }
         if (lowGravity && !config.isFlying) { const k = STRIDE[moveClass]; moveX *= k; moveY *= k; }
@@ -6397,7 +6413,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const vetMult = (1 + 0.1 * (unit.veterancy || 0)) * (1 + BUNKER_GARRISON_DAMAGE * manned) *
           (isMechanical(unit.type) ? cards.machineDamage : 1) * (unit.colossus ? COLOSSUS.damage : 1);
         const vetReload = (1 - 0.06 * (unit.veterancy || 0)) * (1 - BUNKER_GARRISON_RELOAD * manned) *
-          (isSuppressible(unit.type) ? cards.footReload : 1); // veterans reload up to 18% faster
+          (isSuppressible(unit.type) ? cards.footReload : isMechanical(unit.type) ? cards.machineReload : 1); // veterans reload up to 18% faster
 
         if (sights) {
           const { mark, range: reach } = sights;
