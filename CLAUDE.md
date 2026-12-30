@@ -309,7 +309,9 @@ The APC deploys its squad on contact (`APC_DEPLOY_RANGE`/`APC_DEPLOY_HP`, sets `
 
 Two rules that are easy to undo: **men step aside for a vehicle, never the other way round** (separation skips foot units when the unit is a vehicle: three soldiers used to shove a jeep at eight times its speed and hold it against the map edge), and whoever needs a bridge turns toward it 16 px before the water, not at its edge (at 5 px the push off the bank switched the rule off again, and vehicles trod on the spot).
 
-Movement is regression-tested by smoke17: seeded CPU-vs-CPU battles through `fastForward`, counting windows of 880 ticks in which a vehicle went nowhere ("wedged"). 0.3% on its four grounds, 6.6% without the two rules above. Use `__ewDebug.roster()` for such probes: it reads the field now, `unitList` is from the last UI tick.
+Houses keep `BANK_LANE` off the water (both placement loops in the terrain effect): whoever looks for a bridge walks along the bank, and a wall in that lane or at the bridgehead stops him for good. No steering rule helps there, because the river rule holds his course.
+
+Movement is regression-tested by smoke17: seeded CPU-vs-CPU battles through `fastForward`, counting windows of 880 ticks in which a vehicle went nowhere ("wedged"). 0.3% on its four grounds, 6.6% without the two rules above. It also sends a tank from every row across four grounds that used to have such a house. Use `__ewDebug.roster()` for such probes: it reads the field now, `unitList` is from the last UI tick.
 
 ### Adding a new unit type
 

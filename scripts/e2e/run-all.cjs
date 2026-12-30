@@ -20,7 +20,7 @@
  * (smoke10), hotkeys + stat tooltips (smoke12), viewport bracket + weather
  * forecast (smoke13), minimap click-to-pan + volume slider (smoke14),
  * FX auto-detection (smoke15), challenges incl. handicap + completion
- * (smoke16), unit movement — obstacle avoidance + APC deployment (smoke17),
+ * (smoke16), unit movement — obstacle avoidance, houses off the road + APC deployment (smoke17),
  * suppression — fires, foot units only, wears off (smoke18), the Winter
  * frozen river — infantry cross the ice, armor doesn't, gunboats vetoed,
  * no rain (smoke19), vehicle wrecks — appear, cap, decay, despawn (smoke20),

@@ -1382,6 +1382,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       t.push({ id: gid(), x: seg.x, y: by, type: 'bridge', size: 0, width: w, height: 40 });
     };
 
+    // Whoever looks for a bridge walks along the bank, 16 px off the water: no house may
+    // stand in that lane, nor at the head of the bridge, or he treads on the spot there
+    const BANK_LANE = 34;
+
     // The railway. On its own stream, so it leaves the rest of the map alone.
     const layRail = (options: (side: number) => Rail[]) => {
       const side = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_TRAIN))() < 0.5 ? 1 : -1;
@@ -1471,6 +1475,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const x = xMin + trand() * (xMax - xMin);
           const y = HORIZON_Y + 22 + trand() * (CANVAS_HEIGHT - HORIZON_Y - 44);
           const size = 18 + trand() * 22;
+          if (Math.abs(x - wallX) - size * 1.3 < 20 + BANK_LANE) continue;
           if (!avoidCheck(x, y, size, wallSegs, 34) && offRail(x, y, size * 1.3 + 16) && !t.some(o => o.type === 'building' && Math.sqrt((o.x - x) ** 2 + (o.y - y) ** 2) < size + (o.size || 0) + 84))
             { t.push({ id: gid(), x, y, type: 'building', size, width: size * 2.6, height: size * 2.0 }); return; }
         }
@@ -1600,12 +1605,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const riverSegs = t.filter(o => o.type === 'river');
       const xMinBand = CANVAS_WIDTH * 0.28, xMaxBand = CANVAS_WIDTH * 0.72;
       const bandTop = HORIZON_Y + 40, bandH = CANVAS_HEIGHT - HORIZON_Y - 80;
-      // A house can't sit on water, a bridge or another building. It CAN sit on
+      // A house can't sit on water, its bank, a bridge or another building. It CAN sit on
       // open ground near a dune — checking hills too let a dune-heavy map (Desert)
       // reject every spot and place zero strongpoints. Water/building clearance is
       // the only hard rule.
       const clearFor = (x: number, y: number, w2: number, h2: number) => {
-        if (riverSegs.some(s => Math.abs(s.x - x) < (s.width ?? 40) / 2 + w2 + 8 && Math.abs(s.y - y) < (s.height ?? 22) / 2 + h2 + 8)) return false;
+        if (riverSegs.some(s => Math.abs(s.x - x) < (s.width ?? 40) / 2 + w2 + BANK_LANE && Math.abs(s.y - y) < (s.height ?? 22) / 2 + h2 + 8)) return false;
         if (t.some(o => o.type === 'bridge' && Math.abs(o.x - x) < (o.width || 60) / 2 + w2 + 12 && Math.abs(o.y - y) < (o.height || 40) / 2 + h2 + 12)) return false;
         if (t.some(o => o.type === 'building' &&
           Math.abs(o.x - x) < (o.width || o.size * 2.6) / 2 + w2 + 26 &&
