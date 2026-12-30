@@ -171,8 +171,8 @@ export interface Duty {
 }
 /** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
 export const GLOW = 2;
-export interface Sway { set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
-export const atRest = (): Sway => ({ set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+export interface Sway { load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
 type Bones = Record<string, THREE.Bone>;
 type Pose = (b: Bones, d: Duty, s: Sway) => void;
 /** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
@@ -492,11 +492,76 @@ const wreckJeep: Wreck = (b, k) => {
     b.Turret.rotation.y = k * 5; b.Gun.rotation.z = -0.5; b.SteerL.rotation.y = 0.5; b.Aerial.rotation.set(0.6, 0, 0.9);
 };
 
+// ── Truck ───────────────────────────────────────────────────────────────────
+//
+// It carries people, so one has to see how many: they sit on two benches facing each
+// other, and every seat fills as somebody climbs aboard. The tailboard drops when they
+// get in and out.
+
+const SEATS: V3[] = [[-16.4, 9.6, -4.6], [-16.4, 9.6, 4.6], [-10.9, 9.6, -4.6], [-10.9, 9.6, 4.6], [-5.4, 9.6, -4.6], [-5.4, 9.6, 4.6]];
+const truck = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, r = 3.3;
+    y.joint('Body', [0, 6, 0]).joint('SteerL', [12.4, r, -6.4]).joint('SteerR', [12.4, r, 6.4]).joint('Gate', [-20.6, 7.6, 0], 'Body');
+    y.wheel('FL', [12.4, r, -6.4], r, 2.6, 'tyre', 'SteerL', false).wheel('FR', [12.4, r, 6.4], r, 2.6, 'tyre', 'SteerR', false).wheel('Mid', [-7.4, r, 6.6], r, 3.2, 'tyre').wheel('Rear', [-14.8, r, 6.6], r, 3.2, 'tyre');
+    for (const x of [12.4, -7.4, -14.8]) y.tube('Frame', [x, r, -6], [x, r, 6], 0.55, 0.55, HUE.steel, 0, 6);
+    y.box('Body', [40, 1.3, 5], HUE.steel, 0.1, [-1, 5.6, 0]).box('Body', [4, 2.4, 2], HUE.olive, 0.2, [1.6, 5, 6]).box('Body', [4, 2.4, 2], HUE.steel, 0.2, [1.6, 5, -6]).tube('Body', [3, 5, 7.2], [0.4, 5, 7.2], 1, 1, HUE.steel, 0, 9);
+    // The load bed: floor, boards, hoops, benches
+    y.box('Body', [24.4, 0.8, 14.6], HUE.wood, 0.2, [-8.6, 6.9, 0]);
+    for (const s of [1, -1]) {
+        y.box('Body', [24.4, 1.3, 0.5], C, 1, [-8.6, 8.2, s * 7.2]).box('Body', [24.4, 1.3, 0.5], C, 1, [-8.6, 10, s * 7.2]).box('Body', [22, 0.5, 2.6], HUE.wood, 0, [-9.4, 9.2, s * 5.4]);
+        for (const x of [-20.2, -14.4, -8.6, -2.8, 3]) y.box('Body', [0.6, 4, 0.7], HUE.steel, 0.4, [x, 8.8, s * 7.4]);
+        for (const x of [-11, 9.6]) y.box('Body', [x < 0 ? 15 : 7.4, 0.5, 3], C, 1, [x < 0 ? -11 : 12.4, x < 0 ? 6.9 : 7.4, s * 6.6]);
+    }
+    y.box('Body', [0.5, 6, 14.4], C, 1, [3.4, 9.8, 0]);
+    y.box('Gate', [0.5, 3.4, 14.2], C, 1, [-20.8, 9.2, 0]).box('Gate', [0.6, 0.7, 2], HUE.steel, 0, [-21, 8, 4]).box('Gate', [0.6, 0.7, 2], HUE.steel, 0, [-21, 8, -4]);
+    const bows = W ? [-19, -13.6, -8.2, -2.8, 2.6] : [-19, -13.6, -8.2, -2.8];
+    for (const x of bows) for (const s of [1, -1]) y.tube('Body', [x, 10.4, s * 7.2], [x, 18.4, s * 6.8], 0.32, 0.32, HUE.steel, 0.2, 5).tube('Body', [x, 18.4, s * 6.8], [x, 20.6, 0], 0.32, 0.32, HUE.steel, 0.2, 5);
+    // The West's canvas is rolled up over the cab end, the East's covers what lies behind the cab
+    if (W) y.tube('Body', [3, 20.4, -5.6], [3, 20.4, 5.6], 1.5, 1.5, HUE.canvas, 0.35, 10);
+    else y.loft('Body', [[-1.8, 11, -7.4], [-1.8, 18.6, -7], [-1.8, 21, 0], [-1.8, 18.6, 7], [-1.8, 11, 7.4]], [[3.2, 11, -7.4], [3.2, 18.6, -7], [3.2, 21, 0], [3.2, 18.6, 7], [3.2, 11, 7.4]], HUE.canvas, 0.45);
+    // The cab: a long bonnet for the West, a flat nose for the East
+    const n = W ? 11 : 17.6, h = 17.6;
+    y.side('Body', W ? [[4, 7], [4, h], [9, h], [11.2, 12.6], [11.4, 7]] : [[4.4, 7], [4.4, h + 0.4], [15, h + 0.4], [17.8, 12.6], [18, 6.4]], -6, 6, C, 1);
+    y.box('Body', [0.2, 4, 10.4], HUE.glass, 0, W ? [10.4, 15.1, 0] : [16.7, 15.6, 0], [0, 0, W ? 0.42 : 0.45]).box('Body', [0.35, 4.4, 0.6], C, 1, W ? [10.5, 15.1, 0] : [16.8, 15.6, 0], [0, 0, W ? 0.42 : 0.45]);
+    for (const s of [1, -1]) y.box('Body', [W ? 3.6 : 5.6, 3.6, 0.2], HUE.glass, 0, [W ? 7 : 10.8, 15, s * 6.05]).box('Body', [0.3, 7.6, 0.1], HUE.dark, 0, [W ? 5 : 7.4, 11.6, s * 6.05]).box('Body', [1.4, 0.4, 0.2], HUE.steel, 0, [W ? 6 : 8.6, 12.2, s * 6.15]).box('Body', [0.4, 2.2, 1.4], HUE.dark, 0, [n + 0.4, 14.6, s * 7.4]).tube('Body', [n, 13.4, s * 6], [n + 0.4, 14, s * 7.4], 0.2, 0.2, HUE.steel, 0, 4);
+    if (W) {
+        y.slab('Body', 6.8, [[11, 4.6], [19, 3.8], [19, -3.8], [11, -4.6]], 12.6, [[11, 4.4], [18.4, 3.5], [18.4, -3.5], [11, -4.4]], C, 1).box('Body', [0.5, 4.4, 6], HUE.dark, 0.1, [19, 9.4, 0]);
+        for (let i = -2; i <= 2; i++) y.box('Body', [0.4, 4.6, 0.4], C, 1, [19.2, 9.4, i * 1.3]);
+    } else { y.box('Body', [0.4, 2.6, 8], HUE.dark, 0, [18.1, 9.6, 0]); for (let i = 0; i < 3; i++) y.box('Body', [0.5, 0.35, 8.2], C, 1, [18.2, 8.8 + i * 0.8, 0]); y.box('Body', [1, 0.8, 2.4], HUE.shade, 1, [9, h + 0.8, 0]); }
+    y.box('Body', [1.4, 1.6, 14], HUE.steel, 0.1, [W ? 20.4 : 19, 5.4, 0]);
+    for (const s of [1, -1]) y.tube('Body', [W ? 18.8 : 18, 8.4, s * (W ? 5 : 5.2)], [W ? 19.6 : 18.5, 8.4, s * (W ? 5 : 5.2)], 1, 1, HUE.lamp, GLOW, 10).box('Body', [0.3, 0.8, 1], HUE.red, 0, [-20.7, 6.6, s * 6]);
+    if (W) for (const s of [1, -1]) y.box('Body', [1.4, 1.8, 2.2], C, 1, [18.4, 8.4, s * 5]);
+    y.tube('Body', [3.2, 9, 6.9], [3.2, 19.4, 6.9], 0.5, 0.5, HUE.steel, 0, 7);
+    // Six seats, a man for each. They look at each other
+    SEATS.forEach(([x, h0, z], i) => {
+        y.joint('Seat' + i, [x, h0, z], 'Body');
+        const from = y.parts.length, s = Math.sign(z);
+        y.man('Seat' + i, [0, 0, 0], { look: 'steel', hands: [[2.6, 2.2, -0.6], [2.8, 1.4, 0.8]] }).tube('Seat' + i, [3, -3, 0.6], [2, 6.4, 0.2], 0.4, 0.25, HUE.dark, 0, 6);
+        y.parts.slice(from).forEach(g => g.rotateY(s * PI / 2).translate(x, h0, z));
+    });
+};
+const poseTruck: Pose = (b, d, s) => {
+    if (s.load !== d.load) { s.load = d.load; s.gate = d.now; }
+    s.open = near(s.open, d.now - s.gate < 1500 && d.now > 2000 ? 1 : 0, d.dt * 7);
+    b.Gate.rotation.z = 2.7 * smooth(0, 1, s.open);
+    for (let i = 0; i < SEATS.length; i++) {
+        const m = b['Seat' + i], k = i < d.load ? near(m.scale.x, 1, d.dt * 9) : 1e-3;
+        m.scale.setScalar(k);
+        m.rotation.z = -s.pitch * 1.4 + 0.03 * Math.sin(s.spun * 0.2 + i * 1.7); m.rotation.x = -s.roll * 1.4;
+    }
+    b.Body.position.y += Math.min(1, Math.abs(d.speed) / 60) * 0.35 * Math.abs(Math.sin(s.spun * 0.1 + d.luck * 6));
+};
+const wreckTruck: Wreck = (b, k) => {
+    for (let i = 0; i < SEATS.length; i++) b['Seat' + i].scale.setScalar(1e-3);
+    b.Gate.rotation.z = 2.6; b.FL.scale.setScalar(1e-3); b.Body.rotation.set(-0.12, 0, -0.07); b.SteerR.rotation.y = -0.4;
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
     ARTILLERY: { build: howitzer, pose: poseHowitzer, wreck: wreckHowitzer, springs: 1.7 },
     JEEP: { build: jeep, pose: poseJeep, wreck: wreckJeep, springs: 0.12 },
+    TRANSPORT: { build: truck, pose: poseTruck, wreck: wreckTruck, springs: 0.1 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;

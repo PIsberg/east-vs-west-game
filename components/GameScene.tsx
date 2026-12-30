@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    truck: 'models/truck.glb',
     apc: 'models/apc.glb',
     antiair: 'models/antiair.glb',
     helicopter: 'models/helicopter.glb',
@@ -1442,22 +1441,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
 
                 {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper unit={unit} role="mortar" flash={2.2} /></Suspense>}
-
-                {/* TRANSPORT — canvas-topped troop truck; pips show riders aboard */}
-                {unit.type === UnitType.TRANSPORT && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <StaticModel url={MODEL_URL.truck} targetLen={40} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }]} />
-                        </Suspense>
-                        {/* Passenger pips over the canvas */}
-                        {Array.from({ length: unit.passengers?.length || 0 }).map((_, i) => (
-                            <mesh key={i} position={[-14 + (i % 6) * 4, 21.5, 0]}>
-                                <sphereGeometry args={[1.3, 6, 6]} />
-                                <meshBasicMaterial color="#fbbf24" toneMapped={false} />
-                            </mesh>
-                        ))}
-                    </group>
-                )}
 
                 {/* FIGHTER — swept-wing jet at altitude */}
                 {unit.type === UnitType.FIGHTER && (
@@ -2494,7 +2477,6 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
 const HULK_PAINT = '#4a4038';
 const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw?: number }>> = {
     [UnitType.APC]: { url: MODEL_URL.apc, len: 42 },
-    [UnitType.TRANSPORT]: { url: MODEL_URL.truck, len: 40 },
     [UnitType.ANTI_AIR]: { url: MODEL_URL.antiair, len: 30 },
 };
 const CHARRED: TintRule[] = [{ materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 }];

@@ -95,6 +95,32 @@ field({
     }
     return out;
   },
+  truck: async ({ until, men, bone, clear, rolls, skip }) => {
+    // Every seat is a passenger, and the tailboard drops for them
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const k = out[team] = {}, s = team === 'WEST' ? 1 : -1, x = 400 - s * 300;
+      k.on = await rolls(team, 'TRANSPORT', 'Rear', 3.3);
+      await clear();
+      const taken = id => [0, 1, 2, 3, 4, 5].filter(i => bone(id, 'Seat' + i)?.scale.x > 0.9).length;
+      __ewDebug.stance(team, 'advance');
+      __ewDebug.spawn(team, 'TRANSPORT', x, 300);
+      const u = men(team)[0];
+      await until(() => bone(u.id, 'Gate'), 9000);
+      await skip(200); // so that nobody takes the first look at it for somebody getting in
+      k.empty = [taken(u.id), bone(u.id, 'Gate').rotation.z];
+      const at = men(team)[0], on = [];
+      for (let i = 0; i < 4; i++) __ewDebug.spawn(team, 'ENGINEER', at.x + s * 8, at.y + i * 4);
+      k.gate = 0;
+      await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return taken(u.id) === 4; }, 12000);
+      k.full = [taken(u.id), 4 - men(team, 'ENGINEER').length];
+      await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return k.gate > 2; }, 3000);
+      k.shut = !!await until(() => bone(u.id, 'Gate').rotation.z < 0.1, 9000);
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -124,6 +150,15 @@ field({
       check(j.steers > 0.25, `${team}'s jeep turns round without its front wheels: ${j.steers}`);
       check(j.swings, `${team}'s gunner does not swing the gun to somebody beside the jeep`);
       check(j.seat < 0.1 && j.rider, `the passenger in ${team}'s jeep: there before it picked him up (${j.seat}), seen after it did (${j.rider})`);
+    }
+  },
+  truck: (truck, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const k = truck[team];
+      rolls(k.on, team + "'s truck", check);
+      check(k.empty[0] === 0 && k.empty[1] < 0.1, `${team}'s truck starts with somebody in it or its tailboard down: ${k.empty}`);
+      check(k.full[0] === 4 && k.full[1] === 4, `${k.full[1]} men got into ${team}'s truck and ${k.full[0]} seats are taken`);
+      check(k.gate > 2 && k.shut, `the tailboard of ${team}'s truck does not drop for them and shut again: ${k.gate}, ${k.shut}`);
     }
   },
 });
