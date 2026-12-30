@@ -85,7 +85,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       return { cold: stand(false), hot: stand(true), round: walk() };
     });
     check(out.men.hot.soon > 0 && out.men.cold.soon === 0, `beside a fire: ${JSON.stringify(out.men)}`);
-    check(out.men.hot.moved > 24 && out.men.hot.lost < 10 && out.men.cold.moved < 16, `a man told to hold should step out of a fire, and only that: ${JSON.stringify(out.men)}`);
+    check(out.men.hot.moved > 24 && out.men.hot.lost < 10 && out.men.cold.moved <= 10 /* the tree stands 9 px off him */, `a man told to hold should step out of a fire, and only that: ${JSON.stringify(out.men)}`);
     check(out.men.round.near > 18 && out.men.round.x > 330 && out.men.round.lost < 3, `a man on the march goes round a fire: ${JSON.stringify(out.men)}`);
 
     out.cover = await p.evaluate(() => { // riflemen look for cover with an enemy in front of them; a burning tree is none

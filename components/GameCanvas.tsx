@@ -5652,10 +5652,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           moveX = nearOwnEdge ? 0 : -(unit.team === Team.WEST ? 1 : -1) * config.speed * 0.8 * weatherMovePenalty;
         }
 
-        // Organic lateral drift: two-frequency noise avoids synchronized waves
+        // Organic lateral drift: two-frequency noise avoids synchronized waves. It is the
+        // sway of a march (or of something in the air); whoever was told to stand stands
         const _uid = (unit.id.charCodeAt(0) * 7 + unit.id.charCodeAt(unit.id.length - 1) * 31) % 1000;
         const _phase = (_uid / 1000) * Math.PI * 2;
-        let moveY = (Math.sin(time * 0.0018 + _phase) * 0.6 + Math.sin(time * 0.0007 + _phase * 1.9) * 0.35) * 0.18;
+        let moveY = toldToStand && !config.isFlying ? 0 : (Math.sin(time * 0.0018 + _phase) * 0.6 + Math.sin(time * 0.0007 + _phase * 1.9) * 0.35) * 0.18;
 
         // Infantry told to hold near one of your bunkers walks over and mans it.
         // Holding freezes a unit where it stands, so without this they could
