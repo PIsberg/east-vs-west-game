@@ -7,9 +7,9 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
-import { assemble, atRest, burnOut, isBuilt, planOf, run, STEEL, type Design } from './machines';
+import { assemble, atRest, burnOut, isBuilt, planOf, rocket, run, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    antiair: 'models/antiair.glb',
     helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
@@ -771,7 +770,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.BUNKER, UnitType.LEVIATHAN]);
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.BUNKER, UnitType.LEVIATHAN]);
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.TESLA, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -1064,11 +1063,11 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
         run(m, {
             dt, now: SIM_NOW, go, turn, speed: s.speed, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
-            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
+            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
             built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown,
         }, s.sway);
         if (unit.aimAt !== s.shot) { s.shot = unit.aimAt; s.shots++; }
-        const flash = muzzle.current, tip = m.tips[s.shots % m.tips.length];
+        const flash = muzzle.current, from = unit.aimUp && m.air.length ? m.air : m.tips, tip = from[s.shots % from.length];
         if (!flash || !tip) return;
         flash.visible = unit.attackCooldown > cooldown - flashTicks(unit.type);
         if (!flash.visible && MUZZLE_ALT.has(unit.id)) return;
@@ -1140,7 +1139,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1311,34 +1310,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {/* His canopy is drawn with all the others (Canopies) */}
                 {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
-
-                {
-                    unit.type === UnitType.ANTI_AIR && (
-                        <group>
-                            <Suspense fallback={null}>
-                                <StaticModel url={MODEL_URL.antiair} targetLen={30} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.8, camo: 2.6 }]} />
-                            </Suspense>
-                            {firing && (
-                                <group position={[8, 26, 0]} rotation={[0, 0, Math.PI / 4]}>
-                                    <MuzzleFlash size={3} color={fireFx.flashColor} />
-                                </group>
-                            )}
-                            {/* Spinning search radar */}
-                            <group position={[0, 30, -8]}>
-                                <mesh>
-                                    <cylinderGeometry args={[0.8, 0.8, 6]} />
-                                    <meshStandardMaterial color="#52525b" />
-                                </mesh>
-                                <group position={[0, 4, 0]} rotation={[0, Date.now() * 0.004, 0]}>
-                                    <mesh rotation={[0, 0, Math.PI / 2]}>
-                                        <boxGeometry args={[1.5, 12, 4]} />
-                                        <meshStandardMaterial color="#71717a" />
-                                    </mesh>
-                                </group>
-                            </group>
-                        </group>
-                    )
-                }
 
                 {
                     unit.type === UnitType.DRONE && (
@@ -1710,26 +1681,21 @@ const SmokeCloud3D = ({ smoke }: { smoke: SmokeZone }) => {
     );
 };
 
-// To and from the airship: how far above the usual 15 a round is by now
-const climbOf = (p: Projectile) => p.flightDist && (p.altFrom || p.altTo) ? (p.altFrom ?? 15) - 15 + ((p.altTo ?? 15) - (p.altFrom ?? 15)) * Math.min(1, p.distanceTraveled / p.flightDist) : 0;
+const GEO_BLAZE = new THREE.ConeGeometry(0.62, 5, 8).rotateZ(Math.PI / 2).translate(-6.8, 0, 0);
+const MAT_BLAZE = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb257').multiplyScalar(2.2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const MAT_ROCKET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
 const Projectile3D = ({ proj }: { proj: Projectile }) => {
     if (proj.isMissile) {
-        const angle = -Math.atan2(proj.velocity.y, proj.velocity.x);
+        // Out of its tube at the height of the tube, then on to the height of what it is after
+        if (proj.sourceUnitId && proj.distanceTraveled < (MUZZLE_OUT.get(proj.sourceUnitId) ?? 0) - 6) return null;
+        const from = proj.sourceUnitId && proj.distanceTraveled < 70 ? MUZZLE_ALT.get(proj.sourceUnitId) : undefined;
+        let alt = 15 + climbOf(proj);
+        if (from !== undefined) alt = from + (alt - from) * proj.distanceTraveled / 70;
+        const pitch = proj.flightDist && (proj.altFrom || proj.altTo) ? Math.atan2((proj.altTo ?? 15) - (proj.altFrom ?? 15), proj.flightDist) : 0;
         return (
-            <group position={[proj.position.x, 15 + climbOf(proj) + liftAt(proj.position.x, proj.position.y, 15), proj.position.y]} rotation={[0, angle, 0]}>
-                <mesh rotation={[0, 0, Math.PI / 2]}>
-                    <cylinderGeometry args={[2, 2, 12]} />
-                    <meshStandardMaterial color="#cbd5e1" />
-                </mesh>
-                <mesh position={[-5, 0, 0]} rotation={[0, 0, Math.PI / 2]}> {/* Trail/Fins */}
-                    <boxGeometry args={[4, 8, 1]} />
-                    <meshStandardMaterial color="#94a3b8" />
-                </mesh>
-                {/* Engine Glow (emissive + bloom instead of a point light) */}
-                <mesh position={[-7, 0, 0]}>
-                    <sphereGeometry args={[1.6, 6, 6]} />
-                    <meshBasicMaterial color="#fb923c" toneMapped={false} />
-                </mesh>
+            <group name="missile" position={[proj.position.x, alt + liftAt(proj.position.x, proj.position.y, alt), proj.position.y]} rotation={[0, -Math.atan2(proj.velocity.y, proj.velocity.x), pitch, 'YZX']}>
+                <mesh geometry={rocket()} material={MAT_ROCKET} />
+                <mesh geometry={GEO_BLAZE} material={MAT_BLAZE} />
             </group>
         );
     }
@@ -2014,10 +1980,8 @@ const unitYOffset = (unit: Unit) => {
     // A sixth of the weight: a walk is a string of hops
     if (AIRLESS && unit.vel && getMoveClass(unit.type) === 'foot' && !isMechanical(unit.type) && Math.hypot(unit.vel.x, unit.vel.y) > 0.2) return Math.abs(Math.sin((unit.position.x + unit.position.y) * 0.085 + unit.id.charCodeAt(0))) * 5.5;
     if (unit.type === UnitType.AIRBORNE) return dropAltitude(SIM_NOW - (unit.spawnTime || 0), luckOf(unit.id));
-    if (unit.type === UnitType.DRONE) return 25;
-    if (unit.type === UnitType.FIGHTER) return 42;
     if (unit.type === UnitType.ZEPPELIN) return ZEPPELIN_ALT;
-    return 0;
+    return ALTITUDE[unit.type] ?? 0;
 };
 
 const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terrain: TerrainObject[], cbMode: boolean }) => {
@@ -2462,15 +2426,12 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
 // What a dead vehicle leaves: its own model, burnt black, off its springs, the
 // turret unseated. They used to be two boxes and a tube whatever had died.
 const HULK_PAINT = '#4a4038';
-const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw?: number }>> = {
-    [UnitType.ANTI_AIR]: { url: MODEL_URL.antiair, len: 30 },
-};
-const CHARRED: TintRule[] = [{ materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 }];
+const CHARRED: TintRule = { materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 };
 const BURNT = STEEL.clone();
 BURNT.color.set('#5d534a');
 const BuiltHulk = ({ design, team, seed }: { design: Design, team?: Team, seed: number }) => {
     const m = useMemo(() => {
-        const it = assemble(planOf(design, team === Team.EAST ? 'E' : 'W'), tintedMaterial(BURNT, CHARRED[0], true), DEPTH.skinned);
+        const it = assemble(planOf(design, team === Team.EAST ? 'E' : 'W'), tintedMaterial(BURNT, CHARRED, true), DEPTH.skinned);
         burnOut(it, (seed % 40) / 40);
         return it;
     }, [design, team, seed]);
@@ -2478,13 +2439,10 @@ const BuiltHulk = ({ design, team, seed }: { design: Design, team?: Team, seed: 
     return <primitive object={m.root} />;
 };
 const Hulk = ({ of = UnitType.TANK, team, seed }: { of?: UnitType, team?: Team, seed: number }) => {
-    const m = HULK[of];
     const roll = ((seed % 7) - 3) * 0.035;
     return (
         <group position={[0, -1.6, 0]} rotation={[roll, 0, 0.05 + (seed % 3) * 0.03]}>
-            <Suspense fallback={null}>
-                {m ? <StaticModel url={m.url} targetLen={m.len} axis={m.axis} yaw={m.yaw} tints={CHARRED} /> : isBuilt(of) && <BuiltHulk design={of} team={team} seed={seed} />}
-            </Suspense>
+            {isBuilt(of) && <BuiltHulk design={of} team={team} seed={seed} />}
         </group>
     );
 };

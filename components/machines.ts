@@ -33,8 +33,8 @@ export class Yard {
     joints: Record<string, Joint> = {};
     wheels: { joint: string; r: number; side: number }[] = [];
     tracks: Track[] = [];
-    /** Where rounds leave it, and what glows there */
-    tips: { joint: string; at: V3 }[] = [];
+    /** Where rounds leave it. `air`: what goes up at a plane leaves it elsewhere */
+    tips: { joint: string; at: V3; air: boolean }[] = [];
     constructor() { this.joint('Frame', [0, 0, 0]); }
     joint(name: string, at: V3, on?: string) { this.names.push(name); this.joints[name] = { on: on ?? (name === 'Frame' ? undefined : 'Frame'), at }; return this; }
     put(joint: string, g: THREE.BufferGeometry, hue: string, coat: number, at: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], size: V3 = [1, 1, 1]) {
@@ -126,7 +126,7 @@ export class Yard {
         this.tracks.push({ side, pitch, runs });
         return this;
     }
-    tip(joint: string, at: V3) { this.tips.push({ joint, at }); return this; }
+    tip(joint: string, at: V3, air = false) { this.tips.push({ joint, at, air }); return this; }
     /** A whole man, small: `hip` is where he sits or what he stands on his legs from, `hands` where they hold on (left, right) */
     man(joint: string, hip: V3, { look = 'helmet', legs = 'sit', hands, lean = 0 }: { look?: 'helmet' | 'steel' | 'cap'; legs?: 'sit' | 'stand' | 'none'; hands?: [V3, V3]; lean?: number } = {}) {
         const [x, y, z] = hip, c = Math.cos(lean), s = Math.sin(lean), up = (h: number, f = 0, w = 0): V3 => [x + h * s + f * c, y + h * c - f * s, z + w];
@@ -163,6 +163,7 @@ export interface Duty {
     hit: number;                // and since it was hit
     alert: boolean;             // there is something to shoot at
     far: number;                // how far away that is
+    high: number;               // and how high up
     luck: number;
     load: number;               // who rides in it
     lame: boolean;              // a track or a wheel is off
@@ -171,8 +172,8 @@ export interface Duty {
 }
 /** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
 export const GLOW = 2;
-export interface Sway { door: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
-export const atRest = (): Sway => ({ door: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+export interface Sway { door: number; tilt: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ door: 0, tilt: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
 type Bones = Record<string, THREE.Bone>;
 type Pose = (b: Bones, d: Duty, s: Sway) => void;
 /** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
@@ -182,7 +183,7 @@ type Wreck = (b: Bones, k: number) => void;
 export const kick = (ms: number, home = 260) => ms < 0 ? 0 : ms < 50 ? ms / 50 : Math.exp(-(ms - 50) / home);
 const near = (from: number, to: number, k: number) => from + (to - from) * Math.min(1, k);
 
-export interface Machine { root: THREE.Group; mesh: THREE.SkinnedMesh; bones: Bones; tips: THREE.Object3D[]; plan: Plan }
+export interface Machine { root: THREE.Group; mesh: THREE.SkinnedMesh; bones: Bones; tips: THREE.Object3D[]; air: THREE.Object3D[]; plan: Plan }
 /** One of them, with joints of its own. The geometry is the plan's */
 export const assemble = (plan: Plan, paint: THREE.Material, depth: THREE.Material): Machine => {
     const root = new THREE.Group(), bones: Bones = {}, list: THREE.Bone[] = [], inverse: THREE.Matrix4[] = [];
@@ -194,7 +195,7 @@ export const assemble = (plan: Plan, paint: THREE.Material, depth: THREE.Materia
         list.push(b);
         inverse.push(new THREE.Matrix4().makeTranslation(-at[0], -at[1], -at[2]));
     }
-    const tips = plan.tips.map(({ joint, at }) => { const o = new THREE.Group(), j = plan.joints[joint].at; o.name = 'Tip'; o.position.set(at[0] - j[0], at[1] - j[1], at[2] - j[2]); bones[joint].add(o); return o; });
+    const [tips, air] = [false, true].map(up => plan.tips.filter(t => t.air === up).map(({ joint, at }) => { const o = new THREE.Group(), j = plan.joints[joint].at; o.name = 'Tip'; o.position.set(at[0] - j[0], at[1] - j[1], at[2] - j[2]); bones[joint].add(o); return o; }));
     const mesh = new THREE.SkinnedMesh(plan.geometry, paint);
     mesh.name = 'Machine';
     mesh.castShadow = true;
@@ -202,7 +203,7 @@ export const assemble = (plan: Plan, paint: THREE.Material, depth: THREE.Materia
     mesh.boundingSphere = plan.geometry.boundingSphere!.clone();
     root.add(mesh);
     mesh.bind(new THREE.Skeleton(list, inverse), new THREE.Matrix4());
-    return { root, mesh, bones, tips, plan };
+    return { root, mesh, bones, tips, air, plan };
 };
 
 /** Wheels, tracks and springs, the same for everything that drives. Then whatever is its own */
@@ -631,6 +632,77 @@ const wreckCarrier: Wreck = (b, k) => {
     b.Aerial.rotation.set(0.5, 0, 0.9);
 };
 
+// ── Anti-air ────────────────────────────────────────────────────────────────
+//
+// It looks for something in the sky, and one sees it look: the search radar never stops,
+// the arms go up to whatever it has found and follow it. Missiles against what flies,
+// guns against men when nothing does.
+
+const flak = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, r = W ? 3.5 : 2.9, front = W ? 10.8 : 12.4;
+    y.joint('Body', [0, 6, 0]).joint('SteerL', [front, r, -7]).joint('SteerR', [front, r, 7]);
+    y.wheel('FL', [front, r, -7], r, 2.8, 'tyre', 'SteerL', false).wheel('FR', [front, r, 7], r, 2.8, 'tyre', 'SteerR', false).wheel('Rear', [W ? -10.8 : -12, r, 7], r, 2.8, 'tyre');
+    if (!W) y.wheel('Mid', [4.4, r, 7], r, 2.8, 'tyre').wheel('Mid2', [-3.8, r, 7], r, 2.8, 'tyre');
+    for (const x of W ? [front, -10.8] : [front, 4.4, -3.8, -12]) y.tube('Frame', [x, r, -6.4], [x, r, 6.4], 0.5, 0.5, HUE.steel, 0, 6);
+    const tx = W ? -5.6 : -3, ty = W ? 11.8 : 11.4, arm = W ? 5 : 4.6;
+    if (W) {
+        // A low lorry: cab in front, a flat back with the turret on it
+        y.side('Body', [[-16.6, 8], [-15.6, 4], [14.8, 4], [17.4, 6.4], [17, 8]], -5.3, 5.3, C, 1).box('Body', [23, 3, 16], C, 1, [-6, 9.4, 0]).box('Body', [23.4, 0.5, 16.4], HUE.shade, 1, [-6, 11.1, 0]);
+        y.slab('Body', 7.8, [[17.2, 7], [5, 8], [5, -8], [17.2, -7]], 11.6, [[16.2, 6.4], [5, 8], [5, -8], [16.2, -6.4]], C, 1).slab('Body', 11.6, [[11.8, 6.8], [4.4, 7.6], [4.4, -7.6], [11.8, -6.8]], 16.4, [[8.8, 5.8], [4.6, 6.4], [4.6, -6.4], [8.8, -5.8]], C, 1);
+        y.box('Body', [0.3, 3.4, 9.6], HUE.glass, 0, [10.6, 14.1, 0], [0, 0, 0.56]).box('Body', [0.4, 3.6, 0.5], C, 1, [10.7, 14.1, 0], [0, 0, 0.56]).box('Body', [0.4, 2.2, 7], HUE.dark, 0, [17.2, 9.2, 0]);
+        for (const s of [1, -1]) y.box('Body', [3.4, 2.6, 0.3], HUE.glass, 0, [7, 14.2, s * 6.8], [s * -0.2, 0, 0]).box('Body', [7, 0.5, 3], C, 1, [front, 7.7, s * 7]).box('Body', [0.5, 1.2, 1.6], HUE.lamp, GLOW, [17.1, 9.4, s * 5.2]).box('Body', [0.3, 0.9, 1.6], HUE.red, 0, [-17.6, 9.4, s * 6.6]).box('Body', [5, 2.2, 0.6], HUE.olive, 0.2, [-1.6, 9.2, s * 8.3]);
+        y.tube('Body', [-16.8, 13, -6.4], [-16.8, 13, 6.4], 1.1, 1.1, HUE.canvas, 0.1, 9);
+    } else {
+        // Eight wheels and a flat back, its nose like a boat's
+        y.side('Body', [[-17.6, 8], [-16.6, 4.4], [14.6, 4.4], [18.8, 7.4], [18.4, 8]], -5.2, 5.2, C, 1).side('Body', [[-17.8, 11.2], [-17.8, 7.8], [18.8, 7.8], [19, 8.4], [12.6, 11.2]], -8.2, 8.2, C, 1);
+        y.box('Body', [0.4, 2.4, 11], HUE.shade, 1, [15.8, 9.9, 0], [0, 0, 1.16]);
+        for (const s of [1, -1]) { y.box('Body', [0.3, 1.1, 2.4], HUE.glass, 0, [13.7, 10.9, s * 4.4], [0, 0, 1.16]).tube('Body', [16.2, 10.2, s * 6.6], [17, 10, s * 6.6], 0.85, 0.85, HUE.lamp, GLOW, 9).box('Body', [0.3, 0.9, 1.4], HUE.red, 0, [-18, 10.2, s * 6.8]).tube('Body', [-15.4, 9.8, s * 8.8], [-9.4, 9.8, s * 8.8], 0.9, 0.9, HUE.steel, 0.1, 8); for (let i = 0; i < 3; i++) y.box('Body', [3.2, 1.8, 0.4], C, 0.9, [-6 + i * 5, 9.6, s * 8.4]); }
+        for (let i = 0; i < 4; i++) y.box('Body', [0.6, 0.4, 10], HUE.dark, 0, [-16.4 + i * 1.4, 11.4, 0]);
+    }
+    // The turret, and the arms that go up and down on it
+    const T = 'Turret', A = 'Arms', ay = ty + arm;
+    y.joint(T, [tx, ty, 0], 'Body').joint(A, [tx, ay, 0], T).put(T, new THREE.CylinderGeometry(5.4, 5.8, 1, 18), HUE.dark, 0.2, [tx, ty, 0]);
+    if (W) {
+        // Whoever aims it sits behind glass between the two boxes
+        y.slab(T, ty + 0.4, [[tx + 4.4, 2.6], [tx - 4.6, 3.4], [tx - 4.6, -3.4], [tx + 4.4, -2.6]], ty + 5, [[tx + 3.6, 2.4], [tx - 4.2, 3], [tx - 4.2, -3], [tx + 3.6, -2.4]], C, 1).slab(T, ty + 5, [[tx + 3.6, 2.2], [tx - 1.6, 2.6], [tx - 1.6, -2.6], [tx + 3.6, -2.2]], ty + 8.4, [[tx + 1.6, 1.6], [tx - 1.4, 1.8], [tx - 1.4, -1.8], [tx + 1.6, -1.6]], HUE.glass, 0).box(T, [2.6, 3.4, 5.4], C, 1, [tx - 3, ty + 6.4, 0]);
+        y.tube(A, [tx, ay, -5], [tx, ay, 5], 0.9, 0.9, HUE.steel, 0.2, 9);
+        for (const s of [1, -1]) {
+            const z = s * 6.6;
+            y.box(A, [12, 5.2, 5], C, 1, [tx + 0.6, ay + 0.4, z]).box(A, [0.7, 5.6, 5.4], HUE.shade, 1, [tx + 6.2, ay + 0.4, z]).box(A, [0.7, 5.6, 5.4], HUE.shade, 1, [tx - 4.6, ay + 0.4, z]);
+            for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) y.tube(A, [tx + 6.4, ay + 0.4 + a * 1.25, z + b * 1.2], [tx + 6.8, ay + 0.4 + a * 1.25, z + b * 1.2], 0.95, 0.95, '#0a0a0a', 0, 10).ball(A, [0.8, 0.5, 0.5], HUE.white, 0, [tx + 6.8, ay + 0.4 + a * 1.25, z + b * 1.2]).tip(A, [tx + 7.6, ay + 0.4 + a * 1.25, z + b * 1.2], true);
+        }
+        y.joint('Guns', [tx + 2, ay - 3, 6.6], A).box('Guns', [6, 1.6, 1.6], HUE.steel, 0.2, [tx + 2, ay - 3, 6.6]).tube('Guns', [tx + 5, ay - 3, 6.6], [tx + 14, ay - 3, 6.6], 0.42, 0.34, HUE.dark, 0, 7).tip('Guns', [tx + 14.4, ay - 3, 6.6]);
+        y.tube(T, [tx - 3.6, ty + 8, 0], [tx - 3.6, ty + 11.6, 0], 0.5, 0.4, HUE.steel, 0, 6).joint('Radar', [tx - 3.6, ty + 12, 0], T).box('Radar', [1, 2.6, 9], HUE.pale, 0.8, [tx - 3.4, ty + 12.8, 0], [0, 0, 0.16]).box('Radar', [0.3, 2, 8.2], HUE.dark, 0, [tx - 2.8, ty + 12.8, 0], [0, 0, 0.16]).box('Radar', [1.6, 1, 1.6], HUE.steel, 0, [tx - 3.8, ty + 11.9, 0]);
+    } else {
+        y.slab(T, ty + 0.4, [[tx + 6, 3], [tx + 2, 4.4], [tx - 6, 4.4], [tx - 6, -4.4], [tx + 2, -4.4], [tx + 6, -3]], ty + 7, [[tx + 3, 2.6], [tx + 1, 3.4], [tx - 5.4, 3.4], [tx - 5.4, -3.4], [tx + 1, -3.4], [tx + 3, -2.6]], C, 1);
+        // The dish that holds on to a target, in its face
+        y.tube(T, [tx + 4.4, ty + 4.4, 0], [tx + 6, ty + 4.7, 0], 1.6, 2.5, HUE.shade, 1, 14).tube(T, [tx + 5.98, ty + 4.7, 0], [tx + 6.1, ty + 4.72, 0], 2.2, 2.2, HUE.pale, 0, 14).box(T, [1.6, 1.3, 1.8], HUE.steel, 0.3, [tx + 1.8, ty + 7.6, 1.6]).box(T, [0.2, 0.9, 1.3], HUE.glass, 0, [tx + 2.7, ty + 7.6, 1.6]);
+        y.tube(A, [tx, ay, -6], [tx, ay, 6], 0.9, 0.9, HUE.steel, 0.2, 9).joint('Guns', [tx, ay - 0.6, 0], A);
+        for (const s of [1, -1]) {
+            y.box(A, [6.4, 2.6, 2.6], C, 1, [tx - 0.4, ay - 0.6, s * 6]);
+            for (const h of [0.75, -0.75]) y.tube('Guns', [tx + 2, ay - 0.6 + h, s * 6], [tx + 14, ay - 0.6 + h, s * 6], 0.5, 0.38, HUE.steel, 0, 8).tube('Guns', [tx + 13, ay - 0.6 + h, s * 6], [tx + 14.6, ay - 0.6 + h, s * 6], 0.62, 0.7, HUE.dark, 0, 8).tip('Guns', [tx + 15, ay - 0.6 + h, s * 6]);
+            for (let i = 0; i < 3; i++) { const z = s * (4.8 + i * 1.7); y.tube(A, [tx - 6.4, ay + 1.9, z], [tx + 7, ay + 1.9, z], 0.78, 0.78, HUE.olive, 0.35, 9).tube(A, [tx + 7, ay + 1.9, z], [tx + 7.5, ay + 1.9, z], 0.84, 0.84, HUE.red, 0, 9).tip(A, [tx + 8, ay + 1.9, z], true); }
+        }
+        y.tube(T, [tx - 4.6, ty + 7, 0], [tx - 4.6, ty + 10.4, 0], 0.6, 0.45, HUE.steel, 0, 6).joint('Radar', [tx - 4.6, ty + 10.8, 0], T);
+        // A bent grid, not a plate: that is what the other side has
+        for (let i = -3; i <= 3; i++) y.box('Radar', [0.4, 3.4, 0.4], HUE.steel, 0.2, [tx - 4 - Math.abs(i) * -0.18 * Math.abs(i), ty + 12.4, i * 1.5]);
+        for (const h of [0, 1.6, 3.2]) for (const s of [1, -1]) y.tube('Radar', [tx - 4, ty + 10.8 + h, 0], [tx - 2.4, ty + 10.8 + h, s * 4.6], 0.25, 0.25, HUE.steel, 0.2, 5);
+        y.box('Radar', [1.6, 1.2, 1.6], HUE.steel, 0, [tx - 4.8, ty + 10.8, 0]);
+    }
+};
+const poseFlak: Pose = (b, d, s) => {
+    b.Turret.rotation.y = d.yaw;
+    // Nobody about: up at an angle, ready for whoever comes
+    s.tilt = near(s.tilt, d.alert ? THREE.MathUtils.clamp(Math.atan2(d.high - b.Arms.position.y - 12, Math.max(20, d.far)), -0.12, 1.25) : 0.42, d.dt * 5);
+    b.Arms.rotation.z = s.tilt - THREE.MathUtils.clamp(b.Body.rotation.z * Math.cos(d.yaw) + b.Body.rotation.x * Math.sin(d.yaw), -0.12, 0.12);
+    b.Radar.rotation.y = d.now * 0.0034 + d.luck * 6;
+    b.Guns.position.x = (b.Guns.userData.x ??= b.Guns.position.x) - (d.high > 20 ? 0 : 1.6 * kick(d.shot, 80));
+};
+const wreckFlak: Wreck = (b, k) => {
+    b.Turret.rotation.set(-0.14, k * 5 - 2.5, 0.1); b.Turret.position.y += 0.5; b.Arms.rotation.z = -0.24;
+    b.Radar.rotation.set(0.9, k * 6, 0.5); b.Radar.position.y -= 1.6; b.FL.scale.setScalar(1e-3); b.Body.rotation.set(-0.11, 0, -0.06);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -638,6 +710,7 @@ const DESIGNS = {
     JEEP: { build: jeep, pose: poseJeep, wreck: wreckJeep, springs: 0.12 },
     TRANSPORT: { build: truck, pose: poseTruck, wreck: wreckTruck, springs: 0.1 },
     APC: { build: carrier, pose: poseCarrier, wreck: wreckCarrier, springs: 0.07 },
+    ANTI_AIR: { build: flak, pose: poseFlak, wreck: wreckFlak, springs: 0.16 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
@@ -663,5 +736,14 @@ export const burnOut = (m: Machine, k: number) => {
     for (const t of plan.tracks) if (t.side > 0) for (const r of t.runs) bones[r.joint].scale.setScalar(1e-3);
     if (bones.Body) { bones.Body.position.y -= 1; bones.Body.rotation.set(0.05, 0, 0.03); }
     plan.wreck(bones, k);
+};
+/** A missile on its way, nose ahead */
+let ROCKET: THREE.BufferGeometry | null = null;
+export const rocket = (): THREE.BufferGeometry => {
+    if (ROCKET) return ROCKET;
+    const y = new Yard(), F = 'Frame';
+    y.tube(F, [-4.4, 0, 0], [3, 0, 0], 0.7, 0.7, HUE.white, 0, 9).tube(F, [3, 0, 0], [5.4, 0, 0], 0.7, 0.05, HUE.red, 0, 9).tube(F, [1.4, 0, 0], [2, 0, 0], 0.76, 0.76, HUE.steel, 0, 9);
+    for (const a of [0, PI / 2]) y.box(F, [1.8, 3.6, 0.16], HUE.steel, 0, [-3.6, 0, 0], [a, 0, 0]).box(F, [1, 2.4, 0.14], HUE.steel, 0, [1.2, 0, 0], [a, 0, 0]);
+    return ROCKET = mergeBufferGeometries(y.parts, false)!;
 };
 export const STEEL = new THREE.MeshStandardMaterial({ name: 'Steel', vertexColors: true, roughness: 0.62, metalness: 0 });

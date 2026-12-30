@@ -1,4 +1,4 @@
-import { UnitType, Team } from './types';
+import { UnitType, Team, type Projectile } from './types';
 
 export const CANVAS_WIDTH = 800;
 export const CANVAS_HEIGHT = 450;
@@ -658,7 +658,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },
   [UnitType.BUNKER]:    { flash: 2.2, smoke: 2, dust: 1, brass: 2, sparks: 2, shake: 0.7, recoil: 1.5 },
   // Automatics: brass, not thunder
-  [UnitType.ANTI_AIR]:  { flash: 2.2, flashColor: '#fde68a', smoke: 1, dust: 0, brass: 4, sparks: 3, shake: 0.4, recoil: 1 },
+  [UnitType.ANTI_AIR]:  { flash: 2.2, flashColor: '#fde68a', smoke: 1, dust: 0, brass: 4, sparks: 3, shake: 0.4, recoil: 1, out: 14, alt: 17 },
   [UnitType.APC]:       { flash: 1.8, smoke: 1, dust: 0, brass: 3, sparks: 2, shake: 0.3, recoil: 1, out: 20, alt: 17 },
   [UnitType.JEEP]:      { flash: 1.3, smoke: 0, dust: 0, brass: 3, sparks: 1, shake: 0.15, recoil: 0.8, out: 11, alt: 15 },
   [UnitType.SPECIAL_FORCES]: { flash: 1.5, smoke: 0, dust: 0, brass: 4, sparks: 2, shake: 0.15, recoil: 0.8 },
@@ -858,6 +858,10 @@ export const IMPACT_SHAKE_MIN_DAMAGE = 40;   // below this a hit does not move t
 // step with the harness cost table (scripts/balance-harness.cjs divides the buy
 // price by the stick size) or paratrooper efficiency reads wrong.
 export const AIRBORNE_STICK = 4;
+/** How high a unit that flies is drawn. The airship is ZEPPELIN_ALT in bosses.ts */
+export const ALTITUDE: Partial<Record<UnitType, number>> = { [UnitType.DRONE]: 25, [UnitType.HELICOPTER]: 36, [UnitType.FIGHTER]: 44 };
+/** To and from the sky: how far above the usual 15 a round is by now */
+export const climbOf = (p: Projectile) => p.flightDist && (p.altFrom || p.altTo) ? (p.altFrom ?? 15) - 15 + ((p.altTo ?? 15) - (p.altFrom ?? 15)) * Math.min(1, p.distanceTraveled / p.flightDist) : 0;
 /** How high a plane that carries out a strike is drawn. Paratroopers leave from there */
 export const flyAltitude = (t: UnitType) => t === UnitType.AIRBORNE ? 150 : 120;
 

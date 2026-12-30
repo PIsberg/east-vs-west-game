@@ -87,6 +87,8 @@ import {
   facingOf,
   FIREBALL_LIFE,
   flyAltitude,
+  ALTITUDE,
+  climbOf,
   STREAK_WINDOW_TICKS,
   STREAK_TIERS,
   WRECK_SMOLDER_TICKS,
@@ -160,6 +162,7 @@ import { peerMayIssue } from '../services/online';
 import { ASSAULT, beaten, idle, LANES, placeOf, plan, stillUp, type Assault } from '../assault';
 import { soundService } from '../services/audio';
 import { GameScene, type Marquee } from './GameScene';
+import { dropAltitude } from './Canopies';
 import { SpatialHash } from '../utils/spatialHash';
 import { useState } from 'react';
 
@@ -3210,7 +3213,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       dust(u.position.x, u.position.y, 3);
     };
 
-    const impactFx = (x: number, y: number, damage: number, dir: number, onMetal: boolean) => {
+    const impactFx = (x: number, y: number, damage: number, dir: number, onMetal: boolean, up = 0) => {
       const w = Math.max(0, Math.min(1, damage / 70));   // 0 = rifle round, 1 = shell
       fxStatsRef.current.hits++;
       fxStatsRef.current.impactParticles += (3 + Math.round(w * 11)) + Math.round(w * 5);
@@ -3233,7 +3236,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ? (Math.random() < 0.6 ? '#fde68a' : '#fb923c')   // hot sparks off armor
             : (Math.random() < 0.6 ? '#a8a29e' : '#78716c'),  // dirt and grit
           size: (1 + Math.random() * 1.8) * (0.7 + w),
-          alt: 8, altVel: 0.1,
+          alt: 8 + up, altVel: 0.1,
         });
       }
       // Heavy rounds also tear debris out of what they hit
@@ -3249,7 +3252,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 16 + Math.random() * 12,
           color: onMetal ? '#57534e' : '#6b7280',
           size: 1.6 + Math.random() * 2,
-          alt: 12, altVel: -0.4,   // arcs down
+          alt: 12 + up, altVel: -0.4,   // arcs down
         });
       }
     };
@@ -3570,6 +3573,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const climb = (dist: number, from: number, to: number) => {
       const p = projectilesRef.current[projectilesRef.current.length - 1];
       p.flightDist = dist; p.altFrom = from; p.altTo = to;
+    };
+    const heightOf = (u: Unit) => u.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : u.type === UnitType.AIRBORNE ? dropAltitude(simNow() - (u.spawnTime || 0), 0.5) : ALTITUDE[u.type] ?? 0;
+    // An anti-air missile is on its way: the launcher looks after it, and its smoke stays behind
+    const launch = (unit: Unit, angle: number, dist: number, up: number) => {
+      climb(dist, 22, up);
+      pointGun(unit, angle);
+      unit.aimFar = dist; unit.aimUp = up;
+      for (let i = 0; i < 6; i++) particlesRef.current.push({
+        id: generateId(), position: { x: unit.position.x - Math.cos(angle) * (8 + i), y: unit.position.y - Math.sin(angle) * (8 + i) }, velocity: { x: -Math.cos(angle) * (0.4 + Math.random()), y: -Math.sin(angle) * (0.4 + Math.random()) },
+        drag: 0.9, life: 22 + Math.random() * 16, color: Math.random() < 0.5 ? '#e7e5e4' : '#a8a29e', size: 1.1 + Math.random() * 1.3, alt: 19, altVel: 0.12,
+      });
     };
     // Any shot breaks a sniper's camouflage and locks it out briefly
     const showYourself = (unit: Unit) => {
@@ -6489,6 +6503,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // The intercept point can sit a little beyond the launch range —
               // let the round live long enough to get there
               projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range * 1.2, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
+              launch(unit, a, Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y), flyAltitude(fly.type));
               unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
             } else {
               // Sky's clear — depress the guns and rake enemy infantry. Flak
@@ -6511,13 +6526,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const a = Math.atan2(t.position.y - unit.position.y, t.position.x - unit.position.x) + spreadAtRange(unit.type, gd, groundRange, srand());
                 projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult * 0.5, maxRange: groundRange, distanceTraveled: 0, targetType: 'ground', sourceType: unit.type, sourceUnitId: unit.id });
                 unit.attackCooldown = Math.round(config.attackSpeed * vetReload);
+                unit.aimFar = gd; unit.aimUp = undefined;
                 fireFx(unit, a); soundService.playRifleShot(unit.position.x);
               }
             }
           } else {
             const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
             projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
-            if (target.type === UnitType.ZEPPELIN) climb(Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), 15, ZEPPELIN_ALT);
+            launch(unit, a, Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), heightOf(target));
             unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
           }
         } else {
@@ -6914,7 +6930,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
-              if (target.type === UnitType.ZEPPELIN) climb(shotDist, 15, ZEPPELIN_ALT);
+              const up = heightOf(target), from = heightOf(unit);
+              if (up || from) climb(shotDist, from || 15, up || 10);
             }
           }
         }
@@ -7240,6 +7257,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Rounds no longer share one speed, so range must be counted from the round's
       // OWN velocity — a constant here would let a fast round out-fly its range.
       p.distanceTraveled += Math.sqrt(p.velocity.x ** 2 + p.velocity.y ** 2);
+      if (p.isMissile && p.distanceTraveled > 18) { // what it leaves behind it in the air
+        for (let k = 0; k < 4; k++) {
+          const back = (k + Math.random()) / 4;
+          particlesRef.current.push({ id: generateId(), position: { x: p.position.x - p.velocity.x * back, y: p.position.y - p.velocity.y * back }, velocity: { x: 0, y: 0 }, life: 22 + Math.random() * 12, color: Math.random() < 0.5 ? '#e7e5e4' : '#bfbcb8', size: 0.6 + Math.random() * 0.5, alt: 15 + climbOf(p), altVel: 0.05 });
+        }
+      }
 
       // Suppression: a round that passes CLOSE to a foot soldier pins him, whether
       // or not it connects — a near miss is what suppressing fire is made of. Done
@@ -7396,7 +7419,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             // Scaled by the damage that ACTUALLY landed — after cover and after the
             // AA multipliers — so a soaked round visibly lands softer than a clean one.
             impactFx(p.position.x, p.position.y, damage,
-              Math.atan2(p.velocity.y, p.velocity.x), isMechanical(target.type));
+              Math.atan2(p.velocity.y, p.velocity.x), isMechanical(target.type), climbOf(p));
           }
         }
       }
@@ -7416,8 +7439,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // Explosion Effect
         for (let k = 0; k < 5; k++) {
-          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 15, color: '#fbbf24', size: 4, alt: 8 + Math.random() * 8, altVel: 0.4 });
+          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 15, color: '#fbbf24', size: 4, alt: 8 + climbOf(p) + Math.random() * 8, altVel: 0.4 });
         }
+        if (hit && p.isMissile) fireball(p.position.x, p.position.y, 7, 15 + climbOf(p));
         if (hit && p.damage > 30) {
           particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 40, color: '#57534e', size: 6, alt: 10, altVel: 0.6 });
         }

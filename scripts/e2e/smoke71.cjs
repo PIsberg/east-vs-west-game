@@ -147,6 +147,43 @@ field({
     }
     return out;
   },
+  flak: async ({ until, wait, men, bone, clear, rolls, skip }) => {
+    // Its radar turns, its arms go up to what flies, and so do its missiles
+    const out = {};
+    __ewDebug.flatten();
+    const rockets = () => { const l = []; __ewScene.traverse(o => { if (o.name === 'missile') l.push(o.position.y); }); return l; };
+    for (const team of ['WEST', 'EAST']) {
+      const a = out[team] = {}, west = team === 'WEST', s = west ? 1 : -1, foe = west ? 'EAST' : 'WEST', x = 400 - s * 150;
+      a.on = await rolls(team, 'ANTI_AIR', 'Rear', west ? 3.5 : 2.9, 20);
+      await clear();
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(team, 'ANTI_AIR', x, 300);
+      const u = men(team)[0];
+      await until(() => bone(u.id, 'Radar'), 9000);
+      const was = bone(u.id, 'Radar').rotation.y;
+      await skip(30);
+      a.radar = bone(u.id, 'Radar').rotation.y - was;
+      // Men on the ground: the guns come down to them and kick
+      __ewDebug.spawn(foe, 'SOLDIER', x + s * 110, 300);
+      a.down = !!await until(() => bone(u.id, 'Arms').rotation.z < 0.12, 3000);
+      const home = bone(u.id, 'Guns').userData.x;
+      a.kick = 0;
+      for (let i = 0; i < 3 && a.kick < 0.5; i++) {
+        __ewDebug.spawn(foe, 'SOLDIER', x + s * 110, 300);
+        await until(() => { a.kick = Math.max(a.kick, home - bone(u.id, 'Guns').position.x); return a.kick > 0.5; }, 1500);
+      }
+      __ewDebug.kill(foe);
+      // A bomber crosses, far above
+      a.up = 0; a.climbs = 0;
+      for (let i = 0; i < 4 && (a.climbs < 70 || a.up < 0.3); i++) {
+        __ewDebug.spawn(foe, 'AIRSTRIKE', x, 300);
+        await until(() => { a.up = Math.max(a.up, bone(u.id, 'Arms')?.rotation.z ?? 0); a.climbs = Math.max(a.climbs, ...rockets()); return a.climbs > 70 && a.up > 0.3; }, 3000);
+      }
+      await clear();
+      await wait(300);
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -195,6 +232,16 @@ field({
       check(a.drops && a.shut, `the ramp of ${team}'s APC does not drop for them and close again: ${a.drops}, ${a.shut}`);
       check(a.after.join() === '0,3', `after they got out, ${a.after[0]} are still on ${team}'s APC and ${a.after[1]} on the ground`);
       check(a.swings, `the turret of ${team}'s APC does not swing to somebody beside it`);
+    }
+  },
+  flak: (flak, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const a = flak[team];
+      rolls(a.on, team + "'s anti-air", check);
+      check(Math.abs(a.radar) > 0.5, `the radar on ${team}'s anti-air does not turn: ${a.radar}`);
+      check(a.down && a.kick > 0.5, `${team}'s anti-air does not lower its guns to men on the ground and fire them: ${a.down}, ${a.kick}`);
+      check(a.up > 0.3, `${team}'s anti-air does not raise its arms to a bomber: ${a.up}`);
+      check(a.climbs > 70, `its missiles pass under the bomber, which flies at 120: ${a.climbs}`);
     }
   },
 });

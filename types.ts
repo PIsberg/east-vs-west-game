@@ -125,6 +125,7 @@ export interface Unit {
   aimAt?: number;
   task?: 'weld' | 'mend' | 'mine'; // what an engineer is at, where `aim` and `aimFar` point. Looks only
   aimFar?: number;   // and how far away that was: the length of a flamethrower's stream. Looks only
+  aimUp?: number;    // and how high above the ground, when it flies. Looks only
   sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic
@@ -228,7 +229,7 @@ export interface Projectile {
   grenade?: boolean;  // thrown by hand (gunnery.ts)
   overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
   altFrom?: number; // drawn climbing or falling from one height to another over `flightDist` (15 where unset):
-  altTo?: number;   // to and from the airship, which flies far above everything else
+  altTo?: number;   // to and from whatever flies (climbOf)
 }
 
 export interface Particle {
