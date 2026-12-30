@@ -680,28 +680,8 @@ const GEO_RIFLE = (() => {
     return mergeBufferGeometries(parts, false)!;
 })();
 
-// Special Forces carry a squad machine gun instead: longer barrel, drum magazine and
-// an ammo belt hanging off it. He also stands 18% taller than a rifleman, so at
-// a glance he reads as the heavy.
-const GEO_HMG = (() => {
-    const parts: THREE.BufferGeometry[] = [];
-    const push = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { g.translate(x, y, z); parts.push(g); };
-    push(new THREE.BoxGeometry(0.95, 0.08, 0.08), 0.22, 0, 0);        // heavy receiver + long barrel
-    push(new THREE.BoxGeometry(0.26, 0.13, 0.07), -0.26, -0.02, 0);   // stock
-    push(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 10).rotateX(Math.PI / 2), 0.02, -0.12, 0); // drum mag
-    push(new THREE.BoxGeometry(0.22, 0.05, 0.03), 0.30, -0.14, 0.03); // ammo belt
-    push(new THREE.BoxGeometry(0.10, 0.06, 0.06), 0.68, 0.06, 0);     // muzzle brake
-    return mergeBufferGeometries(parts, false)!;
-})();
-
-// Red headband — a flat ring around the skull, the one silhouette cue that
-// still reads when the camera is pulled back.
 const GEO_HELMET = helmetGeo();
 const MAT_HELMET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 });
-const GEO_BANDANA = new THREE.CylinderGeometry(0.115, 0.115, 0.05, 12, 1, true);
-const MAT_BANDANA = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.9, side: THREE.DoubleSide });
-// Trailing tail of the knot, so it's visible from behind too.
-const GEO_BANDANA_TAIL = new THREE.BoxGeometry(0.03, 0.14, 0.02);
 // Floating bounty labels ("+$110") as sprites off a cached canvas texture. The
 // set of distinct amounts in a match is tiny, so each one is rasterized once and
 // reused — unlike drei's <Text>, which allocated (and leaked) a geometry plus a
@@ -944,8 +924,6 @@ const TANK_SCALE = 2.7;
 // Role accents: the soldier model's 'Grey' vest material takes a per-role
 // color so specialists stay readable while 'Swat' (body) carries the team.
 const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
-    [UnitType.SNIPER]: '#3f6212',       // camo green
-    [UnitType.SPECIAL_FORCES]: '#dc2626',        // hero red
     [UnitType.FLAMETHROWER]: '#ea580c', // burn orange
     [UnitType.MEDIC]: '#f8fafc',        // white
     [UnitType.ENGINEER]: '#facc15',     // hi-vis yellow
@@ -972,8 +950,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
         lean.scene,
     );
     // Kit the clone out once: a weapon on the right wrist (so it tracks the hand
-    // through the run/aim/fire clips), and the Special Forces headband on the skull.
-    const isSpecialForces = unit.type === UnitType.SPECIAL_FORCES;
+    // through the run/aim/fire clips).
     useMemo(() => {
         if (obj.getObjectByName('Rifle')) return;
         // The armature bakes a large scale into its bones, so anything parented
@@ -989,11 +966,8 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
         const wrist = findBone(obj, 'Wrist.R');
         if (wrist) {
-            // The HMG's geometry is already ~1.4x the rifle's, and the Special Forces body is
-            // scaled up 18% on top — so no extra length multiplier beyond a nudge,
-            // or the gun ends up longer than he is tall.
-            const k = (isSpecialForces ? RIFLE_LENGTH * 1.05 : RIFLE_LENGTH) / boneScale(wrist);
-            const gun = new THREE.Mesh(isSpecialForces ? GEO_HMG : GEO_RIFLE, rifleMaterial(accent ?? '#2f3437'));
+            const k = RIFLE_LENGTH / boneScale(wrist);
+            const gun = new THREE.Mesh(GEO_RIFLE, rifleMaterial(accent ?? '#2f3437'));
             gun.name = 'Rifle'; // throws no shadow: it would be half a shadow texel wide
             gun.frustumCulled = false;
             gun.scale.setScalar(k);
@@ -1013,27 +987,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
             hang(skull, helmet);
         }
 
-        // Red bandana: the silhouette cue that survives a pulled-back camera.
-        const head = isSpecialForces && !AIRLESS ? findBone(obj, 'Head') : undefined;
-        if (head) {
-            const k = 1 / boneScale(head);
-            const band = new THREE.Mesh(GEO_BANDANA, MAT_BANDANA);
-            band.name = 'Bandana';
-            band.castShadow = true;
-            band.frustumCulled = false;
-            band.scale.setScalar(k);
-            band.position.set(0, 0.10 * k, 0);
-            hang(head, band);
-
-            const tail = new THREE.Mesh(GEO_BANDANA_TAIL, MAT_BANDANA);
-            tail.name = 'BandanaTail';
-            tail.frustumCulled = false;
-            tail.scale.setScalar(k);
-            tail.position.set(-0.10 * k, 0.06 * k, 0);
-            tail.rotation.set(0, 0, 0.35);
-            hang(head, tail);
-        }
-    }, [obj, accent, isSpecialForces]);
+    }, [obj, accent]);
     const group = useRef<THREE.Group>(null!);
     const { actions } = useAnimations(lean.clips, group);
     // What he does is read off what he is doing: the sim has no state for it
@@ -1079,7 +1033,10 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando' };
+// The commando stands head and shoulders above the rest
+const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
+const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
 const GROUND_OF: Record<MapType, Ground> = {
     [MapType.COUNTRYSIDE]: 'green', [MapType.ARCHIPELAGO]: 'green', [MapType.URBAN]: 'city', [MapType.DESERT]: 'sand', [MapType.WINTER]: 'snow', [MapType.VOLCANO]: 'ash', [MapType.MOON]: 'vac',
 };
@@ -1093,17 +1050,19 @@ const MUZZLE_ALT = new Map<string, number>();
 // A sniper gone to ground among the trees: what is left of his side's colour
 const HIDDEN_PAINT = 0.22;
 const REST_MS = 2600;     // stood this long with nothing to do, he takes a knee
-const Trooper = ({ unit, role, flash, flashColor, scale = SOLDIER_SCALE }: { unit: Unit, role: Role, flash: number, flashColor?: string, scale?: number }) => {
+const Trooper = ({ unit, role, flash, flashColor }: { unit: Unit, role: Role, flash: number, flashColor?: string }) => {
+    const scale = TROOPER_SCALE(unit.type);
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
     const man = trooper(scene, animations, role, unit.team === Team.WEST ? 'W' : 'E', GROUND);
     const coat = { materials: ['*'], color: teamTint(unit.team), strength: 0.8, rim: 0.7, camo: 7 };
     const obj = useTintedClone(MODEL_URL.soldier, [coat], man.scene);
     const group = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null!), tilt = useRef<THREE.Group>(null!), glint = useRef<THREE.Sprite>(null);
     const { actions } = useAnimations(man.clips, group);
+    const barrels = useMemo(() => man.spins ? obj.getObjectByName('Spin') : undefined, [obj, man]);
     const luck = luckOf(unit.id);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
-    const s = useRef({ bolt: 0, paint: 1, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW });
+    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW });
     useFrame((_, dt) => {
         const m = s.current, c = unit.vel ? Math.hypot(unit.vel.x, unit.vel.y) : 0, was = m.going;
         m.going = c > (was ? 0.06 : 0.1); // making room for the next man is no walk
@@ -1164,6 +1123,13 @@ const Trooper = ({ unit, role, flash, flashColor, scale = SOLDIER_SCALE }: { uni
         }
         if (unit.lastHitTime && unit.lastHitTime > m.hit + 450) { m.hit = unit.lastHitTime; actions.Flinch?.reset().setLoop(THREE.LoopOnce, 1).play(); }
         muzzle.current.visible = unit.attackCooldown > (UNIT_CONFIG[unit.type] as any).attackSpeed - flashTicks(unit.type);
+        if (barrels) {
+            // One stream, not a shot four times a second. The barrels start turning before the first round and run down after the last
+            const pours = unit.aimAt !== undefined && SIM_NOW - unit.aimAt < 360;
+            m.spin += ((pours || clip === 'Charge' ? SPIN : 0) - m.spin) * Math.min(1, dt * (pours || clip === 'Charge' ? SPIN_UP : SPIN_DOWN));
+            barrels.rotation.z += Math.min(m.spin * dt, 0.9);
+            muzzle.current.visible = pours && (SIM_NOW + luck * 400) % 90 < 62;
+        }
     });
     return (
         <group ref={tilt}>
@@ -1470,17 +1436,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {
                     unit.type === UnitType.SPECIAL_FORCES && (
-                        <group position={[0, 0, 0]}>
-                            {/* Hero unit runs slightly larger than the rank and file */}
-                            <Suspense fallback={null}>
-                                <InfantryModel unit={unit} scale={SOLDIER_SCALE * 1.18} />
-                            </Suspense>
-                            {firing && (
-                                <group position={[12, 13, 1]}>
-                                    <MuzzleFlash size={1.5} />
-                                </group>
-                            )}
-                        </group>
+                        <Suspense fallback={null}><Trooper unit={unit} role="commando" flash={1.7} /></Suspense>
                     )
                 }
 
@@ -2687,12 +2643,17 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
                 dummy.position.z -= proj.velocity.y / v * px / 2;
             }
             dummy.scale.set(long, round.girth, round.girth);
-            dummy.updateMatrix();
-            mesh.setMatrixAt(count, dummy.matrix);
-            mesh.setColorAt(count, proj.targetType === 'air'
-                ? COLOR_PROJ_AIR
-                : roundColor(round.color));
-            count++;
+            // A minigun's rounds come in strings, the later ones still on their way out of the barrel
+            const vx = proj.velocity.x, vz = proj.velocity.y, gap = 17 / (Math.hypot(vx, vz) || 1);
+            for (let k = 0; k < (round.burst ?? 1) && count < MAX_PROJECTILE_INSTANCES && (!k || proj.distanceTraveled > k * 17 + 8); k++) {
+                if (k) { dummy.position.x -= vx * gap; dummy.position.z -= vz * gap; }
+                dummy.updateMatrix();
+                mesh.setMatrixAt(count, dummy.matrix);
+                mesh.setColorAt(count, proj.targetType === 'air'
+                    ? COLOR_PROJ_AIR
+                    : roundColor(round.color));
+                count++;
+            }
         }
         mesh.count = count;
         mesh.instanceMatrix.needsUpdate = true;
@@ -2702,6 +2663,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
     return (
         <instancedMesh
             ref={meshRef}
+            name="rounds"
             args={[INST_PROJECTILE_GEO, INST_PROJECTILE_MAT, MAX_PROJECTILE_INSTANCES]}
             frustumCulled={false}
         />
@@ -2734,11 +2696,18 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
         a.reset().setLoop(THREE.LoopOnce, 1);
         a.clampWhenFinished = true;
         a.timeScale = flat ? 1 : 1.5;
-        if (was?.clip.startsWith('Kneel')) a.time = 0.3 * a.getClip().duration;
+        // The fall begins at attention: out of the pose he was hit in, he goes over into the middle of it
+        const pose = was && !flat ? actions[was.clip] : undefined;
+        if (pose) {
+            a.time = (was!.clip.startsWith('Kneel') ? 0.3 : 0.12) * a.getClip().duration;
+            pose.reset().play().fadeOut(0.22);
+            a.fadeIn(0.22);
+        }
         a.play();
         a.getMixer().update(0);
-        return () => { a.stop(); };
+        return () => { a.stop(); pose?.stop(); };
     }, [actions, death, flat, was]);
+    const turn = was && !flat ? Math.atan2(Math.sin((p.rot ?? 0) - was.face), Math.cos((p.rot ?? 0) - was.face)) : 0;
     const site = useRef<THREE.Group>(null!), lies = useRef(false);
     useFrame(() => {
         const g = tumble.current;
@@ -2751,8 +2720,9 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
         const t = Math.min(1, (FALLEN_LIFE - p.life) / TOSS_TICKS);
         g.position.y = (p.toss ? 4 * p.toss * t * (1 - t) : 0) - Math.max(0, 1 - p.life / 70) * 7;
         g.rotation.x = p.toss ? -t * Math.PI * 2 : 0; // one somersault, back on his feet as the fall ends
+        g.rotation.y = turn * (1 - t * t * (3 - 2 * t)); // he turns to where he will lie while he goes down, not before
     });
-    const scale = SOLDIER_SCALE * (p.fallen!.type === UnitType.SPECIAL_FORCES ? 1.18 : 1);
+    const scale = TROOPER_SCALE(p.fallen!.type);
     return (
         <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]} rotation={[0, Math.PI / 2 - (flat ? was!.face : p.rot ?? 0), 0]}>
             <group ref={tumble}>

@@ -178,7 +178,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | :--- | :--- | :--- |
 | **Squad** | Basic grunts. Cheap & swarmable. Up close they throw hand grenades. | Helicopters, Special Forces, Flamers. |
 | **Sniper** | **Long Range** specialist. High damage, slow reload. 30% Miss chance. Told to hold among trees he fades into them, and nobody can aim at him until he shoots. | Swarms, APCs, Tesla. |
-| **Special Forces** | Hero unit. Rapid fire minigun, and hand grenades. | Helicopters, Tanks, Tesla. |
+| **Special Forces** | Hero unit. A minigun fired from the hip, fed from the drum on his back, and hand grenades. | Helicopters, Tanks, Tesla. |
 | **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |

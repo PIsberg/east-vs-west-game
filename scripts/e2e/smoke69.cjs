@@ -13,6 +13,8 @@
  *   - Hands that are not on the gun: the poses are worked out by us (soldier.ts).
  *   - A sniper who stands about, never works his bolt, keeps his side's colour when the
  *     rules say he is hidden, or stands up to die.
+ *   - A commando whose barrels stand still while he fires, whose rounds
+ *     leave one at a time, or who comes to attention before he falls.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -113,9 +115,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const sn = await until(() => men('WEST')[0] && hull(men('WEST')[0].id) && men('WEST')[0].id, 5000);
     r.prone = !!await until(() => clip(sn) === 'Prone' && at(bone(sn, 'Head'))[1] - at(hull(sn))[1] < 7, 10000);
     __ewDebug.spawn('EAST', 'TRANSPORT', 430, 312);
-    await until(() => (men('WEST')[0]?.cooldown ?? 0) > 100, 15000);
+    await until(() => (men('WEST')[0]?.cooldown ?? 0) > 100, 40000);
     const reach = []; // the hand leaves the grip and comes back to it
-    await until(() => { const u = men('WEST')[0]; if (!u) return true; reach.push(apart(at(bone(sn, 'WristR')), at(bone(sn, 'Gun')))); return u.cooldown < 40; }, 15000);
+    await until(() => { const u = men('WEST')[0]; if (!u) return true; reach.push(apart(at(bone(sn, 'WristR')), at(bone(sn, 'Gun')))); return u.cooldown < 40; }, 60000);
     r.bolt = [Math.min(...reach), Math.max(...reach), reach[reach.length - 1]].map(n => +n.toFixed(1));
     grip(sn, 'Prone');
     r.turned = men('WEST')[0] ? clip(sn) : 'dead';
@@ -123,14 +125,39 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const paint = () => { let v = null; hull(sn).traverse(o => { if (o.isSkinnedMesh) v = o.material.userData.paint.value; }); return v; };
     r.paint = [paint()];
     __ewDebug.plant('tree', 256, 300);
-    await until(() => __ewDebug.camouflaged > 0, 20000);
-    await until(() => paint() < 0.3, 6000);
+    __ewDebug.fastForward(450); // seen after a shot for 150 ticks, then 240 to vanish: on a busy machine half a minute
+    await until(() => paint() < 0.3, 15000);
     r.paint.push(paint());
     // and shot there, he does not get up to fall
     let top = 0;
     __ewDebug.kill('WEST');
     await until(() => { let body = null; __ewScene.traverse(o => { if (o.name === 'Head' && o.parent) { let q = o, live = false; while (q) { if (/^hull:/.test(q.name)) live = true; q = q.parent; } if (!live) body = o; } }); if (body) top = Math.max(top, at(body)[1]); return false; }, 1500);
     r.falls = +top.toFixed(1);
+    await clear();
+
+    // The commando: from the hip, the barrels turning while he pours it out
+    __ewDebug.flatten(); // the sniper's tree
+    __ewDebug.stance('WEST', 'hold');
+    __ewDebug.spawn('WEST', 'SPECIAL_FORCES', 250, 312);
+    const co = await until(() => men('WEST')[0] && hull(men('WEST')[0].id) && men('WEST')[0].id, 5000);
+    // the most the barrels turn in one of the next pictures
+    const turns = async () => { let most = 0, was = null; for (let i = 0; i < 12; i++) { await new Promise(q => requestAnimationFrame(q)); const z = bone(co, 'Spin').rotation.z; if (was !== null) most = Math.max(most, Math.abs(z - was)); was = z; } return +most.toFixed(2); };
+    await until(() => /Stand|Kneel/.test(clip(co)), 5000);
+    r.spin = [await turns()];
+    for (const y of [300, 312, 324]) __ewDebug.spawn('EAST', 'TRANSPORT', 365, y); // he reaches 140
+    const rounds = __ewScene.getObjectByName('rounds');
+    r.string = 0;
+    r.hip = !!await until(() => /Fire$/.test(clip(co)) && men('WEST')[0]?.cooldown > 0, 15000);
+    for (const t = Date.now(); r.string < 3 && Date.now() - t < 6000;) { await new Promise(q => requestAnimationFrame(q)); r.string = Math.max(r.string, rounds.count); }
+    r.spin.push(await turns());
+    grip(co, 'Hip');
+    // How far the gun points up or down, before he is hit and in the first pictures of his fall
+    const dip = g => { g.updateWorldMatrix(true, false); const e = g.matrixWorld.elements; return +(e[9] / Math.hypot(e[8], e[9], e[10])).toFixed(2); };
+    const bodies = () => { const l = []; __ewScene.traverse(o => { if (o.name === 'Gun') { let q = o; while (q && !/^hull:/.test(q.name)) q = q.parent; if (!q) l.push(o); } }); return l; };
+    r.dip = [dip(bone(co, 'Gun'))];
+    const before = new Set(bodies()); // the ones who fell earlier
+    __ewDebug.kill('WEST');
+    await until(() => { const g = bodies().find(o => !before.has(o)); if (g) r.dip.push(dip(g)); return !!g; }, 4000);
     return r;
   });
   check(!out.frozen.length, 'slides over the field in a frozen pose: ' + out.frozen.join(' | '));
@@ -146,6 +173,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.bolt[1] > 1.6 && out.bolt[2] < 1.4, 'the sniper does not work his bolt: ' + out.bolt);
   check(out.paint[0] > 0.7 && out.paint[1] < 0.3, 'a sniper hidden among trees shows his colours: ' + out.paint);
   check(out.falls > 0 && out.falls < 9, 'hit on his belly, he gets up to fall: ' + out.falls);
+  check(out.hip && out.spin[0] < 0.02 && out.spin[1] > 0.2, 'the barrels do not turn with the shooting: ' + out.spin);
+  check(out.string >= 3, 'a minigun that fires single rounds: ' + out.string);
+  check(out.dip.length === 2 && out.dip[1] > -0.45, 'comes to attention before he falls: ' + out.dip);
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   console.log(JSON.stringify(out));
