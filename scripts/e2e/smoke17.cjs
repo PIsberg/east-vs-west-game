@@ -17,6 +17,10 @@
  * house stood on a bridgehead or right on the bank. In the third city that stopped
  * tanks from 7 of 17 rows for good, until the end of December 2026.
  *
+ * And back again: tanks and riflemen ordered back from beyond the water. The river
+ * rule only knew the way to the enemy, so tanks drove home through the water and
+ * riflemen trod on the spot on the ice.
+ *
  * ARTILLERY and MORTAR are excluded (they stop to fire by design), and so are
  * vehicles that were ordered back and stand at their own edge.
  */
@@ -25,7 +29,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const GROUNDS = [['COUNTRYSIDE', 3], ['WINTER', 2], ['DESERT', 2], ['URBAN', 3], ['VOLCANO', 5], ['MOON', 5]];
 const VEHICLES = ['TANK', 'APC', 'ANTI_AIR', 'TESLA', 'JEEP', 'TRANSPORT'];
-const ROADS = [['URBAN', 3], ['URBAN', 4], ['URBAN', 5], ['ARCHIPELAGO', 8]];
+const ROADS = [['URBAN', 3], ['URBAN', 4], ['URBAN', 5], ['ARCHIPELAGO', 8],
+  ['COUNTRYSIDE', 1, 'back'], ['WINTER', 1, 'back'], ['URBAN', 5, 'back'], ['ARCHIPELAGO', 8, 'back']];
 const STEP = 40, STEPS = 220;  // 8800 ticks, about two minutes of battle
 const WINDOW = 22;             // steps
 const MIN_TRAVEL = 6, MAX_WEDGED_PCT = 4;
@@ -69,7 +74,7 @@ const MIN_TRAVEL = 6, MAX_WEDGED_PCT = 4;
     await p.close();
   }
 
-  for (const [map, seed] of ROADS) {
+  for (const [map, seed, back] of ROADS) {
     const p = await b.newPage();
     p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     await p.setRequestInterception(true);
@@ -79,10 +84,10 @@ const MIN_TRAVEL = 6, MAX_WEDGED_PCT = 4;
     await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
     await p.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
-    const stuck = await p.evaluate(far => {
+    const stuck = await p.evaluate((far, back) => {
       window.requestAnimationFrame = () => 0;
       const out = [];
-      for (const [team, s] of [['WEST', 1], ['EAST', -1]]) for (let y = 120; y <= 440; y += 20) {
+      for (const [team, s] of back ? [] : [['WEST', 1], ['EAST', -1]]) for (let y = 120; y <= 440; y += 20) {
         __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); __ewDebug.fastForward(5); __ewDebug.stance(team, 'advance');
         const had = new Set(__ewDebug.roster().map(u => u.id));
         __ewDebug.spawn(team, 'TANK', 400 - s * (far + 10), y);
@@ -91,9 +96,22 @@ const MIN_TRAVEL = 6, MAX_WEDGED_PCT = 4;
         for (let i = 0; i < 80; i++) { __ewDebug.fastForward(50); at = __ewDebug.roster().find(u => u.id === id); if (!at || (at.x - 400) * s > far) { at = null; break; } }
         if (at) out.push(`${team} from y ${y}: at ${Math.round(at.x)},${Math.round(at.y)}`);
       }
+      // Ordered back from beyond the water. A man who is gone sits in a house on the way
+      for (const [team, s] of back ? [['WEST', 1], ['EAST', -1]] : []) for (const type of ['TANK', 'SOLDIER']) for (let y = 120; y <= 440; y += 40) {
+        __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); __ewDebug.fastForward(5); __ewDebug.stance(team, 'retreat');
+        const had = new Set(__ewDebug.roster().map(u => u.id));
+        __ewDebug.spawn(team, type, 400 + s * (far + 10), y);
+        const id = __ewDebug.roster().find(u => !had.has(u.id)).id;
+        let at = null, swam = null;
+        // Over the middle of the river without a bridge: at its corners they get their feet wet, going forward as well
+        const wet = u => __ewDebug.riverSegs.some(r => Math.abs(r.y - u.y) <= 10 && Math.abs(r.x - u.x) < 9) && !__ewDebug.bridges.some(b => Math.abs(b.y - u.y) < b.h / 2 + 14 && Math.abs(b.x - u.x) < b.w / 2);
+        for (let i = 0; i < 400; i++) { __ewDebug.fastForward(10); at = __ewDebug.roster().find(u => u.id === id); if (at && type === 'TANK' && wet(at)) swam ??= at; if (!at || (at.x - 400) * s < -far) { at = null; break; } }
+        if (swam) out.push(`${team} TANK from y ${y} drove through the water at ${Math.round(swam.x)},${Math.round(swam.y)}`);
+        if (at) out.push(`${team} ${type} from y ${y}: at ${Math.round(at.x)},${Math.round(at.y)}`);
+      }
       return out;
-    }, map === 'ARCHIPELAGO' ? 230 : 130);
-    console.log(`${map.padEnd(12)} seed ${seed}: ${stuck.length} of 34 tanks never got across`);
+    }, map === 'ARCHIPELAGO' ? 230 : 130, !!back);
+    console.log(`${map.padEnd(12)} seed ${seed}: ${stuck.length} of ${back ? '36 ordered back never got across, or swam' : '34 tanks never got across'}`);
     if (stuck.length) fail.push(`${map} seed ${seed}: ${stuck.join('; ')}`);
     await p.close();
   }

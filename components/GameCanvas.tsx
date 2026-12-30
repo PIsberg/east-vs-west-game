@@ -1601,7 +1601,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (kind !== 'ice') {
         const free = (x: number, y: number, room: number) => [-28, 0, 28].every(d => offRail(x, y + d, Math.max(room, 33) + 16)) && Math.hypot(captureRef.current.x - x, captureRef.current.y - y) > 62 + room &&
           flankCapsRef.current.every(c => Math.hypot(c.x - x, c.y - y) > 40 + room) &&
-          !water.some(s => Math.abs(s.y - y) < 40 && Math.abs(s.x - x) < s.width! / 2 + room + 4) &&
+          !water.some(s => Math.abs(s.y - y) < 40 && Math.abs(s.x - x) < s.width! / 2 + Math.max(room + 4, (kind === 'ship' ? 20 : 33) + BANK_LANE)) &&
           !t.some(o => (o.type === 'hill' && Math.hypot(o.x - x, o.y - y) < o.size * 0.8 + room * 0.7) || (o.type === 'bridge' && Math.abs(o.x - x) < o.width! / 2 + room && Math.abs(o.y - y) < o.height! / 2 + room));
         const { x, y } = spotFor(kind, t, rnd, free);
         landmarkRef.current = standing(kind, x, y);
@@ -6035,8 +6035,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           // Pick the relevant channel (first uncrossed in direction of travel)
           // (nobody wades through lava or a chasm, so there the way back needs a bridge as well)
           const gulf = !!channels[0] && (!!channels[0].lava || !!channels[0].chasm);
-          // and so does whoever is on his way back with a flag, or after his own
-          const dir = quest ? (quest.x < unit.position.x ? -1 : 1) : gulf ? (moveX < -0.02 ? -1 : 1) : unit.team === Team.WEST ? 1 : -1;
+          // and so does whoever was ordered back, or is on his way with a flag
+          const dir = quest ? (quest.x < unit.position.x ? -1 : 1) : gulf ? (moveX < -0.02 ? -1 : 1) : (unit.team === Team.WEST) === (stance !== 'retreat') ? 1 : -1;
           const river = gulf ? channels[0] : dir > 0
             ? channels.filter(c => c.x > unit.position.x - c.width! / 2).sort((a, b) => a.x - b.x)[0] ?? null
             : channels.filter(c => c.x < unit.position.x + c.width! / 2).sort((a, b) => b.x - a.x)[0] ?? null;

@@ -8,7 +8,8 @@
 - **Behind the tank.** Riflemen, special forces, paratroopers, flamers, engineers and medics close up behind a tank or an APC that goes their way, four to a tank, and keep it between themselves and the enemy. Nothing is calculated for that: rounds simply hit the hull first. When it burns, they look for something else.
 - **Elbow room.** Men in a bunch open out sideways into a line, wider with an enemy near. They used to be pushed apart in all directions at up to five times the speed they can walk.
 - **Round the corner, not round the block.** Men on foot pass a house close to its wall, corner to corner.
-- **Fixed: houses on the bridgehead.** In about half of all cities a house stood right at the canal, and tanks that came to it on their way to the bridge trod on the spot for good. Houses now leave the bank and the bridgeheads free.
+- **Fixed: Back meant through the river.** Tanks ordered back drove home through the water, and riflemen got stuck on Winter's ice. They take the bridge now, and riflemen walk straight over the ice.
+- **Fixed: houses on the bridgehead.** In about half of all cities a house stood right at the canal, and tanks that came to it on their way to the bridge trod on the spot for good. Houses now leave the bank and the bridgeheads free, and so does the stranded ship on the Archipelago.
 - **Fixed: the battle for the flags had no flags** when it was picked in the menu; it only worked if it was still picked from the last visit. The same slip let the forecast say rain on the Moon.
 
 ## Ground and fire (December 2026)
