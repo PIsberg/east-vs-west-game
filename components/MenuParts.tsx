@@ -27,7 +27,7 @@ export function Choice<T extends string>({ label, value, options, onPick, compac
       <MenuLabel compact={compact} className={compact ? '' : 'w-[76px] shrink-0'}>{label}</MenuLabel>
       <div className="flex flex-1 rounded-md border border-stone-600 bg-black/40 overflow-hidden divide-x divide-stone-600">
         {options.map(o => (
-          <button key={o.value} title={o.title} aria-pressed={value === o.value} onClick={() => onPick(o.value)} className={`${options.length > 4 && !compact ? cell(compact).replace('px-2', 'px-1') : cell(compact)} ${value === o.value ? o.on ?? ON : OFF}`}>{o.label}</button>
+          <button key={o.value} title={o.title} aria-pressed={value === o.value} onClick={() => onPick(o.value)} className={`${options.length > 3 && !compact ? cell(compact).replace('px-2', 'px-1') : cell(compact)} ${value === o.value ? o.on ?? ON : OFF}`}>{o.label}</button>
         ))}
       </div>
     </div>
