@@ -53,7 +53,7 @@ export interface DailyOp {
   name: string;
   seed: number;
   map: MapType;
-  mode: Exclude<GameMode, 'ctf'>;
+  mode: Exclude<GameMode, 'flags' | 'ctf'>;
   persona: CpuPersonaId;
   twists: Twist[];
   gear: WarCardId;

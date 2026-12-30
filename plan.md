@@ -38,7 +38,7 @@ Both clients run the full simulation. Only *inputs* cross the wire, scheduled to
 Why this fits *this* codebase:
 
 - The input-queue architecture (finding 1) **is** a lockstep input pipeline; we only add "stamp each entry with an execution tick and mirror it to the peer".
-- The state surface is enormous and mutated in place everywhere (units, terrain objects, buildings, bridges, craters, wrecks, smokes, fog grids, air ops, CTF flags…). Snapshot-based sync would need serializers + appliers for *all* of it, maintained forever, with every new feature paying a wire-schema tax. Lockstep needs none of that.
+- The state surface is enormous and mutated in place everywhere (units, terrain objects, buildings, bridges, craters, wrecks, smokes, fog grids, air ops, flags…). Snapshot-based sync would need serializers + appliers for *all* of it, maintained forever, with every new feature paying a wire-schema tax. Lockstep needs none of that.
 - The costs of lockstep (determinism refactor) are one-time and mechanical; the costs of state sync are permanent and grow with the game.
 
 ### Rejected alternatives
@@ -74,7 +74,7 @@ Rule of thumb during the sweep: *if the value ever reaches a `Unit`, `Projectile
 **1c. Sim clock.** Introduce `simNow()` = `tickCount * SIM_MS_PER_TICK` (SIM_MS_PER_TICK = 1000/60 — one nominal frame per tick, so existing ms constants keep their meaning at 1× speed) and mechanically replace every gameplay `Date.now()` in the tick path and spawn path: `suppressedUntil`, `lastHitTime`, `buildUntil`, `coverEnterTime`, `coverDuration` checks, `spawnTime`, rally/focus `until`, the weather timer (`weatherTimerRef`), airborne descent windows, APC/stuck sampling if wall-clock. Wall-clock survives only for display/telemetry (`matchStartRef` match duration, event feed timestamps, `lastUiUpdateRef`, score-timeline sampling) and for pure-UI paths in App. **Watch for the semantic shift**: under pause, `simNow()` freezes (correct — a paused match shouldn't tick suppression down) and under 2× it runs double-real-time (correct — matches everything else). This actually *fixes* two latent local bugs: bunker builds and rally currently run on wall-clock and ignore pause/speed.
 - `GameState.weatherNext.at` and the challenge timer in App currently compare against `Date.now()` — convert those HUD readouts to sim-time deltas shipped in the snapshot.
 
-**1d. Seeded terrain.** The terrain-gen effect takes the match seed; identical seed ⇒ identical battlefield, bridges, strongpoints, props, gold mines, CTF flag spots.
+**1d. Seeded terrain.** The terrain-gen effect takes the match seed; identical seed ⇒ identical battlefield, bridges, strongpoints, props, gold mines, flag spots.
 
 **1e. Input tick-stamping.** Move queue consumption from React effects into the tick: effects currently apply `spawnQueue`/`commandQueue`/`orderQueue` whenever React flushes, i.e. between arbitrary ticks. Add an internal `pendingInputs: Map<tick, NetCommand[]>`; local UI pushes commands stamped for tick `T+delay`, and the tick loop executes exactly the commands stamped for the tick it is running. Stances/pause/speed props join the same channel (as commands) in online mode. Local play uses delay 0 — behavior identical to today, one code path.
 

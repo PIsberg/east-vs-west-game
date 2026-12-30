@@ -50,4 +50,5 @@ export const DOMAIN_LANDMARK = 7; // where the landmark stands, and how it comes
 export const DOMAIN_FIRE = 8; // the wind, and what burns (wildfire.ts)
 export const DOMAIN_WOODS = 9; // where the woods and the fuel stand
 export const DOMAIN_DAILY = 32; // 32..34: the Daily Operation's make-up, map order and match seed (dailyOp.ts)
+export const DOMAIN_WOES = 24; // 24..27: one stream per hard choice and side (warCards.ts)
 export const DOMAIN_CARDS = 16; // 16..21: one stream per deal and side (warCards.ts)

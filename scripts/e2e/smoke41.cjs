@@ -34,9 +34,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     for (const type of ['FIGHTER', 'HELICOPTER']) for (const team of ['WEST', 'EAST']) {
       __ewDebug.spawn(team, type, team === 'WEST' ? 120 : 680, 250);
       await wait(1200);
-      const u = __ewDebug.unitList.find(u => u.type === type && u.team === team);
+      let u = __ewDebug.unitList.find(u => u.type === type && u.team === team);
       let best = null, near = 40;
-      __ewScene.traverse(o => { const d = o.isGroup ? Math.hypot(o.position.x - u.position.x, o.position.z - u.position.y) : 99; if (d < near) { near = d; best = o; } });
+      // unitList is from the last UI tick, the scene from the last picture: on a busy machine they part
+      for (let i = 0; i < 40 && !best; i++) { if (i) { await wait(100); u = __ewDebug.unitList.find(u => u.type === type && u.team === team) ?? u; } __ewScene.traverse(o => { const d = o.isGroup ? Math.hypot(o.position.x - u.position.x, o.position.z - u.position.y) : 99; if (d < near) { near = d; best = o; } }); }
       // Matrices are as old as the last frame drawn; the hull and the rotor have to be
       // measured in the same moment, or a climbing helicopter has its rotor in the air
       best.updateWorldMatrix(true, true);

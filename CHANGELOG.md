@@ -1,5 +1,20 @@
 # Changelog
 
+## Capture the Flag and hard choices (December 2026)
+
+- **Capture the Flag.** A fourth way to win, called Capture in the menu. Each side's flag stands in front of its own base; a man on foot takes the enemy's by touching it and has to get it home alive. Three wins. Whoever carries it is slower, turns down every lift and is everybody's favourite target, and whoever loses one strikes back with his reserves. The scoreboard says where both flags are, and so does the map in the corner. It works in hotseat, against the computer, which goes for your flag and has something to say about it, and online.
+- **Hard choices.** Between the good hands of War Cards come two in which all three cards are bad, and you keep one: a fever among your men or worn barrels on your tanks, $400 due now or an enemy who reads your plans and earns more. There are fourteen of them, a hand never holds two that hurt in the same place, and none that would not hurt you at all. You have 15 seconds, then the first one counts. Both sides get theirs at the same moment, and the computer weighs its own.
+- **Men who move like men.** With an enemy within reach, foot soldiers now look for the nearest thing to hide behind and stand on the far side of it, seen from him: a tree, a rock, a wreck, a crater's edge or the corner of a house. When he walks round, they shift round with it. One or two run while the others shoot. With nobody there they march on; they used to stop at every tree in an empty field, on whichever side of it they came from.
+- **Behind the tank.** Riflemen, special forces, paratroopers, flamers, engineers and medics close up behind a tank or an APC that goes their way, four to a tank, and keep it between themselves and the enemy. Nothing is calculated for that: rounds simply hit the hull first. When it burns, they look for something else.
+- **Elbow room.** Men in a bunch open out sideways into a line, wider with an enemy near. They used to be pushed apart in all directions at up to five times the speed they can walk.
+- **Round the corner, not round the block.** Men on foot pass a house close to its wall, corner to corner.
+- **Fixed: Back meant through the river.** Tanks ordered back drove home through the water, and riflemen got stuck on Winter's ice. They take the bridge now, and riflemen walk straight over the ice.
+- **Hold means stand.** Whoever was told to hold still swayed up and down the field with the step of a march, an anti-aircraft gun by as much as 50 pixels. They stand still now; only what flies goes on swaying.
+- **Fixed: off the rails and into the wall.** A tank on the line beside a house or the stranded ship tried to dodge the gold train on the side of the wall and was run over. It goes to the other side now.
+- **A mortar for a thinner line.** Men who open out made its small blast miss all but one of them, so the blast is a third wider. It now beats riflemen and snipers; flamethrowers are an even fight, and its card says so.
+- **Fixed: houses on the bridgehead.** In about half of all cities a house stood right at the canal, and tanks that came to it on their way to the bridge trod on the spot for good. Houses now leave the bank and the bridgeheads free, and so does the stranded ship on the Archipelago.
+- **Fixed: the battle for the flags had no flags** when it was picked in the menu; it only worked if it was still picked from the last visit. The same slip let the forecast say rain on the Moon.
+
 ## Ground and fire (December 2026)
 
 - **Ground that counts.** A flag used to be money and nothing else. Now it is a depot as well: your infantry, jeeps and trucks arrive at the flags you hold, so taking one moves the front, and losing one behind your back cuts off the rest. Whoever arrives there fights as if the Rally Horn had been blown, for 10 seconds, and the wounded mend beside it. An enemy near it shuts it, and a hit on the ammunition takes everybody near with it. The computer uses its own and shells yours. Over 42 matches the loser came as close as before (63% of the winner's points, 61% without), and they end 48 seconds sooner. **Depots** on the menu switches it off; online the host decides.

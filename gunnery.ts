@@ -17,6 +17,7 @@ const worth = (t: UnitType): number => (UNIT_CONFIG[t].cost || 0) / (MEN[t] ?? 1
 const GOOD_SHOT = 45;
 const FOR_WORTH = 0.5;    // a perfect shot is worth half the gun's reach in distance
 const FOR_REVENGE = 0.15; // whoever hit me last
+const FOR_FLAG = 0.45;    // whoever is running off with a flag (ctf.ts)
 
 /**
  * How much a gun wants this one, lower is better. The nearest enemy is the
@@ -29,6 +30,7 @@ export const appeal = (gun: Unit, foe: Unit, dist: number, range: number): numbe
   const kill = Math.min(1, damage / Math.max(1, foe.health)) * worth(foe.type);
   return dist / range
     - FOR_WORTH * Math.min(1, kill / GOOD_SHOT)
+    - (foe.banner ? FOR_FLAG : 0)
     - (gun.lastAttackerId === foe.id ? FOR_REVENGE : 0);
 };
 

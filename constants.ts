@@ -54,7 +54,7 @@ export const BUNKER_SELL_REFUND = 0.5;
 // flag flips it to its colour on the spot (the mechanic lives in GameCanvas's
 // capture loop). Most flags when the clock runs out wins; a tie goes to
 // overtime (first flag lead ends it).
-export const CTF_DURATION_TICKS = 14400; // ~4 minutes of nominal sim
+export const FLAGS_TICKS = 14400; // ~4 minutes of nominal sim
 
 // Goldmines: two neutral dig sites, seeded per map (point-symmetric about the
 // field centre so neither side starts closer — placement lives in GameCanvas's
@@ -508,10 +508,13 @@ export const UNIT_CONFIG = {
     // foot team that wades rivers a towed gun can't cross, at the cost of short
     // reach and a small blast. Artillery stays the expensive long-range siege
     // piece; the mortar is forward harassment you can spam.
+    // The blast went from 42 to 56 when men began to open out with an enemy near
+    // (fieldcraft.ts): a shell caught one man where it used to catch three, and
+    // over all duels the mortar fell from -0.44 to -0.62. This puts it back.
     cost: 58,
     health: 28,
     damage: 26,
-    explosionRadius: 42,
+    explosionRadius: 56,
     speed: 0.34,
     range: 320,
     attackSpeed: 175,

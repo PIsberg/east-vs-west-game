@@ -2,7 +2,7 @@
  * Landmarks: one thing on every battlefield that is worth more broken than whole.
  *
  * What each assertion would have to see to fail:
- *   - A map without its landmark, or one where none belongs (CTF, a harness run).
+ *   - A map without its landmark, or one where none belongs (a battle for the flags, a harness run).
  *   - Guns that shoot at it unasked, or that do not when told to, or do not stop;
  *     shells that fly over it.
  *   - A button for the enemy's guns in a battle against somebody else.
@@ -73,9 +73,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await on('COUNTRYSIDE', seed, async (_p, l) => { if (l?.kind === 'dam') river ??= seed; else if (l?.kind === 'depot') dry ??= seed; else fails.push(`COUNTRYSIDE ${seed}: ${JSON.stringify(l)}`); });
   }
   check(river && dry, `the Countryside: dam ${!!river}, depot ${!!dry}`);
-  const ctf = await open('URBAN', 5, { gameMode: 'ctf' });
-  check(await ctf.p.evaluate(() => !T.lm()), 'capture the flag has a landmark');
-  await ctf.done();
+  const flags = await open('URBAN', 5, { gameMode: 'flags' });
+  check(await flags.p.evaluate(() => !T.lm()), 'a battle for the flags has a landmark');
+  await flags.done();
   const bare = await page('URBAN', '?spectate&map=URBAN&seed=5');
   await bare.p.waitForFunction(() => window.__ewDebug?.landmark, { timeout: 60000 });
   check(await bare.p.evaluate(() => !__ewDebug.landmark().now), 'a harness run has a landmark nobody asked for: its baselines are off');

@@ -22,7 +22,7 @@ const DAY = 86400000;
   const errors = [];
   const fails = [];
   const check = (ok, msg) => { if (!ok) fails.push(msg); };
-  const PREFS = { playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'ctf', mapType: 'URBAN', cpuPersona: 'anna' };
+  const PREFS = { v: 2, playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'flags', mapType: 'URBAN', cpuPersona: 'anna' };
 
   const open = async (nowMs, store = {}) => {
     const ctx = await b.createBrowserContext();

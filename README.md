@@ -2,7 +2,7 @@
 
 A real-time tug-of-war strategy game inspired by the classic Commodore Amiga title **[North & South](https://en.wikipedia.org/wiki/North_%26_South_(video_game))** (Infogrames, 1989). Command the West or East team, deploy units, and push to the enemy edge to claim victory! Available online here: https://pisberg.github.io/east-vs-west-game/
 
-Play solo against the computer (**Easy / Normal / Hard / Brutal** — the hard AI counter-picks your army, saves up for tanks and helicopters and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Seven battlefields, two win modes (**100 Points** or **Base HP**).
+Play solo against the computer (**Easy / Normal / Hard / Brutal** — the hard AI counter-picks your army, saves up for tanks and helicopters and maneuvers its forces), two-player hotseat on one keyboard, or **online 1v1** — one player hosts and shares a short room code, the other joins (peer-to-peer, no accounts or install). Seven battlefields, four ways to win (**Points**, **Base HP**, **Flags** and **Capture the Flag**).
 
 ![Battle on the countryside map: both armies meet at the bridges, the gold train is coming, and the sheep would rather be elsewhere](docs/screenshot-battle.png)
 
@@ -19,6 +19,11 @@ The first team to reach **100 Points** wins.
 - An **APC** puts its three riflemen down by mid-field at the latest. The vehicle and each of them score a point, so a whole load that gets through brings in **4 Points**.
 - Points are scored by units reaching the far edge of the map. Every score lands with a team-colored burst on the line and a bugle call; a tank's 3-point run gets the bigger one.
 
+That is **Points**, one of four ways to win; the menu has the others under **Win by**:
+- **Base HP**: breakthroughs wear down the enemy base, and the first one at 0 loses.
+- **Flags**: nine flags on the field. Stand on one alone and it is yours; most of them after four minutes win.
+- **Capture** (Capture the Flag): each side's flag stands in front of its own base. A man on foot takes the enemy's by touching it and carries it to his own stand. Three of them win, or the most after six minutes; at a tie the next one decides. Riflemen, flamers, special forces and paratroopers who advance near a flag go for it by themselves, five at a time. The carrier turns for home whatever his orders are, a little slower than usual, takes no lift and hides in no house, and every gun prefers him. If he falls, the flag lies there: his friends can take it on, its own side brings it back by touching it, and after 20 seconds it goes home by itself. Whoever loses a flag strikes back at once with a barrage and a battle group.
+
 ### Resources
 - **Money** generates automatically over time.
 - **Supply Drops**: Every ~30s a crate parachutes onto the midfield — the first team to reach it claims **cash ($150)**, a **veteran squad**, or a **field medkit** (heals your whole army). Crate stripe color shows the prize.
@@ -32,6 +37,7 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - Click a card or press **Q / W / E** (in hotseat, East uses **U / I / O**). The battle keeps running while you choose.
 - A hand you leave unanswered is settled by the next deal, on its first card.
 - The chips under the scoreboard show what each side has in play. Hover one to read it.
+- **Hard choices.** Twice a battle, between the good hands, all three cards on the table are bad, for both sides, and you keep one. They hurt in different places, so look at your army and your purse first: **Sabotage** takes a quarter of the health of every machine you have or buy and means little if you fight with riflemen, **Desertion** sends every third man home, a **War Levy** takes $400 even if you have to owe it, and what breakthroughs pay back, **Mined Roads** put enemy mines in your half and go on doing so, and there are ten more. You have 15 seconds; after that the first card is yours. The computer looks at what it has and takes what hurts it least, except on Easy, where it shuts its eyes.
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
 ### Special Operations
@@ -141,7 +147,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **Counter-offensives**: at 25, 50 and 75 points against you (or that much of your base gone) your reserves go in for free: a barrage on whoever stands in your half, then three tanks, anti-air, a jeep, a medic and nine riflemen together, with 12 seconds of rally. Not if you are within 10 points of the leader. The faint notches on the score bars show where they come. Both sides get them.
 - **Commanders with faces**: the General Staff, Ironclad Ivan, Aviator Anna, Shadow Kenji and Fortress Frederick each have a portrait, a voice of their own on the radio and an opinion about how the battle is going. Click the radio to hush them, or switch it off in the menu.
 - **The Gold Train**: every minute and a half or so a train whistles and rolls through the front with $360 in three open wagons. Riflemen, medics, anyone on foot near a wagon lifts $20 at a time. A mine on the rails derails it at once, and so does enough heavy fire: what is left spills on the ground for whoever fetches it. It is also a moving wall that stops flat fire. Units wait at the line while it passes.
-- **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation.
+- **Escalation**: breakthroughs count double after 3:00 on the scoreboard clock and triple after 6:00, so a late lead is never safe. Challenges and Flags are played without counter-offensives and escalation; in Capture the Flag a lost flag brings the counter-offensive.
 - **Battle heroes**: every side's top-scoring single unit is tracked all match. Reaching ACE (rank 3, 12 kills) is announced in the battle feed, and the victory screen names each side's hero with its rank, kill count and whether it survived.
 - **Hand grenades**: riflemen, special forces and paratroopers throw one, over everybody's heads, at men in cover or a foxhole, at three or more standing together, at a bunker and at a house the enemy holds. It takes a throw's distance (two or three lengths of a tank) and nine seconds until the next one. Spread your men out, or keep the others at rifle range.
 - **Thrown tracks**: a heavy hit (a tank shell, a sniper's round) in the side or the back of a vehicle can knock a track off. It stands leaning for five seconds, still shooting, and an **Engineer** beside it has it moving again at once. Hits on the front plate never do it, so go round a tank, and keep yours pointed at the enemy.
@@ -214,7 +220,9 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 - **Entrenchment**: Foot soldiers that hold still under **Hold** orders dig in after ~6 seconds — a foxhole with sandbags appears and they take **45% less direct fire** until they move. Explosive weapons ignore foxholes.
 
 - **Hills**: Units on hills get **+30% Range** and **-20% Reload Time**. Key for artillery.
-- **Cover (Trees/Rocks)**: Infantry will automatically seek cover. Reduces incoming damage by **60%**.
+- **Cover (trees, rocks, wrecks, craters, house corners)**: with an enemy near, men on foot run to the nearest of them and stand on the side away from him, which takes **60%** off what hits them. They shift round it when he does, take turns to move on, and leave it when it burns. Under **Hold** they only go a few steps for it.
+- **Behind a tank**: up to four men walk behind a tank and three behind an APC, and what is shot at them hits the hull. Send armor and infantry up the same lane together.
+- **Elbow room**: men who stand in a bunch open out into a line when an enemy is near, so a shell or a grenade finds fewer of them.
 - **River**: Slows down infantry. Vehicles MUST use bridges to cross.
 - **Bridges are destructible**: Artillery, missiles and mines collapse them — vehicles are blocked until the bridge is repaired (infantry can wade, slowly). A broken bridge shows a bobbing wrench marker: build an **Engineer** and he'll walk there and reopen it in seconds. Left alone, bridges slowly self-repair (~1 minute), so the front never stalls forever.
 - **Water Disadvantage**: Units wading in the river (not on bridge) have **-60% Range**.

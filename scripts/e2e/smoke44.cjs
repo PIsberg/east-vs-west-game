@@ -52,7 +52,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const seen = spot => p.evaluate(spot => {
     const u = __ewDebug.unitList.map(u => u.position).sort((a, b) => Math.hypot(a.x - spot.x, a.y - spot.y) - Math.hypot(b.x - spot.x, b.y - spot.y))[0];
     let man = null, off = 6; // the engine's list is a snapshot and may be a few ticks behind the picture
-    __ewScene.traverse(o => { const d = o.isGroup ? Math.hypot(o.position.x - u.x, o.position.z - u.y) : 9; if (d < off) { off = d; man = o; } });
+    // By name: the hill has a group of its own, and he stands on the middle of it
+    __ewScene.traverse(o => { if (!o.name.startsWith('hull:')) return; const d = Math.hypot(o.parent.position.x - u.x, o.parent.position.z - u.y); if (d < off) { off = d; man = o.parent; } });
     if (!man) return null;
     const v = man.getWorldPosition(__ewCamObj.position.clone());
     const up = v.y;

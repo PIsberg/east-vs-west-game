@@ -20,7 +20,7 @@
  * (smoke10), hotkeys + stat tooltips (smoke12), viewport bracket + weather
  * forecast (smoke13), minimap click-to-pan + volume slider (smoke14),
  * FX auto-detection (smoke15), challenges incl. handicap + completion
- * (smoke16), unit movement — obstacle avoidance + APC deployment (smoke17),
+ * (smoke16), unit movement — obstacle avoidance, houses off the road + APC deployment (smoke17),
  * suppression — fires, foot units only, wears off (smoke18), the Winter
  * frozen river — infantry cross the ice, armor doesn't, gunboats vetoed,
  * no rain (smoke19), vehicle wrecks — appear, cap, decay, despawn (smoke20),
@@ -57,7 +57,9 @@
  * the computer's assaults (smoke60), fire that travels on the wind, fuel dumps and
  * bolts in the water (smoke61), depots: arriving at the front, shut, cut off, blown
  * up (smoke62), the Iron Mole and the Storm Walker (smoke63), the eight War Cards of
- * "Ground and fire" (smoke64),
+ * "Ground and fire" (smoke64), what is picked in the menu reaching the battle (smoke65),
+ * how men on foot move with an enemy near: cover, tanks, corners, elbow room (smoke66),
+ * a hand in which every card is bad (smoke67), Capture the Flag (smoke68),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

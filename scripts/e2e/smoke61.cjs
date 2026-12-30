@@ -85,16 +85,17 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       return { cold: stand(false), hot: stand(true), round: walk() };
     });
     check(out.men.hot.soon > 0 && out.men.cold.soon === 0, `beside a fire: ${JSON.stringify(out.men)}`);
-    check(out.men.hot.moved > 24 && out.men.hot.lost < 10 && out.men.cold.moved < 16, `a man told to hold should step out of a fire, and only that: ${JSON.stringify(out.men)}`);
+    check(out.men.hot.moved > 24 && out.men.hot.lost < 10 && out.men.cold.moved <= 10 /* the tree stands 9 px off him */, `a man told to hold should step out of a fire, and only that: ${JSON.stringify(out.men)}`);
     check(out.men.round.near > 18 && out.men.round.x > 330 && out.men.round.lost < 3, `a man on the march goes round a fire: ${JSON.stringify(out.men)}`);
 
-    out.cover = await p.evaluate(() => { // riflemen look for cover on the way; a burning tree is none
+    out.cover = await p.evaluate(() => { // riflemen look for cover with an enemy in front of them; a burning tree is none
       const tally = lit => {
         let n = 0;
         for (let r = 0; r < 4; r++) {
           bare(); __ewDebug.wind(0, 0); __ewDebug.stance('WEST', 'advance');
           for (let i = 0; i < 6; i++) { __ewDebug.plant('tree', 280 + (i % 2) * 60, 150 + i * 45); }
           for (let i = 0; i < 6; i++) put('WEST', 'SOLDIER', 200, 150 + i * 45);
+          __ewDebug.stance('EAST', 'hold'); put('EAST', 'TRANSPORT', 480, 200); put('EAST', 'TRANSPORT', 480, 330); // who do not shoot
           for (let k = 0; k < 50; k++) { if (lit) __ewDebug.trees().forEach(t => __ewDebug.ignite(t.x, t.y)); go(5); n += __ewDebug.roster().filter(u => u.cover).length; }
         }
         return n;

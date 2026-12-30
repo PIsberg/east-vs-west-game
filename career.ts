@@ -1,7 +1,7 @@
 // The service record: what a player keeps between battles. Pure data in, data
 // out, like campaign.ts; App loads, files and saves, the components only draw.
 
-import { MapType, type UnitType } from './types';
+import { MapType, type GameMode, type UnitType } from './types';
 
 export type Foe = 'easy' | 'normal' | 'hard' | 'brutal' | 'human';
 
@@ -9,7 +9,7 @@ export type Foe = 'easy' | 'normal' | 'hard' | 'brutal' | 'human';
 export interface BattleReport {
   won: boolean;
   map: string;
-  mode: 'points' | 'basehp' | 'ctf';
+  mode: GameMode;
   durSec: number;
   shutout: boolean;    // the foe never scored (base mode: own base untouched)
   worstDeficit: number; // deepest hole of the match, as a fraction of a win
@@ -49,15 +49,15 @@ const MAP_COUNT = Object.values(MapType).length;
 const MEDAL_RULES: (Medal & { earned: (r: BattleReport, c: Career, foe: Foe) => boolean })[] = [
   { id: 'boot-camp', name: 'Boot Camp', icon: '🥾', how: 'Pass Boot Camp', earned: () => false }, // see graduate()
   { id: 'first-win', name: 'Baptism of Fire', icon: '🎖️', how: 'Win a battle', earned: r => r.won },
-  { id: 'shutout', name: 'Clean Sheet', icon: '🧹', how: 'Win without the enemy scoring once', earned: r => r.won && r.shutout && r.mode !== 'ctf' && !r.op },
-  { id: 'lightning', name: 'Lightning War', icon: '⚡', how: 'Win in under 3 minutes', earned: r => r.won && r.durSec < 180 && r.mode !== 'ctf' && !r.op },
+  { id: 'shutout', name: 'Clean Sheet', icon: '🧹', how: 'Win without the enemy scoring once', earned: r => r.won && r.shutout && r.mode !== 'flags' && !r.op },
+  { id: 'lightning', name: 'Lightning War', icon: '⚡', how: 'Win in under 3 minutes', earned: r => r.won && r.durSec < 180 && r.mode !== 'flags' && !r.op },
   { id: 'comeback', name: 'Never Say Die', icon: '🔥', how: 'Win after falling a quarter of the match behind', earned: r => r.won && r.worstDeficit >= 0.25 },
   { id: 'annihilation', name: 'Annihilator', icon: '💀', how: 'Score a 14-kill streak', earned: r => r.bestStreak >= 14 },
   { id: 'ace', name: 'Ace Maker', icon: '⭐', how: 'Raise a single unit to 12 kills', earned: r => r.heroKills >= 12 },
   { id: 'hands-on', name: 'Hands On', icon: '🎮', how: 'Destroy 5 enemies in one battle from the driver\'s seat', earned: r => (r.wheelKills ?? 0) >= 5 },
   { id: 'giant-slayer', name: 'Giant Slayer', icon: '🗡️', how: 'Beat the Hard CPU', earned: (r, _c, foe) => r.won && (foe === 'hard' || foe === 'brutal') },
   { id: 'brutal', name: 'Against All Odds', icon: '🐺', how: 'Beat the Brutal CPU', earned: (r, _c, foe) => r.won && foe === 'brutal' },
-  { id: 'flags', name: 'Standard Bearer', icon: '🚩', how: 'Win a battle for the flags', earned: r => r.won && r.mode === 'ctf' },
+  { id: 'flags', name: 'Standard Bearer', icon: '🚩', how: 'Win a battle for the flags', earned: r => r.won && r.mode === 'flags' },
   { id: 'duel', name: 'Pistols at Dawn', icon: '🤝', how: 'Win an online battle', earned: (r, _c, foe) => r.won && foe === 'human' },
   { id: 'tour', name: 'World Tour', icon: '🌍', how: 'Win on every battlefield', earned: (_r, c) => c.mapsWon.length >= MAP_COUNT },
   { id: 'unstoppable', name: 'Unstoppable', icon: '🏆', how: 'Win five battles in a row', earned: (_r, c) => c.streak >= 5 },

@@ -122,7 +122,7 @@ const DEPLOY = () => [...document.querySelectorAll('button')].find(x => x.textCo
     await page.close();
   };
   await never('a challenge', await open('ARCHIPELAGO', 101, () => [...document.querySelectorAll('button')].find(x => x.textContent.includes('First Blood')).click()));
-  await never('a Flags match', await open('COUNTRYSIDE', 101, DEPLOY, 'ctf'));
+  await never('a Flags match', await open('COUNTRYSIDE', 101, DEPLOY, 'flags'));
 
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   await b.close();

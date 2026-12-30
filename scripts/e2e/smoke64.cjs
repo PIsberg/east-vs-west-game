@@ -118,7 +118,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const thrown = () => { // two men against tougher ones in a bunch, who cannot answer
       __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(5); hold(); const n = __ewDebug.grenades();
       put('WEST', 'SOLDIER', 300, 250); put('WEST', 'SOLDIER', 300, 280);
-      for (let k = 0; k < 16; k++) { for (const u of men('EAST', 'MEDIC')) if (u.health < 20) __ewDebug.kill('EAST'); if (!men('EAST', 'MEDIC').length) for (let i = 0; i < 4; i++) put('EAST', 'MEDIC', 344, 255 + i * 7); go(75); }
+      for (let k = 0; k < 40; k++) { for (const u of men('EAST', 'MEDIC')) if (u.health < 20) __ewDebug.kill('EAST'); if (!men('EAST', 'MEDIC').length) for (let i = 0; i < 4; i++) put('EAST', 'MEDIC', 344, 255 + i * 7); go(75); }
       return __ewDebug.grenades() - n;
     };
     const plain = thrown(); card('WEST', 'grenadiers'); return { plain, with_: thrown() };

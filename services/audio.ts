@@ -518,6 +518,16 @@ class SoundService {
     } else this.trumpet(523.25, t + 0.2, 0.12, 0.16);
   }
 
+  // A hard choice: the same riffle, then two low notes that go the wrong way
+  public playWoeSound() {
+    if (!this.ctx || !this.canPlay('card', 250)) return;
+    this.ensureContext();
+    const t = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < 3; i++) this.snare(t + i * 0.09, 0.09);
+    this.kick(t + 0.28, 0.7);
+    this.trumpet(155.6, t + 0.28, 0.35, 0.24); this.trumpet(110, t + 0.62, 0.8, 0.26); this.trumpet(116.5, t + 0.62, 0.8, 0.12);
+  }
+
   // ── Callout stings — a drum hit that grows into a chord with the tier ─────
   public playCalloutSound(tier: 0 | 1 | 2 | 3) {
     if (!this.ctx || !this.canPlay('callout', 900)) return;

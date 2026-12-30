@@ -25,6 +25,8 @@ import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
 import { DepotSite } from './Depots';
 import { stateOf, type Depot } from '../depots';
+import { BannerFlag, BannerStand } from './Banners';
+import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
 import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge, helmetGeo } from './Moon';
@@ -76,7 +78,8 @@ interface GameSceneProps {
     capture?: CapturePoint;
     flanks?: CapturePoint[];
     mines?: CapturePoint[]; // goldmines — extra-income capture sites
-    ctfFlags?: CapturePoint[]; // Capture the Flag mode's flag grid
+    flagGrid?: CapturePoint[]; // the nine flags of a battle for the flags
+    banners?: Banner[]; // Capture the Flag: the two flags, as far as the viewer can see them (ctf.ts)
     depots?: Depot[]; // the flags as supply depots (depots.ts); empty while they are off
     onUnitClick?: (unit: Unit) => void;
     focusIds?: string[];
@@ -159,6 +162,20 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
         )}
     </>;
 };
+
+// Capture the Flag: the ring round a stand, and the one under a flag that is not on it
+const FlagHome = React.memo(({ x, y, color }: { x: number, y: number, color: string }) => <>
+    <Drape cx={x} cz={y} r0={18} r1={21} y={0.4} segs={40}>
+        <meshBasicMaterial color={color} transparent opacity={0.7} depthWrite={false} toneMapped={false} />
+    </Drape>
+    <BannerStand x={x} y={y} ground={groundAt(x, y)} />
+</>);
+const MARK = new THREE.RingGeometry(8, 10.5, 28).rotateX(-Math.PI / 2);
+const FlagMark = ({ x, y, color }: { x: number, y: number, color: string }) => (
+    <mesh geometry={MARK} position={[x, groundAt(x, y) + 1.2, y]} raycast={() => null}>
+        <meshBasicMaterial color={color} transparent opacity={0.9} depthWrite={false} depthTest={false} toneMapped={false} />
+    </mesh>
+);
 
 const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, y: number, r: number, ownerColor: string, held: boolean, small: boolean }) => {
     const poleH = small ? 40 : 58;
@@ -1129,10 +1146,17 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
     // Told to hold (or already dug in) → hunker down: the soldier drops into a
     // low crouch, so a held line reads as a line of men gone to ground rather
     // than standing around. Squashing toward the feet keeps his boots planted.
-    const hunkered = (unit.orders === 'hold' || unit.isEntrenched) && !going.current;
+    // Behind a rock he does the same, and comes up to shoot; behind a tank he ducks.
+    const stoop = useRef(1), low = going.current ? (unit.escort ? 0.86 : 1)
+        : unit.orders === 'hold' || unit.isEntrenched ? 0.62
+        : unit.isInCover && !shooting ? 0.66 : unit.escort && !shooting ? 0.8 : 1;
+    useFrame((_, dt) => {
+        if (stoop.current === low) return;
+        stoop.current = Math.abs(low - stoop.current) < 0.01 ? low : stoop.current + (low - stoop.current) * Math.min(1, dt * 11);
+        group.current.scale.y = scale * stoop.current;
+    });
     return (
-        <group ref={group} userData={{ clip }} rotation={[0, Math.PI / 2, 0]}
-            scale={hunkered ? [scale, scale * 0.62, scale] : scale}>
+        <group ref={group} userData={{ clip }} rotation={[0, Math.PI / 2, 0]} scale={scale}>
             <primitive object={obj} />
         </group>
     );
@@ -1244,7 +1268,7 @@ const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
         isPointing(u) && u.vel && Math.cos(u.aim! - Math.atan2(u.vel.y, u.vel.x)) < -0.3 ? 1 : 0,
         firing ? u.attackCooldown : '', // recoil
         u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0,
-        u.isInCover ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0,
+        u.isInCover ? 1 : 0, u.escort ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0,
         u.jobX !== undefined ? 1 : 0, u.passengers?.length ?? 0, u.width, u.height,
         u.type === UnitType.SNIPER && Date.now() % 2400 < 180 ? 1 : 0, // the glint of his scope
     ].join();
@@ -4304,7 +4328,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, ctfFlags, depots, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -4440,9 +4464,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {capture && <CapturePoint3D cap={capture} />}
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
-                {ctfFlags?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
+                {flagGrid?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
                 {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
                     <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
+
+                {banners?.map(b => <React.Fragment key={`bn${b.team}`}>
+                    <FlagHome x={b.home.x} y={b.home.y} color={teamTint(b.team)} />
+                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={teamTint(b.team)} />
+                    {stateOfBanner(b) !== 'home' && <FlagMark x={b.x} y={b.y} color={teamTint(b.team)} />}
+                </React.Fragment>)}
 
                 <Headquarters team={Team.WEST} stage={hq?.west ?? 0} mapType={mapType} cb={!!cb} />
                 <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />

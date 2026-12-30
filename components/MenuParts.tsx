@@ -14,7 +14,7 @@ export const MenuLabel: React.FC<{ compact: boolean; className?: string; childre
   <h2 className={`font-display font-bold uppercase text-stone-300 whitespace-nowrap ${compact ? 'text-[9px] tracking-[0.15em]' : 'text-[11px] tracking-[0.22em]'} ${className}`}>{children}</h2>
 );
 
-const cell = (compact: boolean) => `font-display font-bold uppercase tracking-wide whitespace-nowrap transition-colors flex-1 ${compact ? 'px-1.5 py-1 text-[9px]' : 'px-2 py-1.5 text-xs'}`;
+const cell = (compact: boolean) => `font-display font-bold uppercase tracking-wide whitespace-nowrap transition-colors flex-1 ${compact ? 'px-1.5 py-1 text-[9px]' : 'px-2 py-1.5 text-xs max-[1100px]:px-1 max-[1100px]:text-[10px] max-[1100px]:tracking-normal'}`;
 const ON = 'bg-amber-500 text-stone-950', OFF = 'text-stone-300 hover:bg-white/10 hover:text-white';
 
 /** One of several: a label and a bar with exactly one part lit */
@@ -27,7 +27,7 @@ export function Choice<T extends string>({ label, value, options, onPick, compac
       <MenuLabel compact={compact} className={compact ? '' : 'w-[76px] shrink-0'}>{label}</MenuLabel>
       <div className="flex flex-1 rounded-md border border-stone-600 bg-black/40 overflow-hidden divide-x divide-stone-600">
         {options.map(o => (
-          <button key={o.value} title={o.title} aria-pressed={value === o.value} onClick={() => onPick(o.value)} className={`${options.length > 4 && !compact ? cell(compact).replace('px-2', 'px-1') : cell(compact)} ${value === o.value ? o.on ?? ON : OFF}`}>{o.label}</button>
+          <button key={o.value} title={o.title} aria-pressed={value === o.value} onClick={() => onPick(o.value)} className={`${options.length > 3 && !compact ? cell(compact).replace('px-2', 'px-1') : cell(compact)} ${value === o.value ? o.on ?? ON : OFF}`}>{o.label}</button>
         ))}
       </div>
     </div>

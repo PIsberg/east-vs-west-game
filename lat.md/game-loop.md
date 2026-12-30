@@ -30,7 +30,7 @@ and hands the *other* side a free last-stand rally (`LAST_STAND_MS`).
 
 It only extends `rallyRef.until`: no money, no `readyAt`, so every existing
 rally multiplier and the HUD's RALLYING chip apply unchanged. `matchPointRef`
-holds the sim ms it fired per side (once per side per match, CTF excluded),
+holds the sim ms it fired per side (once per side per match, flag battles excluded),
 and both lockstep peers fire it on the same tick because it reads sim state
 only. The march's tension layer keys off it too. Covered by smoke24.
 
@@ -43,7 +43,7 @@ together under the rally surge. Late breakthroughs count double, then triple.
 The rules are pure functions in `counterOffensive.ts`; the tick applies them in
 the same place as [[game-loop#Match point]], and `counterRef` is part of the
 checksum. They exist because the first big fight used to decide every match.
-Off in challenges and CTF. Covered by smoke37; tune with
+Off in challenges and flag battles. Covered by smoke37; tune with
 `scripts/match-harness.cjs`, never by feel.
 
 ## The gold train
@@ -55,7 +55,7 @@ and foot traffic while it passes.
 The line and the numbers are pure functions in `goldTrain.ts`; the state is
 `trainRef`, part of the checksum. The track is a `rail` terrain object laid by
 [[map-system#Terrain generation]], which keeps everything else off it, and
-drawn by `components/Railway.tsx`. Off in challenges and CTF. Covered by
+drawn by `components/Railway.tsx`. Off in challenges and flag battles. Covered by
 smoke38.
 
 ## Special operations
@@ -86,6 +86,16 @@ next purchase turns up, for the engine and for the panel alike. The tick keeps
 `depotsRef`, in the checksum, right after the capture income. A purchase says
 whether it wants the front, so that is part of the spawn command
 ([[online-play#Lockstep scheduler]]). Drawn by `components/Depots.tsx`. Covered by smoke62.
+
+## Capture the Flag
+
+Each side's banner stands in front of its own edge, and three brought home win.
+
+The rules are in `ctf.ts`. `tendBanners` in the tick asks `tend` what happened
+(taken, dropped, returned, lapsed, scored) and applies it; `errands` names who goes
+where. An errand reverses the river rule of [[movement#Movement model]], because
+the carrier crosses towards his own side. A captured banner launches the loser's
+[[game-loop#Counter-offensives]]. Drawn by `components/Banners.tsx`, covered by smoke68.
 
 ## The bosses
 
@@ -143,7 +153,7 @@ fuel dumps come from [[map-system#Terrain generation]]. Covered by smoke61.
 One thing per map that is worth more broken than whole: dam, wall tower,
 refinery, ammunition ship, lava sluice, depot, and on Winter the ice itself.
 
-`landmarks.ts` is pure: `spotFor` finds it a place, `fell` settles which way it
+`landmarks.ts` is pure: `spotFor` finds it a place (at random, then step by step), `fell` settles which way it
 goes, `crumble` returns what that does to the field each tick, and `appetite`
 tells the computer what it is worth. The tick applies the acts. State is
 `landmarkRef`, in the checksum, on a random stream of its own
@@ -166,6 +176,18 @@ The Daily Operation uses the same path to hand both sides a card on tick 1.
 Bonuses are read where a number is committed rather than written into
 `UNIT_CONFIG`. `barredCards` keeps blanks out of a hand. Covered by smoke30 and
 smoke64, and by smoke22 with `&cards`.
+
+### Hard choices
+
+Between the good deals lie two in which every card is bad (`WOES`, a table of its own,
+so that whoever lists the good cards never deals one by accident).
+
+`dealWoes` takes three from three different fields (money, men, machines, front) and
+only what `bites`: no sabotage without machines. They use the same offer, command and
+checksum as the good ones, with stage numbers from `WOE_STAGE` up and a seed stream of
+their own, so the good hands of a seed are what they always were. The offer carries
+`until`: at that tick its first card counts, and the next good deal waits for it.
+Otherwise a bad hand could simply be ignored. Covered by smoke67.
 
 ## The single projectile resolver
 
