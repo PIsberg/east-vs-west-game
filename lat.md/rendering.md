@@ -20,6 +20,9 @@ crater rims, tread marks) and `InstancedUnitOverlays` (team ring, health bar,
 aircraft shadow) — four draw calls for the whole army instead of one per unit.
 These read `units` directly each frame, not React props.
 
+`Canopies` (`components/Canopies.tsx`) does the same for the parachutes: one draw
+call however many men are in the air, and each canopy outlives its man's descent.
+
 Particles are camera-facing quads carrying a painted soft-puff texture, faded
 by a per-instance alpha. The billboard is a vertex-shader patch
 (`withBillboard`), so it costs no CPU work and keeps the single draw call.

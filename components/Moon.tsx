@@ -242,9 +242,6 @@ export const Habitat = ({ w, d, state }: { w: number, d: number, state?: string 
     );
 };
 
-/** A helmet for everybody on foot: vertex-coloured, in units of the head's own bone */
-export const helmetGeo = () => new Kit().add(new THREE.SphereGeometry(0.2, 14, 10), '#eceef2', [0, 0, 0]).add(new THREE.SphereGeometry(0.17, 12, 8).scale(1, 0.82, 0.72), '#d9a02c', [0, 0.005, 0.09]).done();
-
 // ── Meteors ─────────────────────────────────────────────────────────────────
 
 const GEO_TAIL = new THREE.ConeGeometry(1, 1, 9, 1, true).translate(0, 0.5, 0), GEO_STONE = new THREE.IcosahedronGeometry(1, 0), GEO_MARK = new THREE.RingGeometry(0.9, 1, 36).rotateX(-Math.PI / 2);

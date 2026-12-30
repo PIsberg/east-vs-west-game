@@ -852,6 +852,8 @@ export const IMPACT_SHAKE_MIN_DAMAGE = 40;   // below this a hit does not move t
 // step with the harness cost table (scripts/balance-harness.cjs divides the buy
 // price by the stick size) or paratrooper efficiency reads wrong.
 export const AIRBORNE_STICK = 4;
+/** How high a plane that carries out a strike is drawn. Paratroopers leave from there */
+export const flyAltitude = (t: UnitType) => t === UnitType.AIRBORNE ? 150 : 120;
 
 // Field repairs: units near their own edge patch up slowly when not under fire
 export const OWN_EDGE_MARGIN = 12;           // a unit never leaves the field on its own side

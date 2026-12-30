@@ -7,10 +7,11 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { leanRig } from './rig';
-import { GRIP, trooper, UNIFORM, type Ground, type Role } from './soldier';
+import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
+import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
@@ -31,7 +32,7 @@ import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
-import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge, helmetGeo } from './Moon';
+import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
 import { channelsOf, RiverRenderer } from './River';
 import { Landmarks } from './Landmarks';
@@ -615,10 +616,6 @@ const restBones = (o: THREE.Object3D): boolean => {
     if ((o as any).isBone) o.visible = holds;
     return holds;
 };
-const hang = (bone: THREE.Object3D, thing: THREE.Object3D) => {
-    bone.add(thing);
-    for (let b: THREE.Object3D | null = bone; b && (b as any).isBone; b = b.parent) b.visible = true;
-};
 
 function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3D) {
     const { scene } = useGLTF(url);
@@ -655,33 +652,6 @@ function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3
     return obj;
 }
 
-// GLTF sanitizes node names ('Wrist.R' can arrive as 'Wrist_R'), so match loosely.
-const findBone = (root: THREE.Object3D, want: string): THREE.Object3D | undefined => {
-    const norm = (s: string) => s.replace(/[._\s]/g, '').toLowerCase();
-    const target = norm(want);
-    let hit: THREE.Object3D | undefined;
-    root.traverse(o => { if (!hit && norm(o.name) === target) hit = o; });
-    return hit;
-};
-
-// The Quaternius soldier ships unarmed — its clips are named Idle_Gun/Run but
-// the mesh is only body/head/legs/feet. Bolt a low-poly rifle onto the right
-// wrist bone so the squad actually holds what it's firing. One merged geometry
-// and a shared material per accent colour: one extra draw call per soldier.
-const GEO_RIFLE = (() => {
-    const parts: THREE.BufferGeometry[] = [];
-    const push = (g: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
-        g.rotateZ(rz); g.translate(x, y, z); parts.push(g);
-    };
-    push(new THREE.BoxGeometry(0.62, 0.05, 0.05), 0.1, 0, 0);      // receiver + barrel
-    push(new THREE.BoxGeometry(0.20, 0.10, 0.05), -0.20, -0.01, 0); // stock
-    push(new THREE.BoxGeometry(0.05, 0.13, 0.04), 0.02, -0.09, 0);  // magazine
-    push(new THREE.BoxGeometry(0.16, 0.04, 0.04), 0.30, 0.05, 0);   // fore sight rail
-    return mergeBufferGeometries(parts, false)!;
-})();
-
-const GEO_HELMET = helmetGeo();
-const MAT_HELMET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 });
 // Floating bounty labels ("+$110") as sprites off a cached canvas texture. The
 // set of distinct amounts in a match is tiny, so each one is rasterized once and
 // reused — unlike drei's <Text>, which allocated (and leaked) a geometry plus a
@@ -796,19 +766,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
     return m;
 };
 
-// Rifle length in the soldier's own units (he stands ~1.8 tall), before the
-// wrist bone's baked armature scale is cancelled out.
-const RIFLE_LENGTH = 0.85;
 
-const RIFLE_MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
-const rifleMaterial = (color: string): THREE.MeshStandardMaterial => {
-    let m = RIFLE_MAT_CACHE.get(color);
-    if (!m) {
-        m = new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.35 });
-        RIFLE_MAT_CACHE.set(color, m);
-    }
-    return m;
-};
 
 // ── Which way things point ──────────────────────────────────────────────────
 // Every ground unit used to look straight at the enemy's edge for life: a tank
@@ -922,115 +880,9 @@ const StaticModel = ({ url, tints, targetLen, axis = 'z', yaw = Math.PI / 2, spi
 const SOLDIER_SCALE = 11;
 const TANK_SCALE = 2.7;
 
-// Role accents: the soldier model's 'Grey' vest material takes a per-role
-// color so specialists stay readable while 'Swat' (body) carries the team.
-const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
-    [UnitType.MORTAR]: '#78350f',       // powder brown
-    [UnitType.AIRBORNE]: '#374151',     // drop-suit slate
-};
-
-// Animated infantry (all foot units reuse the rifleman): runs, aims and
-// fires using the model's own clips.
-const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: number }) => {
-    const { scene, animations } = useGLTF(MODEL_URL.soldier);
-    const lean = leanRig(scene, animations, GRIP);
-    const accent = INFANTRY_ACCENT[unit.type];
-    // The model has one atlas material, so the team colour rides on it directly;
-    // the role accent goes on the rifle, which keeps specialists readable up
-    // close without costing an extra mesh.
-    const obj = useTintedClone(
-        MODEL_URL.soldier,
-        // 0.78, not 0.5: the atlas material is near-white and its colour
-        // MULTIPLIES the texture, so a half-lerp to the team tint came out
-        // #ccdcfd — practically white, i.e. no visible tint at all. Both sides
-        // read as the same khaki and only the ground ring told them apart.
-        [{ materials: ['*'], color: teamTint(unit.team), strength: 0.8, skin: true }],
-        lean.scene,
-    );
-    // Kit the clone out once: a weapon on the right wrist (so it tracks the hand
-    // through the run/aim/fire clips).
-    useMemo(() => {
-        if (obj.getObjectByName('Rifle')) return;
-        // The armature bakes a large scale into its bones, so anything parented
-        // to a bone inherits it — a naively-sized rifle came out ~780 world units
-        // long, i.e. slabs flying across the battlefield. Cancel the bone's scale
-        // and size the kit against the soldier himself (~1.8 units tall).
-        obj.updateWorldMatrix(false, true);
-        const boneScale = (bone: THREE.Object3D) => {
-            const s = new THREE.Vector3();
-            bone.getWorldScale(s);
-            return (s.x + s.y + s.z) / 3 || 1;
-        };
-
-        const wrist = findBone(obj, 'Wrist.R');
-        if (wrist) {
-            const k = RIFLE_LENGTH / boneScale(wrist);
-            const gun = new THREE.Mesh(GEO_RIFLE, rifleMaterial(accent ?? '#2f3437'));
-            gun.name = 'Rifle'; // throws no shadow: it would be half a shadow texel wide
-            gun.frustumCulled = false;
-            gun.scale.setScalar(k);
-            gun.position.set(0.05 * k, 0.02 * k, 0);
-            gun.rotation.set(0, 0, -Math.PI / 2);
-            hang(wrist, gun);
-        }
-
-        const skull = AIRLESS ? findBone(obj, 'Head') : undefined;
-        if (skull) {
-            const k = 1 / boneScale(skull), helmet = new THREE.Mesh(GEO_HELMET, MAT_HELMET);
-            helmet.name = 'Helmet';
-            helmet.castShadow = true;
-            helmet.frustumCulled = false;
-            helmet.scale.setScalar(k);
-            helmet.position.set(0, 0.07 * k, 0);
-            hang(skull, helmet);
-        }
-
-    }, [obj, accent]);
-    const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(lean.clips, group);
-    // What he does is read off what he is doing: the sim has no state for it
-    // (everybody on the field counts as MOVING, so they all used to run on the spot).
-    const pace = unit.vel ? Math.hypot(unit.vel.x, unit.vel.y) : 0;
-    const going = useRef(false);
-    going.current = pace > (going.current ? 0.06 : 0.1); // a medic does 0.2 and a mortar 0.16: at 0.26 they glided along at attention
-    const shooting = isShooting(unit);
-    const backing = isPointing(unit) && going.current && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3;
-    const clip = 'CharacterArmature|' + (
-        going.current ? (backing ? 'Run_Back' : shooting ? 'Run_Shoot' : pace < 0.36 ? 'Walk' : 'Run')
-        : shooting ? 'Idle_Gun_Shoot'
-        : unit.type === UnitType.SNIPER ? 'Idle_Gun_Pointing'
-        : 'Idle_Gun');
-    useEffect(() => {
-        const a = actions[clip];
-        if (!a) return;
-        a.reset();
-        // Desync squads so they don't march in lockstep
-        a.time = luckOf(unit.id) * a.getClip().duration;
-        a.fadeIn(0.12).play();
-        return () => { a.fadeOut(0.12); };
-    }, [actions, clip, unit.id]);
-    // Told to hold (or already dug in) → hunker down: the soldier drops into a
-    // low crouch, so a held line reads as a line of men gone to ground rather
-    // than standing around. Squashing toward the feet keeps his boots planted.
-    // Behind a rock he does the same, and comes up to shoot; behind a tank he ducks.
-    const stoop = useRef(1), low = going.current ? (unit.escort ? 0.86 : 1)
-        : unit.orders === 'hold' || unit.isEntrenched ? 0.62
-        : unit.isInCover && !shooting ? 0.66 : unit.escort && !shooting ? 0.8 : 1;
-    useFrame((_, dt) => {
-        if (stoop.current === low) return;
-        stoop.current = Math.abs(low - stoop.current) < 0.01 ? low : stoop.current + (low - stoop.current) * Math.min(1, dt * 11);
-        group.current.scale.y = scale * stoop.current;
-    });
-    return (
-        <group ref={group} userData={{ clip }} rotation={[0, Math.PI / 2, 0]} scale={scale}>
-            <primitive object={obj} />
-        </group>
-    );
-};
-
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic', [UnitType.ENGINEER]: 'engineer', [UnitType.MORTAR]: 'mortar' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic', [UnitType.ENGINEER]: 'engineer', [UnitType.MORTAR]: 'mortar', [UnitType.AIRBORNE]: 'paratrooper' };
 // The commando stands head and shoulders above the rest
 const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
 const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
@@ -1070,7 +922,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     }, [obj, man]);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
-    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
+    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, rolls: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
     useFrame((_, dt) => {
         const m = s.current, was = m.going, gone = SIM_NOW - m.now;
         if (gone > 0) { // where he got to in the last third of a second, in px a tick
@@ -1084,9 +936,12 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         if (dt > 0) m.speed += (Math.min(140, Math.hypot(unit.position.x - m.x, unit.position.y - m.y) / dt) - m.speed) * Math.min(1, dt * 5);
         m.x = unit.position.x; m.y = unit.position.y;
 
+        // A paratrooper who has somewhere to go comes down over his shoulder
+        const drop = role === 'paratrooper' ? SIM_NOW - (unit.spawnTime ?? 0) - DROP_MS : 1e9;
+        if (drop < 0) m.rolls = false; else if (drop < ROLL * 500 && m.going) m.rolls = true;
         const shooting = isShooting(unit), ducks = (unit.suppressedUntil ?? 0) > SIM_NOW || !!unit.escort;
         const clip = man.pick({
-            going: m.going, slow: c < 0.36, shooting, ducks, task: unit.task, still: SIM_NOW - m.since,
+            going: m.going, slow: c < 0.36, shooting, ducks, task: unit.task, drop, rolls: m.rolls, still: SIM_NOW - m.since,
             charging: (unit.abilityUntil ?? 0) > SIM_NOW / SIM_MS_PER_TICK,
             backwards: m.going && isPointing(unit) && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3,
             throwing: SIM_NOW - (unit.threwAt ?? -1e9) < THROW_MS,
@@ -1110,7 +965,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             if (glint.current) place(glint.current, man.glass[clip]);
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
-        if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
+        if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, drop < 1e4 ? drop / 1000 : (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
         if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
         if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
         if (m.bolt && SIM_NOW >= m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
@@ -1124,11 +979,18 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         }
         // Flat on the ground he lies on the slope, not across it
         const flat = man.flat.has(clip), lean = tilt.current.rotation;
-        if (flat || lean.x || lean.z) {
+        if (flat || (drop > ROLL * 1000 && (lean.x || lean.z))) {
             const { x: fx, z: fz } = group.current.getWorldDirection(TMP_AHEAD), { x, y: z } = unit.position, k = Math.min(1, dt * 8);
             lean.z += ((flat ? Math.atan2(lift(x + fx * 9, z + fz * 9) - lift(x - fx * 9, z - fz * 9), 18) : 0) - lean.z) * k;
             lean.x += ((flat ? Math.atan2(lift(x + fz * 5, z - fx * 5) - lift(x - fz * 5, z + fx * 5), 10) : 0) - lean.x) * k;
             if (!flat && Math.abs(lean.x) + Math.abs(lean.z) < 0.01) lean.set(0, 0, 0);
+        }
+        if (drop < ROLL * 1000 + 100) {
+            // He swings about his shoulders, in step with the canopy, and rolls about the middle of him
+            const turns = clip === 'Roll' ? -2 * Math.PI * rolled(drop / 1000) : 0, sways = swing(drop + DROP_MS, luck) * (unit.team === Team.WEST ? 1 : -1), up = turns ? ROLL_PIVOT * scale : 17;
+            tilt.current.rotation.set(sways, 0, turns);
+            tilt.current.position.set(up * Math.sin(turns), up * (1 - Math.cos(turns) * Math.cos(sways)), -up * Math.sin(sways));
+            if (drop > ROLL * 1000) { tilt.current.rotation.set(0, 0, 0); tilt.current.position.set(0, 0, 0); }
         }
         if (glint.current && man.welds) {
             // The arc: a point at the torch, a glare on what he welds. It stutters
@@ -1256,12 +1118,6 @@ const ReachRing = ({ unit, y, r }: { unit: Unit, y: number, r: number }) => {
 
 /** How far above the ground a unit is drawn */
 const altitudeOf = (unit: Unit): number => {
-    if (unit.type === UnitType.AIRBORNE) {
-        const lifeTime = SIM_NOW - (unit.spawnTime || 0);
-        return lifeTime < 3000 ? 200 * (1 - Math.min(1, lifeTime / 3000)) : 0;
-    }
-    if (unit.type === UnitType.DRONE) return 25;
-    if (unit.type === UnitType.FIGHTER) return 42;
     if (unit.type === UnitType.ZEPPELIN) return ZEPPELIN_ALT + Math.sin(SIM_NOW * 0.0009) * 2.4;
     return unitYOffset(unit);
 };
@@ -1278,13 +1134,12 @@ let restless = 0;
 // unit. Where he looks and points, his clip and his flash run in useFrame.
 // Read another field of the unit in there, and it has to be named here.
 const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
-    if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined
-        || (u.type === UnitType.AIRBORNE && SIM_NOW - (u.spawnTime || 0) < 3100)) return 'r' + restless++;
+    if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined) return 'r' + restless++;
     if (ROLE_OF[u.type]) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.width, u.height].join(); // the rest runs in Trooper
     const pace = u.vel ? Math.hypot(u.vel.x, u.vel.y) : 0;
     const firing = u.attackCooldown > ((UNIT_CONFIG[u.type] as any).attackSpeed - flashTicks(u.type));
     return [
-        pace > 0.36 ? 3 : pace > 0.1 ? 2 : pace > 0.06 ? 1 : 0, // where InfantryModel and TankModel change their minds
+        pace > 0.36 ? 3 : pace > 0.1 ? 2 : pace > 0.06 ? 1 : 0, // where TankModel changes its mind
         isShooting(u) ? 1 : 0,
         isPointing(u) && u.vel && Math.cos(u.aim! - Math.atan2(u.vel.y, u.vel.x)) < -0.3 ? 1 : 0,
         firing ? u.attackCooldown : '', // recoil
@@ -1301,7 +1156,7 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
     const list = (unit.lamedUntil ?? 0) > SIM_NOW ? 0.16 : 0; // a track off: it leans on that side
     return (
         <ClickableGroup
-            position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y]}
+            position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y + (unit.type === UnitType.AIRBORNE ? drift(SIM_NOW - (unit.spawnTime || 0), unit.position.y) : 0)]}
             rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [list, turn, 0]}
             scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
             onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
@@ -1478,39 +1333,8 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                     )
                 }
 
-                {
-                    (unit.type === UnitType.AIRBORNE) && (
-                        <group>
-                            <Suspense fallback={null}>
-                                <InfantryModel unit={unit} />
-                            </Suspense>
-                            {firing && (
-                                <group position={[10, 12, 1]}>
-                                    <MuzzleFlash size={0.8} />
-                                </group>
-                            )}
-
-                            {/* Parachute Check */}
-                            {(SIM_NOW - (unit.spawnTime || 0) < 3000) && (
-                                <group position={[0, 40, 0]}>
-                                    <mesh position={[0, 5, 0]}>
-                                        <sphereGeometry args={[15, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
-                                        <meshStandardMaterial color="white" side={THREE.DoubleSide} />
-                                    </mesh>
-                                    {/* Lines */}
-                                    <mesh position={[-10, 0, 0]} rotation={[0, 0, -0.2]}>
-                                        <cylinderGeometry args={[0.2, 0.2, 20]} />
-                                        <meshBasicMaterial color="white" />
-                                    </mesh>
-                                    <mesh position={[10, 0, 0]} rotation={[0, 0, 0.2]}>
-                                        <cylinderGeometry args={[0.2, 0.2, 20]} />
-                                        <meshBasicMaterial color="white" />
-                                    </mesh>
-                                </group>
-                            )}
-                        </group>
-                    )
-                }
+                {/* His canopy is drawn with all the others (Canopies) */}
+                {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
 
                 {
                     unit.type === UnitType.ANTI_AIR && (
@@ -2264,10 +2088,7 @@ const unitYOffset = (unit: Unit) => {
     if (unit.leap) return leapHeight(unit.leap, unit.position.x, unit.position.y);
     // A sixth of the weight: a walk is a string of hops
     if (AIRLESS && unit.vel && getMoveClass(unit.type) === 'foot' && !isMechanical(unit.type) && Math.hypot(unit.vel.x, unit.vel.y) > 0.2) return Math.abs(Math.sin((unit.position.x + unit.position.y) * 0.085 + unit.id.charCodeAt(0))) * 5.5;
-    if (unit.type === UnitType.AIRBORNE) {
-        const t = SIM_NOW - (unit.spawnTime || 0);
-        return t < 3000 ? 200 * (1 - Math.min(1, t / 3000)) : 0;
-    }
+    if (unit.type === UnitType.AIRBORNE) return dropAltitude(SIM_NOW - (unit.spawnTime || 0), luckOf(unit.id));
     if (unit.type === UnitType.DRONE) return 25;
     if (unit.type === UnitType.FIGHTER) return 42;
     if (unit.type === UnitType.ZEPPELIN) return ZEPPELIN_ALT;
@@ -2662,11 +2483,11 @@ const hold = (o: THREE.Object3D, on: boolean) => {
 };
 const Fallen = React.memo(({ p }: { p: Particle }) => {
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
-    const role = ROLE_OF[p.fallen!.type], lean = role ? trooper(scene, animations, role, p.fallen!.team === Team.WEST ? 'W' : 'E', GROUND) : leanRig(scene, animations, GRIP);
+    const lean = trooper(scene, animations, ROLE_OF[p.fallen!.type] ?? 'rifleman', p.fallen!.team === Team.WEST ? 'W' : 'E', GROUND);
     // From the pose he was hit in: flat he stays flat, off his knee he starts half way down
     const [was] = useState(() => p.toss ? undefined : POSTURE.get(p.fallen!.id)), flat = !!was?.flat;
-    const death = !role ? 'CharacterArmature|Death' : flat ? 'DeathLow' : 'Death';
-    const obj = useTintedClone(MODEL_URL.soldier, [{ materials: ['*'], color: teamTint(p.fallen!.team), strength: 0.8, rim: 0.5, skin: !role, camo: role ? 7 : 0 }], lean.scene);
+    const death = flat ? 'DeathLow' : 'Death';
+    const obj = useTintedClone(MODEL_URL.soldier, [{ materials: ['*'], color: teamTint(p.fallen!.team), strength: 0.8, rim: 0.5, camo: 7 }], lean.scene);
     const rig = useRef<THREE.Group>(null!), tumble = useRef<THREE.Group>(null!);
     const { actions } = useAnimations(lean.clips, rig);
     useLayoutEffect(() => { // before the first picture, or he stands up once more
@@ -3571,8 +3392,9 @@ const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain:
     })}
 </>);
 
+const simClock = () => SIM_NOW;
 const Flyover3D = ({ fly }: { fly: any }) => {
-    const altitude = 120; // Plane flight height
+    const altitude = flyAltitude(fly.type);
 
     // Calculate bomb drop position if dropping
     let bombJsx = null;
@@ -3596,7 +3418,7 @@ const Flyover3D = ({ fly }: { fly: any }) => {
         <group>
             {/* Plane / Gunship */}
             <group position={[fly.currentX, altitude, fly.altitudeY]} rotation={[0, fly.speed >= 0 ? 0 : Math.PI, 0]}>
-                {isGunship ? (
+                {fly.type === UnitType.AIRBORNE ? <DropPlane color={teamTint(fly.team)} now={simClock} /> : isGunship ? (
                     // AC-130 Gunship — wider, darker, with gun pods
                     <group>
                         {/* Wide fuselage */}
@@ -4436,6 +4258,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
                 <FireLayer particles={particles} lift={liftAt} />
 
+                <Canopies units={units} now={simClock} lift={lift} tint={teamTint} luckOf={luckOf} />
                 {flyovers.map(f => <Flyover3D key={f.id} fly={f} />)}
 
                 {missiles.map(m => <Missile3D key={m.id} m={m} />)}

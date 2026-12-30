@@ -8,13 +8,13 @@ import * as THREE from 'three';
 // GLBs ship a single atlas material (`PaletteMaterial001`) rather than the named
 // `Swat`/`Main` slots the rules were originally written against. Matching by
 // those old names silently tinted nothing, so both sides rendered identical.
-// rim: how strongly the outline glows (1 = like every live unit). camo: blotches per model length, 0 = plain. skin: leave faces and hands alone
-export type TintRule = { materials: string[], color: string, strength: number, rim?: number, camo?: number, skin?: boolean };
+// rim: how strongly the outline glows (1 = like every live unit). camo: blotches per model length, 0 = plain
+export type TintRule = { materials: string[], color: string, strength: number, rim?: number, camo?: number };
 
 const PAINT_HEAD = `uniform vec3 uTeam;
 uniform float uPaint;
 uniform float uRim;
-uniform vec2 uCamo;
+uniform float uCamo;
 varying vec3 vCoat;
 float coatHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float blotch(vec3 p) {
@@ -37,8 +37,8 @@ float blotch(vec3 p) {
 // Paint is not a filter over the lens, though: one hue over everything made toy
 // soldiers of them. The coat goes on in camouflage (three shades of the team's
 // colour) and stops where a painter would: rubber, tracks and gun metal stay
-// dark, and a soldier's face and hands stay his own.
-export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow = 1, camo = 0, skin = false }: TintRule): THREE.Material => {
+// dark, and a tailored soldier says for every vertex what stays his own.
+export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow = 1, camo = 0 }: TintRule): THREE.Material => {
     const m = mat as THREE.MeshStandardMaterial;
     if (!m.isMeshStandardMaterial) return mat;
     m.metalness = 0;
@@ -46,7 +46,7 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
     const uTeam = { value: new THREE.Color(color) };
     const uPaint = { value: strength };
     const uRim = { value: glow };
-    const uCamo = { value: new THREE.Vector2(camo, skin ? 1 : 0) };
+    const uCamo = { value: camo };
     const prev = m.onBeforeCompile;
     m.onBeforeCompile = (shader, renderer) => {
         prev?.call(m, shader, renderer);
@@ -61,10 +61,9 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
                 float paintLum = sqrt(max(0.0, dot(bare, vec3(0.299, 0.587, 0.114))));
                 float hi = max(bare.r, max(bare.g, bare.b)), lo = min(bare.r, min(bare.g, bare.b));
                 float rubber = (1.0 - smoothstep(0.24, 0.34, paintLum)) * (1.0 - smoothstep(0.3, 0.5, (hi - lo) / max(hi, 0.001)));
-                float skin = uCamo.y * step(0.62, paintLum) * smoothstep(0.1, 0.2, bare.r - bare.b);
                 vec3 coat = uTeam * (0.32 + 1.15 * paintLum);
-                if (uCamo.x > 0.0) {
-                    float a = blotch(vCoat * uCamo.x), b = blotch(vCoat * uCamo.x * 1.3 + 7.3);
+                if (uCamo > 0.0) {
+                    float a = blotch(vCoat * uCamo), b = blotch(vCoat * uCamo * 1.3 + 7.3);
                     coat *= mix(1.0, 0.56, smoothstep(0.5, 0.54, a));
                     coat = mix(coat, mix(coat, vec3(dot(coat, vec3(0.34))), 0.45) * 1.35, smoothstep(0.56, 0.6, b) * (1.0 - smoothstep(0.5, 0.54, a)));
                 }
@@ -72,7 +71,7 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
                     // Tailored (soldier.ts): every vertex says how much of the coat it takes
                     diffuseColor.rgb = mix(bare, coat, uPaint * vColor.a);
                 #else
-                    diffuseColor.rgb = mix(bare * mix(1.5, 1.15, skin), coat, uPaint * (1.0 - 0.8 * rubber) * (1.0 - 0.92 * skin));
+                    diffuseColor.rgb = mix(bare * 1.5, coat, uPaint * (1.0 - 0.8 * rubber));
                 #endif`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);
@@ -89,7 +88,7 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
 
 // Tinted materials are shared across every unit that wants the same look —
 // a battle of 80 units used to allocate ~4 cloned materials each.
-export const coatKey = (r: TintRule) => [r.color, r.strength, r.rim, r.camo, r.skin].join();
+export const coatKey = (r: TintRule) => [r.color, r.strength, r.rim, r.camo].join();
 const TINT_CACHE = new Map<string, THREE.Material>();
 // A tank's hull is skinned and its gun is not: one material for both would look
 // its program up again on every step from one to the other.

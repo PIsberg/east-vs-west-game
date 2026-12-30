@@ -86,6 +86,7 @@ import {
   FALLEN_MAX,
   facingOf,
   FIREBALL_LIFE,
+  flyAltitude,
   STREAK_WINDOW_TICKS,
   STREAK_TIERS,
   WRECK_SMOLDER_TICKS,
@@ -4514,7 +4515,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           pushEvent('kill', `${teamName(fly.team)} strike aircraft shot down${payloadLost ? ' — payload lost' : ''}`, fly.team);
         }
         soundService.playLargeExplosion(fly.currentX);
-        fireball(fly.currentX, fly.altitudeY, 26, 60);
+        const up = flyAltitude(fly.type); // where it is drawn: the blast used to go off half way down to the grass
+        fireball(fly.currentX, fly.altitudeY, 26, up);
         // Fireball + burning debris raining from the flight line
         for (let p = 0; p < 10; p++) {
           particlesRef.current.push({
@@ -4522,7 +4524,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             position: { x: fly.currentX + (Math.random() - 0.5) * 24, y: fly.altitudeY + (Math.random() - 0.5) * 10 },
             life: 22 + Math.random() * 14,
             color: p % 2 === 0 ? '#f97316' : '#fbbf24', size: 6 + Math.random() * 8,
-            alt: 60 + Math.random() * 20, altVel: -(0.4 + Math.random() * 0.5),
+            alt: up + Math.random() * 20, altVel: -(0.4 + Math.random() * 0.5),
           });
         }
         for (let p = 0; p < 12; p++) {
@@ -4532,7 +4534,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             velocity: { x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5) * 0.6 },
             drag: 0.98, life: 50 + Math.random() * 50,
             color: p % 3 === 0 ? '#292524' : '#57534e', size: 4 + Math.random() * 5,
-            alt: 55 + Math.random() * 20, altVel: -(0.8 + Math.random() * 0.6),
+            alt: up - 5 + Math.random() * 20, altVel: -(1.4 + Math.random() * 1.1),
           });
         }
         flyoversRef.current.splice(i, 1); continue;

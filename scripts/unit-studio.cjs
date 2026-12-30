@@ -66,7 +66,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const y = type === 'GUNBOAT' ? 330 : 312, boat = __ewDebug.riverSegs.find(r => Math.abs(r.y - y) < 12);
     if (type !== 'GUNBOAT') __ewDebug.flatten();
     __ewDebug.setWeather('clear', 600); __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
-    let id = put(team, type, type === 'GUNBOAT' ? boat.x : 400 - s * 165, y); await wait(type === 'AIRBORNE' ? 3600 : 1200);
+    let id = put(team, type, type === 'GUNBOAT' ? boat.x : 400 - s * 165, y); await wait(1200);
+    // Paratroopers come by plane, four at a time: the first one down has the stage
+    if (type === 'AIRBORNE') { while (!__ewDebug.roster().length) __ewDebug.fastForward(10); __ewDebug.fastForward(330); id = __ewDebug.roster()[0].id; await wait(900); }
     if (type === 'BUNKER') { __ewDebug.fastForward(900); await wait(600); }
     await shoot(id, ...FRONT, 95, 'standing'); await shoot(id, ...SIDE, 95, 'side'); await shoot(id, ...BACK, 95, 'back'); await shoot(id, ...GAME, 330, 'in play'); row();
     __ewDebug.stance(team, 'advance'); await wait(900);

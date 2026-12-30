@@ -34,6 +34,8 @@ export interface Doing {
     ducks: boolean;     // under fire, or behind a tank
     low: boolean;       // ordered to stay, dug in, in cover, or here for a while
     still: number;      // how long he has been standing here, in sim ms
+    drop?: number;      // a paratrooper: sim ms since he touched down, less than 0 while he hangs in the air
+    rolls?: boolean;    // and whether he went over his shoulder
     upright: boolean;   // driven by hand or up to his knees in a river: he does not lie down
 }
 export interface Trooper extends Rig {
@@ -1124,7 +1126,77 @@ const MORTAR: Outfit = {
     },
 };
 
-export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER, medic: MEDIC, engineer: ENGINEER, mortar: MORTAR } satisfies Record<string, Outfit>;
+// ── The paratrooper ─────────────────────────────────────────────────────────
+//
+// He comes from above. Under the canopy he hangs in his straps with his feet together
+// and the carbine down his side, and he does not stand there when he is down: he goes
+// over his shoulder and comes up running. After that he fights like a rifleman, with
+// less on his back and a shorter gun.
+
+const STRAP = '#cfc39a';
+const jumper = (t: Tailor, side: Side, ground: Ground) => {
+    helmet(t, side, ground);
+    if (ground !== 'vac') {
+        // Goggles pushed up on the helmet, and the cup under his chin that keeps it on
+        t.put('Head', new THREE.CylinderGeometry(1.03, 1.06, 0.03, 14, 1, true), HUE.dark, 0, [0, 1.725, -0.004], [0.04, 0, 0], [0.143, 1, 0.167]);
+        for (const s of [1, -1]) t.put('Head', new THREE.CylinderGeometry(0.036, 0.038, 0.034, 10).rotateX(PI / 2), HUE.dark, 0, [s * 0.042, 1.742, 0.148], [-0.25, s * 0.24, 0]).put('Head', new THREE.CylinderGeometry(0.028, 0.028, 0.006, 10).rotateX(PI / 2), side === 'W' ? '#7fc4e8' : '#e8a84a', 0, [s * 0.046, 1.747, 0.167], [-0.25, s * 0.24, 0]);
+        t.box('Head', [0.075, 0.032, 0.035], HUE.web, 0, [0, 1.578, 0.075]);
+    }
+    // The smock: its skirt hangs over his hips, with big pockets
+    t.put('Body', new THREE.CylinderGeometry(0.152, 0.188, 0.17, 14, 1, true), HUE.cloth, 1, [0, 1.03, -0.005], [0, 0, 0], [1, 1, 0.84]).put('Body', new THREE.CylinderGeometry(0.188, 0.186, 0.014, 14, 1, true), HUE.web, 0.3, [0, 0.944, -0.005], [0, 0, 0], [1, 1, 0.84]);
+    for (const s of [1, -1]) {
+        const S = s > 0 ? 'L' : 'R';
+        t.box('UpperLeg.' + S, [0.05, 0.16, 0.13], HUE.cloth, 0.75, [s * 0.178, 0.78, 0.0]).box('UpperLeg.' + S, [0.056, 0.04, 0.135], HUE.web, 0.3, [s * 0.178, 0.85, 0.0])
+            // Harness: over the shoulders, round the thighs. Pale, so he can be told from above
+            .box('Chest', [0.038, 0.05, 0.27], STRAP, 0, [s * 0.088, 1.532, -0.005]).box('Chest', [0.038, 0.24, 0.018], STRAP, 0, [s * 0.088, 1.41, 0.118], [-0.06, 0, s * 0.06]).box('Torso', [0.038, 0.17, 0.018], STRAP, 0, [s * 0.082, 1.23, 0.124])
+            .put('UpperLeg.' + S, new THREE.CylinderGeometry(0.094, 0.09, 0.034, 10, 1, true), STRAP, 0, [s * 0.092, 0.865, 0], [0, 0, s * 0.3])
+            .box('Chest', [0.03, 0.07, 0.03], HUE.bright, 0, [s * 0.09, 1.49, 0.108])
+            .box('LowerLeg.' + S, [0.105, 0.13, 0.05], HUE.dark, 0, [s * 0.095, 0.545, 0.062]);
+    }
+    t.box('Chest', [0.2, 0.034, 0.02], STRAP, 0, [0, 1.385, 0.124]).put('Abdomen', new THREE.CylinderGeometry(1, 1, 0.05, 14, 1, true), STRAP, 0, [0, 1.128, -0.01], [0, 0, 0], [0.156, 1, 0.132]);
+    // The reserve on his belly, its red handle, and the empty tray on his back with a cross of straps
+    t.box('Abdomen', [0.25, 0.13, 0.1], HUE.canvas, 0.1, [0, 1.165, 0.165]).box('Abdomen', [0.26, 0.022, 0.106], HUE.web, 0, [0, 1.165, 0.165]).box('Abdomen', [0.03, 0.05, 0.024], '#d02a20', 0, [0.09, 1.175, 0.222]);
+    t.box('Chest', [0.27, 0.32, 0.075], HUE.canvas, 0.1, [0, 1.34, -0.155]).box('Chest', [0.036, 0.4, 0.012], STRAP, 0, [0, 1.34, -0.197], [0, 0, 0.68]).box('Chest', [0.036, 0.4, 0.012], STRAP, 0, [0, 1.34, -0.197], [0, 0, -0.68]).box('Chest', [0.29, 0.04, 0.085], HUE.web, 0, [0, 1.49, -0.153]);
+    grenades(t);
+    gloves(t, '#4a3a22');
+};
+/** A rifle for somebody who has to get through a door with it: short, a bent wire for a stock */
+const carbine = (t: Tailor, side: Side) => {
+    const G = 'Gun', W = side === 'W', body = W ? HUE.dark : HUE.wood;
+    t.box(G, [0.046, 0.076, 0.25], HUE.steel, 0, [0, 0.016, 0]).box(G, [0.056, 0.058, 0.19], body, 0, [0, 0.016, 0.215]).tube(G, 0.013, 0.012, 0.15, HUE.steel, 0, [0, 0.024, 0.38]).tube(G, 0.021, 0.026, 0.06, HUE.steel, 0, [0, 0.024, 0.47])
+        .box(G, [0.032, 0.095, 0.042], body, 0, [0, -0.062, -0.035], [0.35, 0, 0]).box(G, [0.012, 0.05, 0.016], HUE.steel, 0, [0, 0.055, 0.35]).box(G, [0.016, 0.03, 0.05], HUE.steel, 0, [0, 0.066, -0.05])
+        .tube(G, 0.008, 0.008, 0.2, HUE.bright, 0, [0, 0.026, -0.22], [0, 0, 0], 5).tube(G, 0.008, 0.008, 0.21, HUE.bright, 0, [0, -0.03, -0.215], [0.18, 0, 0], 5).box(G, [0.03, 0.12, 0.014], HUE.bright, 0, [0, -0.014, -0.318]);
+    // Two magazines taped together
+    for (const x of [0, 0.032]) t.box(G, [0.026, 0.12, 0.056], W ? HUE.bright : HUE.wood, 0, [x, -0.08 - x * 0.7, 0.08], [W ? -0.12 : -0.3, 0, 0]);
+    t.box(G, [0.062, 0.022, 0.06], '#b8b4a4', 0, [0.016, -0.1, 0.084], [W ? -0.12 : -0.3, 0, 0]);
+};
+/** Curled up as small as he gets. `k`: how far */
+const curled = (k: number): Bearing => ({
+    crouch: 0.16 + 0.36 * k, feet: [[0.09, 0.02 * k, 0.1], [-0.09, 0.02 * k, -0.06 + 0.1 * k]], bend: 0.3 + 0.5 * k, chest: [0.5 + 0.95 * k, -0.2, 0], neck: [0.5 + 1.2 * k, 0, 0], head: [0.4 + 1.6 * k, 0, 0],
+    gun: [-0.1, -0.16, 0.24], aim: [0.8, 0.25 - 0.5 * k, 0.5],
+});
+/** How long the roll takes him, in seconds, and how far round he is `s` after he touched down */
+export const ROLL = 0.72, ROLL_PIVOT = 0.44;
+export const rolled = (s: number) => smooth(0.05, 0.86, s / ROLL);
+const PARATROOPER: Outfit = {
+    kit: jumper, gun: carbine, bore: [0, 0.024, 0.5],
+    pick: d => (d.drop ?? 1e9) < 0 ? 'Hang' : (d.drop ?? 1e9) < ROLL * 1000 ? (d.rolls ? 'Roll' : 'Land') : footSoldier(d),
+    drill: {
+        ...RIFLEMAN.drill,
+        // Hands on the risers, feet together, looking for the spot
+        Hang: {
+            legs: 'Idle_Gun', hold: true, span: 2.4, at: t => ({
+                feet: [[0.052, 0.07, 0.1 + 0.03 * wave(t)], [-0.052, 0.07, 0.09 + 0.03 * wave(t)]], chest: [-0.06, 0.06 * wave(t), 0.03 * wave(t)], head: [0.42, 0.3 * wave(t), 0], neck: [0.2, 0.15 * wave(t), 0],
+                gun: [-0.235, -0.16, 0.05], aim: [0.02, -1, 0.12], sights: [-1, 0, 0], left: [0.15, 0.4, 0.05], right: [-0.15, 0.4, 0.05],
+            }),
+        },
+        Roll: { legs: 'Idle_Gun', hold: true, span: ROLL, ease: 0.07, at: t => curled(smooth(0, 0.2, t) * (1 - smooth(0.72, 1, t))) },
+        // Nowhere to go: down into his knees, and up again
+        Land: { legs: 'Idle_Gun', hold: true, span: ROLL, ease: 0.07, at: t => { const k = smooth(0, 0.2, t) * (1 - smooth(0.4, 1, t)); return ready(0, { crouch: 0.42 * k, feet: [[0.12, 0, 0.12 * k], [-0.12, 0, -0.1 * k]], bend: 0.4 * k, chest: [0.04 + 0.55 * k, -0.25, 0], gun: [-0.1, -0.13, 0.26], aim: [0.6, -0.3 + 0.3 * k, 0.7] }); } },
+    },
+};
+
+export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER, medic: MEDIC, engineer: ENGINEER, mortar: MORTAR, paratrooper: PARATROOPER } satisfies Record<string, Outfit>;
 export type Role = keyof typeof OUTFITS;
 
 const READY = new WeakMap<THREE.Object3D, Map<string, Trooper>>();
