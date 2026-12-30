@@ -33,7 +33,7 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.GUNBOAT]: { role: 'Anchors on open water and covers both banks.', beats: [T.SOLDIER, T.JEEP], fears: [T.HELICOPTER, T.ARTILLERY] },
   [T.HELICOPTER]: { role: 'Goes over everything. Hunts Tesla coils before anything else.', beats: [T.SOLDIER, T.TANK, T.TESLA], fears: [T.ANTI_AIR, T.FIGHTER] },
   [T.FIGHTER]: { role: 'Finds enemy aircraft anywhere on the map.', beats: [T.DRONE, T.HELICOPTER, T.TANK], fears: [T.ANTI_AIR, T.SNIPER, T.SOLDIER] },
-  [T.DRONE]: { role: 'A flying bomb that looks for a target by itself.', beats: [T.ARTILLERY, T.JEEP, T.TANK], fears: [T.FIGHTER, T.ANTI_AIR, T.HELICOPTER] },
+  [T.DRONE]: { role: 'Finds a target by itself, hangs over it and drops one bomb after another.', beats: [T.ARTILLERY, T.JEEP, T.TANK], fears: [T.FIGHTER, T.ANTI_AIR, T.HELICOPTER] },
   [T.AIRBORNE]: { role: 'Four paratroopers, dropped where you click. Aim behind the front.', beats: [T.ARTILLERY, T.MORTAR, T.SNIPER], fears: [T.ANTI_AIR] },
   [T.SMOKE]: { role: 'Nobody can aim through the cloud for 13 seconds.', beats: [T.SNIPER, T.ARTILLERY, T.MORTAR] },
   [T.AIRSTRIKE]: { role: 'A line of napalm. It keeps burning, and houses burn down.', beats: [T.SOLDIER, T.SNIPER], fears: [T.ANTI_AIR] },

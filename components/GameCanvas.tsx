@@ -83,9 +83,13 @@ import {
   LAVA_BURN, LAVA_DRAG,
   WRECK_LIFE_TICKS,
   FALLEN_LIFE,
+  SINK_TICKS,
   FALLEN_MAX,
   facingOf,
   FIREBALL_LIFE,
+  flyAltitude,
+  ALTITUDE,
+  climbOf,
   STREAK_WINDOW_TICKS,
   STREAK_TIERS,
   WRECK_SMOLDER_TICKS,
@@ -159,6 +163,7 @@ import { peerMayIssue } from '../services/online';
 import { ASSAULT, beaten, idle, LANES, placeOf, plan, stillUp, type Assault } from '../assault';
 import { soundService } from '../services/audio';
 import { GameScene, type Marquee } from './GameScene';
+import { dropAltitude } from './Canopies';
 import { SpatialHash } from '../utils/spatialHash';
 import { useState } from 'react';
 
@@ -2739,6 +2744,59 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     particlesRef.current.push({ id: generateId(), position: { x, y }, life: FIREBALL_LIFE, color: '#f97316', size: r, alt, altVel: 0.35, isFireball: true });
   };
 
+  // Shot out of the sky, or a boat going under. The unit is gone from the rules at that very
+  // tick; what is left of it takes a moment longer (Downed in GameScene). For the eye only
+  const bringDown = (u: Unit) => {
+    const sinks = !ALTITUDE[u.type], a = sinks || u.rotation === undefined ? facingOf(u) : -u.rotation, v = Math.min(2.4, (UNIT_CONFIG[u.type] as any).speed ?? 1);
+    particlesRef.current.push({
+      id: generateId(), position: { ...u.position }, life: sinks ? SINK_TICKS : 600, color: '#000', size: 1, rot: a, downed: { type: u.type, team: u.team, id: u.id },
+      ...(sinks ? {} : { alt: ALTITUDE[u.type], altVel: 0.12, fall: 0.014, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v }, drag: 0.994 }),
+    });
+  };
+  // The small one jumps to the height of a belt and throws splinters round about; the big one
+  // stays where it is and throws the ground up
+  const mineBlast = (x: number, y: number, big: boolean, radius: number) => {
+    const push = (p: Omit<Particle, 'id'>) => particlesRef.current.push({ id: generateId(), ...p });
+    push({ position: { x, y }, life: 18, color: big ? '#fdba74' : '#fde8c0', size: radius * 1.8, isShockwave: true });
+    fireball(x, y, big ? 25 : 12, big ? 5 : 11);
+    const round = (n: number, f: (cos: number, sin: number, k: number) => void) => { for (let k = 0; k < n; k++) { const a = (k + Math.random()) / n * Math.PI * 2; f(Math.cos(a), Math.sin(a), k); } };
+    if (!big) round(14, (c, s) => push({ position: { x: x + c * 4, y: y + s * 4 }, velocity: { x: c * 3.2, y: s * 3.2 }, drag: 0.97, life: 9 + Math.random() * 5, color: '#ffe2a0', size: 0.9, alt: 10, altVel: -0.35 }));
+    // Clods, and the dust they leave hanging
+    round(big ? 24 : 9, (c, s, k) => { const v = 0.25 + Math.random() * (big ? 1.1 : 0.8); push({ position: { x: x + c * 3, y: y + s * 3 }, velocity: { x: c * v, y: s * v }, drag: 0.985, life: 46 + Math.random() * 26, color: ['#4a3823', '#7a5f3e', '#2f2519'][k % 3], size: (big ? 1.4 : 0.9) + Math.random() * (big ? 2.6 : 1.3), alt: 2, altVel: (big ? 1.3 : 0.8) + Math.random() * (big ? 1.5 : 0.8), fall: 0.055 }); });
+    round(big ? 9 : 5, (c, s) => push({ position: { x: x + c * 6, y: y + s * 6 }, velocity: { x: c * 0.7, y: s * 0.5 }, drag: 0.94, life: 48 + Math.random() * 24, color: Math.random() < 0.5 ? '#8f7d5e' : '#6f6048', size: (big ? 5 : 3) + Math.random() * 3, alt: 3, altVel: 0.12 }));
+  };
+  // What a drone lets go of over its target. The hit is the round's, this is what one sees of it
+  const dropBomb = (u: Unit, on: Unit) => {
+    const t = 14, from = ALTITUDE[u.type]! - 4;
+    particlesRef.current.push({
+      id: generateId(), position: { ...u.position }, velocity: { x: (on.position.x - u.position.x) / t, y: (on.position.y - u.position.y) / t }, life: 40, color: '#1f2116', size: 1.5,
+      alt: from, altVel: -0.7, fall: 0.12, bursts: 6,
+    });
+  };
+  const stepDowned = (p: Particle) => {
+    const near = (n: number) => (Math.random() - 0.5) * n;
+    if (p.alt === undefined) { // a boat: it burns while there is something of it left to burn, then come the bubbles
+      if (p.life % 5 === 0 && p.life > SINK_TICKS * 0.35) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(16), y: p.position.y + near(6) }, velocity: { x: 0.12, y: 0 }, life: 70, color: p.life % 2 ? '#292524' : '#44403c', size: 5 + Math.random() * 5, alt: 7, altVel: 0.55 });
+      if (p.life % 3 === 0) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(32), y: p.position.y + near(12) }, life: 24, color: '#e6f3f5', size: 1 + Math.random() * 2.2, alt: 0.6, altVel: 0.05 });
+      return;
+    }
+    if (p.alt > 0) {
+      if (p.life % 2) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(3), y: p.position.y + near(3) }, life: 46 + Math.random() * 24, color: p.life % 4 === 1 ? '#1c1917' : '#57534e', size: 3 + Math.random() * 3.5, alt: p.alt + 1, altVel: 0.18 });
+      if (p.life % 7 === 0) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(3), y: p.position.y + near(3) }, life: 16, color: '#fb923c', size: 3 + Math.random() * 3, alt: p.alt, altVel: 0.1 });
+      return;
+    }
+    p.life = 0; // down
+    const big = p.downed!.type !== UnitType.DRONE, { x, y } = p.position;
+    if (big) soundService.playLargeExplosion(x); else soundService.playExplosionSound(x);
+    fireball(x, y, big ? 24 : 11);
+    particlesRef.current.push({ id: generateId(), position: { x, y }, life: 500, color: '#1c1917', size: big ? 18 : 8, isGroundDecal: true });
+    if (big) particlesRef.current.push({ id: generateId(), position: { x, y }, life: 14, color: '#fdba74', size: 30, isShockwave: true });
+    for (let k = 0; k < (big ? 14 : 6); k++) particlesRef.current.push({
+      id: generateId(), position: { x: x + near(10), y: y + near(8) }, velocity: { x: (p.velocity?.x ?? 0) * 0.5 + near(2.4), y: (p.velocity?.y ?? 0) * 0.5 + near(1.6) }, drag: 0.97,
+      life: 40 + Math.random() * 30, color: ['#f97316', '#44403c', '#292524'][k % 3], size: 2.5 + Math.random() * 4, alt: 3, altVel: 0.7 + Math.random() * 0.9, fall: 0.03,
+    });
+  };
+
   // One tick of every particle's life
   const stepParticles = () => {
     // Backwards loop: splicing inside forEach skips elements and is O(n²)
@@ -2754,9 +2812,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       if (p.altVel !== undefined) {
         p.alt = (p.alt ?? 0) + p.altVel;
-        p.altVel *= 0.99;
+        p.altVel = p.fall ? p.altVel - p.fall : p.altVel * 0.99;
         if (p.alt < 0) p.alt = 0;
       }
+      if (p.downed) stepDowned(p);
+      else if (p.bursts && (p.alt ?? 0) <= 7) { fireball(p.position.x, p.position.y, p.bursts, 7); p.life = 0; }
       if (--p.life <= 0) particlesRef.current.splice(i, 1);
     }
   };
@@ -3050,34 +3110,50 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // fast weapons fire many times a second, so nothing here may be a special
     // particle (those cost a React component and a draw call each).
     const pointGun = (unit: Unit, angle: number) => { unit.aim = angle; unit.aimAt = simNow(); };
+    // What an engineer is at, and where. For the eye only, like everything here
+    const atWork = (unit: Unit, task: NonNullable<Unit['task']>, at: Vector2D, bulk = 0) => { // bulk: how far its near side is from its middle
+      if (unit.byHand) return;
+      unit.task = task;
+      unit.aimFar = Math.max(8, Math.hypot(at.x - unit.position.x, at.y - unit.position.y) - bulk);
+      pointGun(unit, Math.atan2(at.y - unit.position.y, at.x - unit.position.x));
+    };
+    const workFx = (unit: Unit) => {
+      if (unit.task === 'mine' || unit.aimAt === undefined || simNow() - unit.aimAt > 1050 || Math.random() > (unit.task === 'weld' ? 0.34 : 0.1)) return;
+      const x = unit.position.x + Math.cos(unit.aim!) * unit.aimFar!, y = unit.position.y + Math.sin(unit.aim!) * unit.aimFar!, weld = unit.task === 'weld';
+      particlesRef.current.push({
+        id: generateId(), position: { x, y }, velocity: { x: (Math.random() - 0.5) * 0.9, y: (Math.random() - 0.5) * 0.7 }, life: weld ? 26 : 22,
+        color: weld ? '#fef08a' : '#c39a62', size: weld ? 0.26 + Math.random() * 0.3 : 0.5 + Math.random() * 0.5, alt: weld ? 6 : 3, altVel: 0.35 + Math.random() * 0.6, fall: 0.055,
+      });
+    };
     const fireFx = (unit: Unit, angle: number) => {
       const fx = getFireFx(unit.type);
       pointGun(unit, angle);
       fxStatsRef.current.shots++;
       fxStatsRef.current.fireParticles += fx.smoke + fx.dust + fx.brass + fx.sparks;
       const cos = Math.cos(angle), sin = Math.sin(angle);
-      const mx = unit.position.x + cos * 16;   // roughly at the muzzle
-      const my = unit.position.y + sin * 16;
+      const tube = unit.type === UnitType.MORTAR, out = tube ? 5 : fx.out ?? 16; // a tube on its end blows its smoke straight up
+      const mx = unit.position.x + cos * out;   // roughly at the muzzle
+      const my = unit.position.y + sin * out;
 
       if (fx.shake > 0) shakeRef.current = Math.max(shakeRef.current, fx.shake);
 
       // Smoke: shoved out of the bore, slows fast and drifts up
       for (let i = 0; i < fx.smoke; i++) {
-        const s = 0.5 + Math.random();
+        const s = (0.5 + Math.random()) * (tube ? 0.3 : 1);
         particlesRef.current.push({
           id: generateId(),
-          position: { x: mx + (Math.random() - 0.5) * 6, y: my + (Math.random() - 0.5) * 6 },
+          position: { x: mx + (Math.random() - 0.5) * (tube ? 2 : 6), y: my + (Math.random() - 0.5) * (tube ? 2 : 6) },
           velocity: { x: cos * s + (Math.random() - 0.5) * 0.5, y: sin * s + (Math.random() - 0.5) * 0.5 },
           drag: 0.86,
           life: 24 + Math.random() * 16,
           color: Math.random() < 0.5 ? '#9ca3af' : '#d1d5db',
-          size: 3 + Math.random() * 4,
-          alt: 9, altVel: 0.22,
+          size: (3 + Math.random() * 4) * (tube ? 0.7 : 1),
+          alt: tube ? 11 + i * 1.6 : fx.alt ?? 9, altVel: tube ? 0.5 : 0.22,
         });
       }
       // Dust: the blast slaps the ground and throws a low, wide sheet forward
       for (let i = 0; i < fx.dust; i++) {
-        const spread = (Math.random() - 0.5) * 1.1;
+        const spread = (Math.random() - 0.5) * (tube ? 6.28 : 1.1); // a ring round the plate
         const s = 0.7 + Math.random() * 1.3;
         particlesRef.current.push({
           id: generateId(),
@@ -3092,17 +3168,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       // Brass: ejected sideways, tumbling down out of the breech
       for (let i = 0; i < fx.brass; i++) {
-        const side = (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2);
+        const side = Math.PI / 2 + (Math.random() - 0.5) * 0.8; // out to the right, like every rifle
         const s = 0.4 + Math.random() * 0.5;
         particlesRef.current.push({
           id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y },
+          position: { x: unit.position.x + cos * 5, y: unit.position.y + sin * 5 },
           velocity: { x: Math.cos(angle + side) * s, y: Math.sin(angle + side) * s },
           drag: 0.93,
           life: 14 + Math.random() * 8,
           color: '#facc15',
-          size: 1 + Math.random(),
-          alt: 11, altVel: -0.55,   // falls
+          size: 0.35 + Math.random() * 0.35, // a case, not a tennis ball
+          alt: 13, altVel: -0.6,   // falls
         });
       }
       // Sparks: burning propellant, straight out of the muzzle and gone
@@ -3117,7 +3193,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 7 + Math.random() * 5,
           color: Math.random() < 0.5 ? '#fed7aa' : '#fb923c',
           size: 1.2 + Math.random() * 1.6,
-          alt: 10, altVel: 0,
+          alt: fx.alt ?? 10, altVel: 0,
         });
       }
     };
@@ -3193,7 +3269,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       dust(u.position.x, u.position.y, 3);
     };
 
-    const impactFx = (x: number, y: number, damage: number, dir: number, onMetal: boolean) => {
+    const impactFx = (x: number, y: number, damage: number, dir: number, onMetal: boolean, up = 0) => {
       const w = Math.max(0, Math.min(1, damage / 70));   // 0 = rifle round, 1 = shell
       fxStatsRef.current.hits++;
       fxStatsRef.current.impactParticles += (3 + Math.round(w * 11)) + Math.round(w * 5);
@@ -3216,7 +3292,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ? (Math.random() < 0.6 ? '#fde68a' : '#fb923c')   // hot sparks off armor
             : (Math.random() < 0.6 ? '#a8a29e' : '#78716c'),  // dirt and grit
           size: (1 + Math.random() * 1.8) * (0.7 + w),
-          alt: 8, altVel: 0.1,
+          alt: 8 + up, altVel: 0.1,
         });
       }
       // Heavy rounds also tear debris out of what they hit
@@ -3232,7 +3308,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 16 + Math.random() * 12,
           color: onMetal ? '#57534e' : '#6b7280',
           size: 1.6 + Math.random() * 2,
-          alt: 12, altVel: -0.4,   // arcs down
+          alt: 12 + up, altVel: -0.4,   // arcs down
         });
       }
     };
@@ -3519,7 +3595,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         explosionRadius: config.explosionRadius,
         sourceType: unit.type,
         sourceUnitId: unit.id,
-        isMissile: unit.type === UnitType.HELICOPTER,
+        isMissile: unit.type === UnitType.HELICOPTER || (unit.type === UnitType.FIGHTER && atAir), // a jet has its cannon for the ground
         ...(lobbed ? { flightDist: dist, arcH: arcHeight(dist) * (airless(mapType) ? LOB.height : 1), overhead: unit.byHand || undefined } : {}),
       });
       // A man with rounds cracking past him is slower to work his weapon
@@ -3544,6 +3620,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
       man.grenadeAt = tickCountRef.current + GRENADE.every * (cardModsRef.current[man.team].grenadiers ? GRENADIERS.every : 1);
       man.attackCooldown = GRENADE.windup;
+      man.threwAt = simNow();
       pointGun(man, a);
       fxStatsRef.current.grenades++;
       soundService.playMortarThunk(man.position.x);
@@ -3552,6 +3629,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const climb = (dist: number, from: number, to: number) => {
       const p = projectilesRef.current[projectilesRef.current.length - 1];
       p.flightDist = dist; p.altFrom = from; p.altTo = to;
+    };
+    const heightOf = (u: Unit) => u.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : u.type === UnitType.AIRBORNE ? dropAltitude(simNow() - (u.spawnTime || 0), 0.5) : ALTITUDE[u.type] ?? 0;
+    // An anti-air missile is on its way: the launcher looks after it, and its smoke stays behind
+    const launch = (unit: Unit, angle: number, dist: number, up: number) => {
+      climb(dist, 22, up);
+      pointGun(unit, angle);
+      unit.aimFar = dist; unit.aimUp = up;
+      for (let i = 0; i < 6; i++) particlesRef.current.push({
+        id: generateId(), position: { x: unit.position.x - Math.cos(angle) * (8 + i), y: unit.position.y - Math.sin(angle) * (8 + i) }, velocity: { x: -Math.cos(angle) * (0.4 + Math.random()), y: -Math.sin(angle) * (0.4 + Math.random()) },
+        drag: 0.9, life: 22 + Math.random() * 16, color: Math.random() < 0.5 ? '#e7e5e4' : '#a8a29e', size: 1.1 + Math.random() * 1.3, alt: 19, altVel: 0.12,
+      });
     };
     // Any shot breaks a sniper's camouflage and locks it out briefly
     const showYourself = (unit: Unit) => {
@@ -4497,7 +4585,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           pushEvent('kill', `${teamName(fly.team)} strike aircraft shot down${payloadLost ? ' — payload lost' : ''}`, fly.team);
         }
         soundService.playLargeExplosion(fly.currentX);
-        fireball(fly.currentX, fly.altitudeY, 26, 60);
+        const up = flyAltitude(fly.type); // where it is drawn: the blast used to go off half way down to the grass
+        fireball(fly.currentX, fly.altitudeY, 26, up);
         // Fireball + burning debris raining from the flight line
         for (let p = 0; p < 10; p++) {
           particlesRef.current.push({
@@ -4505,7 +4594,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             position: { x: fly.currentX + (Math.random() - 0.5) * 24, y: fly.altitudeY + (Math.random() - 0.5) * 10 },
             life: 22 + Math.random() * 14,
             color: p % 2 === 0 ? '#f97316' : '#fbbf24', size: 6 + Math.random() * 8,
-            alt: 60 + Math.random() * 20, altVel: -(0.4 + Math.random() * 0.5),
+            alt: up + Math.random() * 20, altVel: -(0.4 + Math.random() * 0.5),
           });
         }
         for (let p = 0; p < 12; p++) {
@@ -4515,7 +4604,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             velocity: { x: (Math.random() - 0.5) * 1.4, y: (Math.random() - 0.5) * 0.6 },
             drag: 0.98, life: 50 + Math.random() * 50,
             color: p % 3 === 0 ? '#292524' : '#57534e', size: 4 + Math.random() * 5,
-            alt: 55 + Math.random() * 20, altVel: -(0.8 + Math.random() * 0.6),
+            alt: up - 5 + Math.random() * 20, altVel: -(1.4 + Math.random() * 1.1),
           });
         }
         flyoversRef.current.splice(i, 1); continue;
@@ -5412,16 +5501,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           soundService.playMineExplosion(unit.position.x);
           shakeRef.current = Math.max(shakeRef.current, unit.type === UnitType.MINE_TANK ? 6 : 4);
           // Explosion Effect
-          particlesRef.current.push({ id: generateId(), position: { ...unit.position }, life: 18, color: '#fdba74', size: radius * 1.8, isShockwave: true });
-          fireball(unit.position.x, unit.position.y, radius * 0.6);
-          for (let k = 0; k < 12; k++) {
-            particlesRef.current.push({
-              id: generateId(),
-              position: { x: unit.position.x + (Math.random() - 0.5) * 20, y: unit.position.y + (Math.random() - 0.5) * 20 },
-              life: 30, color: '#f97316', size: 5 + Math.random() * 8,
-              alt: 3 + Math.random() * 10, altVel: 0.6 + Math.random() * 0.6
-            });
-          }
+          mineBlast(unit.position.x, unit.position.y, unit.type === UnitType.MINE_TANK, radius);
           // Deal Damage
           unitsRef.current.forEach(v => {
             const d = Math.sqrt((v.position.x - unit.position.x) ** 2 + (v.position.y - unit.position.y) ** 2);
@@ -5632,6 +5712,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Pinned by incoming fire: he crawls until he gets a moment's peace
       const onCharge = charging(unit, tickCountRef.current);
       const suppressed = !byHand && !onCharge && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
+      // Rounds hitting the dirt around him: without a cue nobody would know why he crawls
+      if (suppressed && Math.random() < 0.13) {
+        const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * 7;
+        particlesRef.current.push({
+          id: generateId(), position: { x: unit.position.x + Math.cos(a) * d, y: unit.position.y + Math.sin(a) * d * 0.8 }, velocity: { x: Math.cos(a) * 0.2, y: Math.sin(a) * 0.2 },
+          drag: 0.95, life: 12 + Math.random() * 8, color: Math.random() < 0.5 ? '#7a6642' : '#a08a5c', size: 0.8 + Math.random() * 1.1, alt: 1, altVel: 0.45 + Math.random() * 0.35,
+        });
+      }
 
       if (unit.type !== UnitType.BUNKER && (unit.state === UnitState.MOVING || (unit.type === UnitType.ARTILLERY && !unit.isInCover)) && !isDescent) {
         const weatherMovePenalty = config.isFlying
@@ -5791,7 +5879,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 moveY = Math.sin(strafeAngle) * config.speed * strafeFactor;
               }
             } else {
-              // Drone / Other: Kamikaze
+              // Fighter and drone: straight at it, and then over it
               moveX = Math.cos(a) * config.speed;
               moveY = Math.sin(a) * config.speed;
             }
@@ -5800,6 +5888,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const fwd = (unit.team === Team.WEST ? 1 : -1);
             moveX = stance === 'hold' ? 0 : stance === 'retreat' ? -fwd * config.speed * 0.8 : fwd * config.speed;
             if (unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER) unit.rotation = unit.team === Team.WEST ? 0 : Math.PI;
+          }
+          // What its rotor blows down raises the dust under it
+          if (unit.type === UnitType.HELICOPTER && tickCountRef.current % 7 === 0) {
+            const a = Math.random() * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+            particlesRef.current.push({ id: generateId(), position: { x: unit.position.x + x * 9, y: unit.position.y + y * 7 }, velocity: { x: x * 0.9, y: y * 0.7 }, drag: 0.95, life: 30, color: mapType === MapType.WINTER ? '#e8eef2' : Math.random() < 0.5 ? '#b9a476' : '#a39a80', size: 1.6 + Math.random() * 1.8, alt: 1.2, altVel: 0.05 });
           }
         } else {
           // ── Ground Unit Movement ──────────────────────────────────────────
@@ -5898,6 +5991,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (unit.c4X !== undefined && unit.c4Y !== undefined) {
                   // On the objective: set the satchel and clear out
                   c4Ref.current.push({ id: simId(), team: unit.team, x: unit.c4X, y: unit.c4Y, fuse: C4_FUSE_TICKS, ownerId: unit.id });
+                  pointGun(unit, Math.atan2(unit.c4Y - unit.position.y, unit.c4X - unit.position.x));
+                  unit.threwAt = simNow();
+                  particlesRef.current.push({ id: generateId(), position: { x: unit.c4X, y: unit.c4Y }, from: { ...unit.position }, life: C4_FUSE_TICKS, color: '#ef4444', size: 1, isSatchel: true });
                   pushEvent('strike', `${teamName(unit.team)} engineer sets a C4 charge!`, unit.team);
                   soundService.playHitSound(unit.c4X);
                   delete unit.c4X; delete unit.c4Y;
@@ -6459,6 +6555,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // The intercept point can sit a little beyond the launch range —
               // let the round live long enough to get there
               projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range * 1.2, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
+              launch(unit, a, Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y), flyAltitude(fly.type));
               unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
             } else {
               // Sky's clear — depress the guns and rake enemy infantry. Flak
@@ -6481,13 +6578,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const a = Math.atan2(t.position.y - unit.position.y, t.position.x - unit.position.x) + spreadAtRange(unit.type, gd, groundRange, srand());
                 projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult * 0.5, maxRange: groundRange, distanceTraveled: 0, targetType: 'ground', sourceType: unit.type, sourceUnitId: unit.id });
                 unit.attackCooldown = Math.round(config.attackSpeed * vetReload);
+                unit.aimFar = gd; unit.aimUp = undefined;
                 fireFx(unit, a); soundService.playRifleShot(unit.position.x);
               }
             }
           } else {
             const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
             projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
-            if (target.type === UnitType.ZEPPELIN) climb(Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), 15, ZEPPELIN_ALT);
+            launch(unit, a, Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), heightOf(target));
             unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
           }
         } else {
@@ -6557,7 +6655,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 });
               }
             });
-            if (fired) { pointGun(unit, Math.atan2(jet.y - unit.position.y, jet.x - unit.position.x)); soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
+            if (fired) { pointGun(unit, Math.atan2(jet.y - unit.position.y, jet.x - unit.position.x)); unit.aimFar = Math.hypot(jet.x - unit.position.x, jet.y - unit.position.y); soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
           } else if (unit.type === UnitType.ENGINEER) {
             // Defuse the nearest enemy mine in detection range (mines don't trigger on engineers)
             const mine = unitsRef.current.find(m =>
@@ -6567,6 +6665,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             );
             if (mine) {
               mine.health = 0; // removed without detonating
+              atWork(unit, 'mine', mine.position);
+              // Out of the ground it comes
+              particlesRef.current.push({ id: generateId(), position: { ...mine.position }, velocity: { x: 0.3, y: 0.1 }, life: 40, color: '#23251f', size: 2.3, alt: 1.5, altVel: 1.15, fall: 0.06 });
               soundService.playHitSound(mine.position.x);
               for (let dp = 0; dp < 6; dp++) {
                 particlesRef.current.push({
@@ -6588,6 +6689,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               );
               if (bridge) {
                 bridge.health = Math.min(BRIDGE_HP, (bridge.health ?? 0) + 55);
+                atWork(unit, 'mend', bridge, 22);
                 if (bridge.health >= BRIDGE_HP * 0.5 && bridge.state === 'broken') {
                   bridge.state = 'normal'; // usable again at half integrity
                   pushEvent('bridge', `${teamName(unit.team)} engineer repaired the bridge`, unit.team);
@@ -6616,6 +6718,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   const patient = wrecks.find(m => (m.lamedUntil ?? 0) > simNow()) ?? wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
                   if ((patient.lamedUntil ?? 0) > simNow()) patient.lamedUntil = simNow(); // track back on
                   patient.health = Math.min(patient.maxHealth, patient.health + ENGINEER_REPAIR);
+                  atWork(unit, 'weld', patient.position, (UNIT_CONFIG[patient.type] as any).width * 0.55);
                   // Welding sparks, so a repair reads at a glance
                   for (let s = 0; s < 3; s++) {
                     particlesRef.current.push({
@@ -6642,14 +6745,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const healTarget = friends.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
               const healAmount = (config as any).healAmount || 8;
               healTarget.health = Math.min(healTarget.maxHealth, healTarget.health + healAmount);
-              particlesRef.current.push({
-                id: generateId(),
-                position: { x: healTarget.position.x, y: healTarget.position.y - 6 },
-                velocity: { x: (Math.random() - 0.5) * 0.5, y: -0.7 },
-                drag: 0.94,
-                life: 28,
-                color: '#4ade80',
-                size: 6
+              // The dressing flies over to him, and there it does him good
+              const { x: hx, y: hy } = healTarget.position, dx = hx - unit.position.x, dy = hy - unit.position.y, far = Math.hypot(dx, dy), n = Math.max(9, Math.round(far / 2.6));
+              if (!unit.byHand) pointGun(unit, Math.atan2(dy, dx));
+              particlesRef.current.push({ id: generateId(), position: { ...unit.position }, velocity: { x: dx / n, y: dy / n }, life: n, color: '#f4f6f0', size: 0.95, alt: 12, altVel: 0.035 * n, fall: 0.07 });
+              for (let k = 0; k < 2; k++) particlesRef.current.push({
+                id: generateId(), position: { x: hx + (Math.random() - 0.5) * 11, y: hy + (Math.random() - 0.5) * 5 },
+                velocity: { x: (Math.random() - 0.5) * 0.12, y: 0 }, life: 34 + Math.random() * 14, color: '#4ade80', size: 1.6 + Math.random() * 1.1, alt: 13 + k * 4, altVel: 0.24, isCross: true,
               });
               soundService.playHealSound(unit.position.x);
               unit.attackCooldown = config.attackSpeed;
@@ -6673,7 +6775,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (primary) {
               soundService.playZapSound(unit.position.x);
               const zapped = new Set<string>([primary.id]);
-              let from = { x: unit.position.x, y: unit.position.y - 10 };
+              let from = { ...unit.position }, high = 30; // from the crown of the coil, then from man to man
+              pointGun(unit, Math.atan2(primary.position.y - unit.position.y, primary.position.x - unit.position.x));
               let link: Unit | undefined = primary;
               let dmg = config.damage * vetMult;   // primary bolt; each jump falls off
               const rain = weatherRef.current === 'rain' || (weatherRef.current === 'storm' && flammable);
@@ -6691,13 +6794,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   id: generateId(),
                   position: { ...from },
                   velocity: { x: 0, y: 0 },
-                  life: 5,
+                  life: 12,
                   color: '#7dd3fc',
-                  size: 2,
+                  size: hop ? 1 : 1.7,
                   targetPos: { x: link.position.x, y: link.position.y },
+                  alt: high, altTo: 8,
                 });
+                high = 8;
                 // Sparks where it strikes
-                particlesRef.current.push({ id: generateId(), position: { ...link.position }, life: 10, color: '#bae6fd', size: 6 });
+                for (let k = 0; k < 6; k++) particlesRef.current.push({
+                  id: generateId(), position: { ...link.position }, velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2 }, life: 12 + Math.random() * 12,
+                  color: k % 2 ? '#e0f2fe' : '#7dd3fc', size: 0.4 + Math.random() * 0.5, alt: 5 + Math.random() * 7, altVel: 0.4 + Math.random() * 0.5, fall: 0.05,
+                });
 
                 // Fork to the nearest un-zapped man within arc reach — the chain
                 // can walk clear of the coil's own range as it hops the crowd.
@@ -6880,13 +6988,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
-              if (target.type === UnitType.ZEPPELIN) climb(shotDist, 15, ZEPPELIN_ALT);
+              unit.aimFar = shotDist; // whoever looks at his target looks there
+              const up = heightOf(target), from = heightOf(unit);
+              if (unit.type === UnitType.FIGHTER) unit.aimUp = up || undefined; // from under the wing, or from the nose
+              if (up || from) climb(shotDist, from || 15, up || 10);
+              if (unit.type === UnitType.DRONE && !up) dropBomb(unit, target);
             }
           }
         }
       }
 
       // Rallied units reload faster (cooldown ticks down 45% quicker)
+      if (unit.task && unit.attackCooldown > 0) workFx(unit);
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] || (unit.freshUntil ?? 0) > simNow() ? RALLY_RELOAD_MULT : 1));
 
       breakThrough(unit);
@@ -7205,6 +7318,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Rounds no longer share one speed, so range must be counted from the round's
       // OWN velocity — a constant here would let a fast round out-fly its range.
       p.distanceTraveled += Math.sqrt(p.velocity.x ** 2 + p.velocity.y ** 2);
+      if (p.isMissile && p.distanceTraveled > 18) { // what it leaves behind it in the air
+        for (let k = 0; k < 4; k++) {
+          const back = (k + Math.random()) / 4;
+          particlesRef.current.push({ id: generateId(), position: { x: p.position.x - p.velocity.x * back, y: p.position.y - p.velocity.y * back }, velocity: { x: 0, y: 0 }, life: 22 + Math.random() * 12, color: Math.random() < 0.5 ? '#e7e5e4' : '#bfbcb8', size: 0.6 + Math.random() * 0.5, alt: 15 + climbOf(p), altVel: 0.05 });
+        }
+      }
 
       // Suppression: a round that passes CLOSE to a foot soldier pins him, whether
       // or not it connects — a near miss is what suppressing fire is made of. Done
@@ -7356,12 +7475,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (p.sourceUnitId === helmRef.current[p.team].id) hitsRef.current++;
             // Blood or Sparks
             if (target.type === UnitType.SOLDIER || target.type === UnitType.SPECIAL_FORCES) {
-              particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 20, color: '#7f1d1d', size: 5 });
+              particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 20, color: '#7f1d1d', size: 1.8, alt: 12, altVel: -0.35 });
             }
             // Scaled by the damage that ACTUALLY landed — after cover and after the
             // AA multipliers — so a soaked round visibly lands softer than a clean one.
             impactFx(p.position.x, p.position.y, damage,
-              Math.atan2(p.velocity.y, p.velocity.x), isMechanical(target.type));
+              Math.atan2(p.velocity.y, p.velocity.x), isMechanical(target.type), climbOf(p));
           }
         }
       }
@@ -7381,8 +7500,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // Explosion Effect
         for (let k = 0; k < 5; k++) {
-          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 15, color: '#fbbf24', size: 4, alt: 8 + Math.random() * 8, altVel: 0.4 });
+          particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 15, color: '#fbbf24', size: 4, alt: 8 + climbOf(p) + Math.random() * 8, altVel: 0.4 });
         }
+        if (hit && p.isMissile) fireball(p.position.x, p.position.y, 7, 15 + climbOf(p));
         if (hit && p.damage > 30) {
           particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 40, color: '#57534e', size: 6, alt: 10, altVel: 0.6 });
         }
@@ -7596,23 +7716,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             life: 45, color: k % 2 === 0 ? '#ef4444' : '#f97316', size: 8 + Math.random() * 10
           });
         }
-      } else if ((UNIT_CONFIG[u.type] as any).isFlying && u.type !== UnitType.DRONE) {
-        // Aircraft used to blink out of the sky without a sound. They break up:
-        // a fireball at altitude, and burning wreckage falling to the ground.
-        soundService.playLargeExplosion(u.position.x);
-        fireball(u.position.x, u.position.y, 20, u.type === UnitType.FIGHTER ? 42 : 34);
-        for (let k = 0; k < 14; k++) {
+      } else if ((UNIT_CONFIG[u.type] as any).isFlying) {
+        // Aircraft used to blink out of the sky without a sound. Pieces fly, and what is
+        // left of it comes down on its own account and blows up where it lands (bringDown).
+        soundService.playExplosionSound(u.position.x);
+        bringDown(u);
+        fireball(u.position.x, u.position.y, u.type === UnitType.DRONE ? 6 : 13, ALTITUDE[u.type]);
+        for (let k = 0; k < (u.type === UnitType.DRONE ? 4 : 10); k++) {
           particlesRef.current.push({
             id: generateId(),
             position: { x: u.position.x + (Math.random() - 0.5) * 18, y: u.position.y + (Math.random() - 0.5) * 12 },
             velocity: { x: (Math.random() - 0.5) * 1.8, y: (Math.random() - 0.5) * 1.2 },
             drag: 0.98, life: 34 + Math.random() * 26, color: k % 2 === 0 ? '#f97316' : '#44403c',
-            size: 4 + Math.random() * 5, alt: 34 + Math.random() * 10, altVel: -(0.5 + Math.random() * 0.7),
+            size: 1.2 + Math.random() * 2, alt: ALTITUDE[u.type]! + Math.random() * 10, altVel: 0.2 + Math.random() * 0.5, fall: 0.025,
           });
         }
-        particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 500, color: '#1c1917', size: 18, isGroundDecal: true });
       } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR || u.type === UnitType.TESLA || u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT) {
         soundService.playLargeExplosion(u.position.x);
+        if (u.type === UnitType.GUNBOAT) bringDown(u);
         fireball(u.position.x, u.position.y, u.type === UnitType.JEEP ? 18 : 27);
         particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 14, color: '#fdba74', size: 34, isShockwave: true });
         shakeRef.current = Math.max(shakeRef.current, u.type === UnitType.JEEP ? 1.2 : 2.4);
@@ -7627,16 +7748,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       } else if (u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE ||
                  u.type === UnitType.SNIPER || u.type === UnitType.FLAMETHROWER || u.type === UnitType.MEDIC || u.type === UnitType.ENGINEER ||
                  u.type === UnitType.MORTAR) {
-        // Troops Scream & Blood (flat pool at ground level)
+        // He screams, and the dust flies where he goes down. (The pool of blood meant
+        // to lie here was a puff like all the others, and stood over him as a red dome.)
         soundService.playScreamSound(u.position.x);
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: u.position.x, y: u.position.y },
-          life: 180, // 3 seconds at 60fps
-          color: '#7f1d1d', // Dark Red Blood
-          size: 12 + Math.random() * 5,
-          alt: 0.5
+        for (let k = 0; k < 4; k++) particlesRef.current.push({
+          id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 12, y: u.position.y + (Math.random() - 0.5) * 9 },
+          velocity: { x: (Math.random() - 0.5) * 0.8, y: (Math.random() - 0.5) * 0.6 }, drag: 0.92,
+          life: 30 + Math.random() * 16, color: k % 2 ? '#8a7a58' : '#b9a476', size: 2 + Math.random() * 2, alt: 1.5, altVel: 0.1,
         });
+        // What was left in the tanks on his back. For the eye: it burns nobody
+        if (u.type === UnitType.FLAMETHROWER) { fireball(u.position.x, u.position.y, 9, 9); soundService.playFlameSound(u.position.x); }
       }
 
       // Corpse / wreck left on the battlefield
@@ -7660,8 +7781,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           color: u.team === Team.WEST ? cfg.colorWest : cfg.colorEast,
           size: 14,
           isCorpse: true,
-          fallen: { type: u.type, team: u.team },
-          rot: facingOf(u),
+          fallen: { type: u.type, team: u.team, id: u.id },
+          rot: facingOf(u) + (Math.random() - 0.5) * 1.5, // nobody falls like the man beside him
           ...(blown ? { toss: 10 + Math.random() * 16, velocity: { x: throwX / throwD * 1.3, y: throwY / throwD * 1.3 }, drag: 0.95 } : {}),
         });
       }
@@ -7690,7 +7811,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         terrainRef.current.push({
           id: simId(), x: u.position.x, y: u.position.y, type: 'wreck',
           size: getMoveClass(u.type) === 'tracked' ? 16 : 11,
-          wreckOf: u.type, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
+          wreckOf: u.type, wreckTeam: u.team, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
         });
         // Initial smoke column off the fresh kill
         for (let k = 0; k < 10; k++) {
@@ -8435,6 +8556,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
           return n;
         },
+        // Test hook: a track off every vehicle of a side, without a shell in its flank
+        lame: (t: 'WEST' | 'EAST', ms = LAME.ms) => unitsRef.current.forEach(u => { if (u.team === (t === 'WEST' ? Team.WEST : Team.EAST) && getMoveClass(u.type) !== 'foot') u.lamedUntil = simNow() + ms; }),
         // Test hook: simulate clicking a unit (goes through real selection logic)
         clickUnit: (id: string) => {
           const u = unitsRef.current.find(x => x.id === id);
@@ -8444,8 +8567,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Read now, not at the last UI tick: for probes that fast-forward
         assault: () => Object.fromEntries([Team.WEST, Team.EAST].map(t => { const a = assaultRef.current[t]; return [t, { phase: a.phase, until: a.until, lane: a.lane, x: a.x, y: a.y, men: a.men.length, left: stillUp(a), ids: a.men.map(u => u.id) }]; })),
         callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
+        order: (t: 'WEST' | 'EAST', ids: string[], order: Stance | null) => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, order }),
         ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, cooldown: u.attackCooldown, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),

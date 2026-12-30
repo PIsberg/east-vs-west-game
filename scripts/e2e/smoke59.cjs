@@ -48,7 +48,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   // A held house, while there are houses: clear() makes the ground a bare plain
   out.house = await p.evaluate(async () => {
     const d = () => __ewDebug, tell = async () => { await new Promise(r => setTimeout(r, 200)); go(1); };
-    d().stance('WEST', 'hold'); d().stance('EAST', 'hold'); await tell();
+    d().stance('WEST', 'hold'); d().stance('EAST', 'hold');
+    for (let i = 0; i < 50 && !d().buildings?.length; i++) await tell(); // the first snapshot, late on a busy machine
     const h = d().buildings[0], at = () => d().buildings.find(b => b.x === h.x && b.y === h.y);
     put('EAST', 'SOLDIER', h.x + 30, h.y); put('EAST', 'SOLDIER', h.x + 32, h.y + 6);
     go(90); await tell();
@@ -130,6 +131,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
         for (let k = 0; k < 12; k++) {
           const n = hunt(0, 70, tank => {
             __ewDebug.kill(side); go(1);
+            if (!who(tank)) return false; // a round was still on its way
             const { x, y } = who(tank);
             if (engineer) put(foe, 'ENGINEER', x, y + 18);
             __ewDebug.stance(foe, 'advance');
@@ -144,6 +146,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       let shots = null;
       for (let k = 0; k < 12 && !shots; k++) shots = hunt(0, 70, tank => {
         __ewDebug.kill(side); go(1);
+        if (!who(tank)) return false;
         const { x, y } = who(tank), mark = put(side, 'TRANSPORT', x + s * -90, y), full = who(mark).health;
         go(200);
         return who(tank)?.lamed ? { hurt: full - (who(mark)?.health ?? 0) } : false;

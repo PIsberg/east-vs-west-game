@@ -60,6 +60,10 @@
  * "Ground and fire" (smoke64), what is picked in the menu reaching the battle (smoke65),
  * how men on foot move with an enemy near: cover, tanks, corners, elbow room (smoke66),
  * a hand in which every card is bad (smoke67), Capture the Flag (smoke68),
+ * men on foot who move their legs and hold their guns (smoke69), the medic, the
+ * engineer, the mortar crew and the paratroopers at their work (smoke70), what wheels,
+ * tracks, guns and crews of the machines do and a mine that is dug in (smoke71), a gunboat that rides the river
+ * and goes under, aircraft that lean where they go, never stand in the air and fall when they are hit, a drone that drops what hits (smoke72),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -68,6 +72,7 @@
  *  - Non-spectate play is frame-locked: headless ~8fps x speed 8 is roughly
  *    realtime. Use window.__ewDebug.winTeam('WEST') to end matches.
  *  - __ewDebug.unitList and .typeStats are snapshot PROPERTIES, not functions.
+ *  - To look at one unit on an empty field, start from field.cjs (as smoke70 does).
  *  - Never screenshot while paused (the overlay darkens everything), and
  *    remember weather starts rolling ~10s in.
  */
@@ -81,7 +86,7 @@ const names = process.argv.slice(2).filter(a => !a.startsWith('--')).map(a => a.
 const jobs = Math.max(1, Number(opt.jobs) || 1);
 if (opt.url) process.env.EW_URL = opt.url;
 const ALONE = ['smoke15', 'smoke17', 'smoke21', 'smoke23', 'smoke36', 'smoke39', 'smoke43'];
-const all = fs.readdirSync(dir).filter(f => f.endsWith('.cjs') && f !== 'run-all.cjs').map(f => f.slice(0, -4)).sort();
+const all = fs.readdirSync(dir).filter(f => f.endsWith('.cjs') && f !== 'run-all.cjs' && f !== 'field.cjs').map(f => f.slice(0, -4)).sort();
 const unknown = names.filter(n => !all.includes(n));
 if (unknown.length) { console.log('no such test: ' + unknown.join(', ')); process.exit(1); }
 const tests = names.length ? all.filter(t => names.includes(t)) : all;

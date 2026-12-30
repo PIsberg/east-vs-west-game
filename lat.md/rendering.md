@@ -20,6 +20,9 @@ crater rims, tread marks) and `InstancedUnitOverlays` (team ring, health bar,
 aircraft shadow) — four draw calls for the whole army instead of one per unit.
 These read `units` directly each frame, not React props.
 
+`Canopies` (`components/Canopies.tsx`) does the same for the parachutes: one draw
+call however many men are in the air, and each canopy outlives its man's descent.
+
 Particles are camera-facing quads carrying a painted soft-puff texture, faded
 by a per-instance alpha. The billboard is a vertex-shader patch
 (`withBillboard`), so it costs no CPU work and keeps the single draw call.
@@ -36,6 +39,9 @@ file, anything called at import must be declared below it.
 All fire is one instanced layer, `FireLayer` in `components/FireFx.tsx`. A
 `<Flame/>` anchor makes a spot burn; an `isFireball` particle is a one-shot
 blast pushed by the engine's `fireball()` helper.
+
+A flamethrower holds a `Jet` (`openJet`): each gush of fuel flies on from where the nozzle was, drawn as a quad
+stretched along its flight.
 
 `GradeEffect` restores the tone curve that `<EffectComposer>` removes by forcing
 `NoToneMapping`. Glowing materials push colour past 1.0 so bloom and the filmic
@@ -71,10 +77,28 @@ Long matches once leaked ~8 bone textures per unit death; `useTintedClone`
 now disposes the skeleton, while geometry and materials stay shared with the
 template and must NOT be disposed. Tint rules use `'*'` to match the pack's
 single atlas material; `tintedMaterial` caches so a side shares one material.
-`leanRig` in `components/rig.ts` turns the soldier's four and the tank's seven
-skinned meshes into one each. Their skins differ by a constant matrix hidden in
-the bind matrices, so that is baked into the vertices first; binding them to one
-skeleton as they come tears the model apart.
+`leanRig` in `components/rig.ts` turns the soldier's four skinned meshes into one.
+Their skins differ by a constant matrix hidden in the bind matrices, so that is
+baked into the vertices first; binding them to one skeleton as they come tears
+the model apart.
+
+`components/soldier.ts` dresses that one soldier for his job: helmet, webbing,
+pack and gun become part of his single skinned mesh, and new clips are baked with
+the arms reaching for the gun. `Trooper` in `GameScene.tsx` picks the clip from
+what the man does and keeps his steps in time with his speed. smoke69 watches the
+bones move.
+
+## Machines
+
+`components/machines.ts` builds each machine from plates and tubes on stiff joints:
+one skinned mesh in which wheels, track links, turret, barrel and hatch all move.
+
+`MachineModel` in `GameScene.tsx` works out what the unit does in every frame and
+`run()` puts it into the joints; React has no part in it. Each side has its own
+design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
+sinks or falls out of the sky is shown a moment longer than the rules know it
+(`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
+draws a fighter in passes over the spot where the rules hold it (`STRAYS` says how far off).
 
 ## Drawn on demand
 

@@ -90,6 +90,7 @@ export interface TerrainObject {
   thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
   landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
+  wreckTeam?: Team;       // and whose it was: the two sides drive different ones
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
   // Occupiable buildings — infantry strongpoints. A house with `occupiable` set
@@ -122,6 +123,9 @@ export interface Unit {
   rotation?: number; // Visual rotation (radians)
   aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn; the sim reads it only while byHand
   aimAt?: number;
+  task?: 'weld' | 'mend' | 'mine'; // what an engineer is at, where `aim` and `aimFar` point. Looks only
+  aimFar?: number;   // and how far away that was: the length of a flamethrower's stream. Looks only
+  aimUp?: number;    // and how high above the ground, when it flies. Looks only
   sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic
@@ -166,6 +170,7 @@ export interface Unit {
   muster?: { x: number; y: number }; // where an assault gathers him (assault.ts)
   sent?: number;          // tick until which he belongs to that assault: no cover, no house, no lift
   grenadeAt?: number;     // tick from which he can throw the next grenade (gunnery.ts)
+  threwAt?: number;       // sim ms of his last throw. Looks only
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
@@ -224,7 +229,7 @@ export interface Projectile {
   grenade?: boolean;  // thrown by hand (gunnery.ts)
   overhead?: boolean; // lobbed by hand: passes over everything until it comes down at maxRange
   altFrom?: number; // drawn climbing or falling from one height to another over `flightDist` (15 where unset):
-  altTo?: number;   // to and from the airship, which flies far above everything else
+  altTo?: number;   // to and from whatever flies (climbOf)
 }
 
 export interface Particle {
@@ -235,19 +240,26 @@ export interface Particle {
   size: number;
   velocity?: Vector2D; // For dynamic movement
   drag?: number;      // For friction/slowdown
-  targetPos?: Vector2D; // For Lightning beams
+  targetPos?: Vector2D; // A bolt from `position` to here, from the height `alt` to `altTo` (Arc in GameScene.tsx)
+  altTo?: number;
   isGroundDecal?: boolean;
   isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
+  downed?: { type: UnitType; team: Team; id: string }; // Shot out of the sky, or a boat going under: what is left of it, `rot` the way it was heading
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
-  fallen?: { type: UnitType; team: Team };
+  fallen?: { type: UnitType; team: Team; id: string }; // whose body it is, and how he was last seen
   toss?: number;
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
   isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
+  fall?: number;   // How much of that it loses per tick: something thrown, not something that drifts
+  bursts?: number; // goes up with that radius when it is down
+  isSatchel?: boolean; // an engineer's charge: flies from `from` to `position` and lies there until it goes up
+  from?: Vector2D;
+  isCross?: boolean; // Drawn as a cross, not as a puff
   text?: string; // For floating text (e.g. Dollar Sign)
 }
 
