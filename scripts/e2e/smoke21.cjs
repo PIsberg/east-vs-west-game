@@ -104,6 +104,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   plain.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
   await plain.evaluateOnNewDocument(() => {
     localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); localStorage.setItem('ewv-forces', '0');
+    localStorage.setItem('ewv-cards', '0'); // or Mined Roads takes the gun away half way
     localStorage.setItem('ewv-prefs', JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'COUNTRYSIDE', cpuPersona: 'balanced' }));
   });
   await plain.goto(BASE + '?seed=1', { waitUntil: 'load', timeout: 60000 });

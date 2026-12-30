@@ -23,7 +23,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [], fails = [], out = {};
   const check = (ok, what) => { if (!ok) fails.push(what); };
-  const open = async (map = 'COUNTRYSIDE', cards = '0') => {
+  const open = async (map = 'COUNTRYSIDE', cards = '0', flat = true) => {
     const ctx = await b.createBrowserContext(), p = await ctx.newPage();
     p.on('pageerror', e => errors.push(map + ': ' + String(e).slice(0, 200)));
     await p.setViewport({ width: 1100, height: 700 });
@@ -34,14 +34,14 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
     await p.waitForFunction(() => window.__ewDebug?.fastForward && window.__ewDebug.bosses, { timeout: 60000 });
-    await p.evaluate(() => {
-      __ewDebug.flatten();
+    await p.evaluate(flat => {
+      if (flat) __ewDebug.flatten();
       window.put = (team, type, x, y) => { const had = new Set(__ewDebug.roster().map(u => u.id)); __ewDebug.spawn(team, type, x, y); return __ewDebug.roster().find(u => !had.has(u.id))?.id; };
       window.who = id => __ewDebug.roster().find(u => u.id === id);
       window.go = n => __ewDebug.fastForward(n);
       window.boss = () => __ewDebug.bosses().up[0];
       window.clear = () => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(260); };
-    });
+    }, flat);
     return { p, done: () => ctx.close() };
   };
 
@@ -78,7 +78,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
         if (frac > 0.5) { until('under'); until('up'); } // its first look round is a short one
         const h = boss().hp; for (let i = 0; i < tanks; i++) put('WEST', 'TANK', boss().x - 100, 230 + i * 30); go(tanks ? 300 : 0); const hurt = Math.round(h - (boss()?.hp ?? 0)); __ewDebug.kill('WEST');
         const under = until('under', 1500) !== null; let crew = null;
-        if (under) { const n = __ewDebug.roster().filter(u => u.type === 'SOLDIER').length; until('up'); go(2); crew = __ewDebug.roster().filter(u => u.type === 'SOLDIER').length - n; }
+        // Only who stands beside it: a supply drop can bring three more in that very moment
+        const beside = () => __ewDebug.roster().filter(u => u.type === 'SOLDIER' && Math.hypot(u.x - boss().x, u.y - boss().y) < 55).length;
+        if (under) { until('up'); go(2); crew = beside(); }
         return { stage: boss()?.stage, hurt, under, crew };
       };
       return [round(1), round(0.55, 0), round(0.3)];
@@ -136,13 +138,19 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await done();
   }
   { // It steps over a river and a house, and both are still there
-    const { p, done } = await open('ARCHIPELAGO');
-    out.stride = await p.evaluate(() => {
-      const seg = __ewDebug.riverSegs.find(s => Math.abs(s.y - 200) < 12) ?? __ewDebug.riverSegs[0];
-      clear(); put('EAST', 'WALKER', seg.x + 110, 200); go(1); let n = 0; while (boss() && boss().x > seg.x - 80 && n++ < 60) go(50);
-      return { river: Math.round(seg.x), x: Math.round(boss()?.x ?? -1), y: Math.round(boss()?.y ?? -1) };
+    const { p, done } = await open('ARCHIPELAGO', '0', false); // this one needs its ground
+    out.stride = await p.evaluate(async () => {
+      const segs = __ewDebug.riverSegs, houses = __ewDebug.buildings, bridges = __ewDebug.bridges;
+      // Past whatever is there, from the east, in a line with it
+      const past = (x, y) => { clear(); put('EAST', 'WALKER', x + 110, y); go(1); let n = 0; while (boss() && boss().x > x - 80 && n++ < 60) go(50); return { from: [Math.round(x), Math.round(y)], x: Math.round(boss()?.x ?? -1), y: Math.round(boss()?.y ?? -1) }; };
+      const row = [160, 180, 200, 250, 270, 290, 370, 390].find(y => bridges.every(b => Math.abs(b.y - y) > b.h / 2 + 25)), seg = segs.find(s => Math.abs(s.y - row) < 12), house = houses[0];
+      if (!seg || !house) return null;
+      const river = past(seg.x, seg.y), wall = past(house.x, house.y);
+      const was = __ewDebug; for (let i = 0; i < 100 && __ewDebug === was; i++) await new Promise(r => setTimeout(r, 100)); // riverSegs and buildings are from the last UI tick
+      return { river, wall, water: __ewDebug.riverSegs.length === segs.length, house: __ewDebug.buildings.some(h => Math.hypot(h.x - house.x, h.y - house.y) < 1 && h.state === 'normal') };
     });
-    check(out.stride.x > 0 && out.stride.x < out.stride.river - 60 && Math.abs(out.stride.y - 200) < 30, 'over the river: ' + JSON.stringify(out.stride));
+    for (const [what, way] of [['river', out.stride?.river], ['house', out.stride?.wall]]) check(way && way.x > 0 && way.x < way.from[0] - 60 && Math.abs(way.y - way.from[1]) < 30, `over the ${what}: ${JSON.stringify(out.stride)}`);
+    check(out.stride?.water && out.stride.house, 'what it stepped over should still stand: ' + JSON.stringify(out.stride));
     await done();
   }
   { // The cards

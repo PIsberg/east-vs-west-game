@@ -27,7 +27,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [], fails = [], out = {};
   const check = (ok, what) => { if (!ok) fails.push(what); };
-  const PREFS = JSON.stringify({ playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'flags', mapType: 'URBAN', cpuPersona: 'anna' });
+  const PREFS = JSON.stringify({ v: 2, playerSide: 'EAST', cpuLevel: 'hard', gameMode: 'flags', mapType: 'URBAN', cpuPersona: 'anna' });
   const open = async (query, log) => {
     const ctx = await b.createBrowserContext(), p = await ctx.newPage();
     p.setDefaultTimeout(60000);
@@ -145,7 +145,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(r.over?.won && r.over.stars === 3, `the battleship: ${JSON.stringify(r)}`);
   r = await each('leviathan', () => { let n = 0; while (!__ewDebug.bosses().up.length && n++ < 800) { __ewDebug.kill('EAST'); go(15); } __ewDebug.kill('WEST'); while (!go(0).decided && n++ < 3000) go(30); return { over: op().over, line: op().line, decided: go(0).decided }; });
   check(r.decided && !r.over?.won && r.line <= 1, `the battleship let through: ${JSON.stringify(r)}`);
-  r = await each('bastion', () => { __ewDebug.stance('WEST', 'hold'); const theirs = foes().length; __ewDebug.kill('EAST'); for (let i = 0; i < 6; i++) put('WEST', 'SOLDIER', 395 + i * 3, 275); const idle = op().run.held; let n = 0; while (!op().over && n++ < 900) { __ewDebug.kill('EAST'); go(15); } return { theirs, idle, over: op().over, held: op().run.held }; }, true);
+  r = await each('bastion', () => { __ewDebug.stance('WEST', 'hold'); const theirs = foes().length; __ewDebug.kill('EAST'); for (let i = 0; i < 6; i++) put('WEST', 'SOLDIER', 360 + i * 16, 275); const idle = op().run.held; let n = 0; while (!op().over && n++ < 900) { __ewDebug.kill('EAST'); go(15); } return { theirs, idle, over: op().over, held: op().run.held }; }, true);
   check(r.theirs >= 5 && r.idle === 0 && r.over?.won && r.over.stars === 3 && r.held >= 150, `the flag: ${JSON.stringify(r)}`);
   // The house by the flag: the men in it are off the roster, not out of the battle
   r = await each('bastion', () => { go(150); const inside = __ewDebug.buildings.filter(b => b.occupant === 'EAST').reduce((n, b) => n + b.garrison, 0); __ewDebug.kill('EAST'); go(16); return { inside, on: foes().length, seen: op().seen }; });
