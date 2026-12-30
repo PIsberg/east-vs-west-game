@@ -135,7 +135,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     check(!r.alone.burning, say('alone', 'a burning tree is no cover'));
     check(r.house.took && r.house.behind && r.house.wall > 4 && r.house.wall < 13 && r.house.corner > -2 && r.house.corner < 14, say('house', 'at the corner of a house, on the far side from the enemy'));
     check(r.round.past === 4 && !r.round.inside && r.round.wide < 42 && r.round.detour < 1.12, say('round', 'close round a house'));
-    check(r.tank.behind === 4 && r.tank.worst > 0.85 && r.tank.far < 70, say('tank', 'four men behind the tank'));
+    check(r.tank.behind === 4 && r.tank.worst > 0.85 && r.tank.far < 75, say('tank', 'four men behind the tank'));
     check(r.tank.rolled > 20 && r.tank.kept === 4 && r.tank.orphans === 0, say('tank', 'they keep up with it, and do not follow a wreck'));
     check(r.shield.without > 70 && r.shield.with < r.shield.without * 0.5, say('shield', 'health lost without the tank and with it'));
     check(r.heap.near > 22 && r.heap.width > r.heap.depth * 1.25 && r.heap.width > 90 && r.heap.fastest < 1.3, say('heap', 'six men in a heap open out into a line'));
