@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
 };
@@ -1040,26 +1039,48 @@ const TMP_AT = new THREE.Matrix4();
 const STEEL_COAT = (team: Team): TintRule => ({ materials: ['*'], color: teamTint(team), strength: 0.86, camo: 0.13 });
 /** How many people one should see on or in it */
 const aboard = (u: Unit): number => u.type === UnitType.APC ? (u.deployed ? 0 : APC_SQUAD) : u.type === UnitType.BUNKER ? u.garrison ?? 0 : u.passengers?.length ?? 0;
+// The blades go round too fast for the eye: what one sees is a disc, and a hint of blades in it
+let DISC: { geo: THREE.CircleGeometry; mat: THREE.MeshBasicMaterial } | null = null;
+const rotorDisc = () => {
+    DISC ??= { geo: new THREE.CircleGeometry(19, 28).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.1, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }) };
+    const disc = new THREE.Mesh(DISC.geo, DISC.mat);
+    disc.name = 'disc';
+    return disc;
+};
+// An aircraft points where its rules send it, but takes its time to get round. That is a
+// direction on the map, and East's units already stand in a frame turned about.
+const SWING: Partial<Record<UnitType, number>> = { [UnitType.HELICOPTER]: 2.6, [UnitType.FIGHTER]: 4, [UnitType.DRONE]: 7 };
+const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode }) => {
+    const ref = useRef<THREE.Group>(null!), was = useRef(NaN);
+    useFrame((_, dt) => {
+        const east = unit.team === Team.EAST ? Math.PI : 0, to = (unit.rotation ?? east) - east;
+        was.current = was.current === was.current ? turnToward(was.current, to, (SWING[unit.type] ?? 3) * dt) : to;
+        ref.current.rotation.y = was.current;
+    });
+    return <group ref={ref}>{children}</group>;
+};
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
+    useMemo(() => m.bones.Rotor?.add(rotorDisc()), [m]);
     useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); MUZZLE_OUT.delete(unit.id); }, [m, unit.id]);
     const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
     const fx = getFireFx(unit.type), luck = luckOf(unit.id);
-    const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, shot: unit.aimAt, shots: 0 }).current;
+    const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, slip: 0, shot: unit.aimAt, shots: 0 }).current;
     useFrame((_, dt) => {
         const e = frame.current.matrixWorld.elements, face = Math.atan2(e[2], e[0]), tick = SIM_NOW - s.now;
         // How far it got, along the way it points. A ferry, a respawn or a first look is no drive
-        let go = 0, turn = 0;
+        let go = 0, turn = 0, side = 0;
         if (s.face === s.face) {
             go = ((unit.position.x - s.x) * Math.cos(face) + (unit.position.y - s.y) * Math.sin(face)) / scale;
             turn = Math.atan2(Math.sin(s.face - face), Math.cos(s.face - face));
-            if (Math.abs(go) > 25) go = 0;
+            side = ((unit.position.y - s.y) * Math.cos(face) - (unit.position.x - s.x) * Math.sin(face)) / scale;
+            if (Math.abs(go) > 25) go = side = 0;
         }
-        if (tick > 0) { s.speed += (go * 1000 / tick - s.speed) * Math.min(1, tick / 130); s.now = SIM_NOW; }
+        if (tick > 0) { const k = Math.min(1, tick / 130); s.speed += (go * 1000 / tick - s.speed) * k; s.slip += (side * 1000 / tick - s.slip) * k; s.now = SIM_NOW; }
         s.x = unit.position.x; s.y = unit.position.y; s.face = face;
         const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
         run(m, {
-            dt, now: SIM_NOW, go, turn, speed: s.speed, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
+            dt, now: SIM_NOW, go, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
             alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
             built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown,
         }, s.sway);
@@ -1136,7 +1157,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1219,7 +1240,8 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                         <Suspense fallback={null}><Trooper unit={unit} role="rifleman" flash={0.8} /></Suspense>
                     )
                 }
-                {isBuilt(unit.type) && <MachineModel unit={unit} design={unit.type} gunYaw={gunYaw} scale={unit.colossus ? COLOSSUS.scale : 1} />}
+                {isBuilt(unit.type) && !config.isFlying && <MachineModel unit={unit} design={unit.type} gunYaw={gunYaw} scale={unit.colossus ? COLOSSUS.scale : 1} />}
+                {isBuilt(unit.type) && config.isFlying && <Airframe unit={unit}><MachineModel unit={unit} design={unit.type} gunYaw={gunYaw} /></Airframe>}
                 {
                     unit.type === UnitType.LEVIATHAN && (
                         <group>
@@ -1283,40 +1305,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                     )
                 }
 
-                {
-                    unit.type === UnitType.HELICOPTER && (
-                        <group position={[0, 15, 0]} rotation={[0, heading, 0]}>
-                            <group position={[0, -12, 0]} rotation={[0, Math.PI, 0]}>
-                                <Suspense fallback={null}>
-                                    <StaticModel url={MODEL_URL.helicopter} targetLen={38} axis="x" yaw={0} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }]} />
-                                </Suspense>
-                            </group>
-                            {/* Rotor blur disc (the model's rotor is static), on the model's hub */}
-                            <group position={[0, -1.4, 0]} rotation={[0, (Date.now() / 40), 0]}>
-                                <mesh>
-                                    <boxGeometry args={[38, 0.4, 2.2]} />
-                                    <meshStandardMaterial color="#111" />
-                                </mesh>
-                                <mesh rotation={[0, Math.PI / 2, 0]}>
-                                    <boxGeometry args={[38, 0.4, 2.2]} />
-                                    <meshStandardMaterial color="#111" />
-                                </mesh>
-                            </group>
-                            <mesh position={[0, -1.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                                <circleGeometry args={[19, 24]} />
-                                <meshBasicMaterial color="#94a3b8" transparent opacity={0.13} side={THREE.DoubleSide} forceSinglePass depthWrite={false} />
-                            </mesh>
-
-                            {/* Muzzle Flashes (Missiles/Guns) */}
-                            {firing && (
-                                <group>
-                                    <group position={[6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
-                                    <group position={[-6, -2, -4]} rotation={[0, Math.PI / 2, 0]}><MuzzleFlash size={2} /></group>
-                                </group>
-                            )}
-                        </group>
-                    )
-                }
                 {
                     unit.type === UnitType.SNIPER && (
                         // A pale crack, not a fireball: his tells are the dust it lifts and the glint of his scope
@@ -2352,7 +2340,7 @@ const Downed = React.memo(({ p }: { p: Particle }) => {
             // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve
             g.rotation.set((luck < 0.5 ? 1 : -1) * age * (plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
         }
-        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1 }, sway);
+        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1 }, sway);
         // The foam stays on the water, and nothing burns below it
         if (p.alt === undefined) { m.bones.Foam?.scale.setScalar(1e-3); if (age > SINK_TICKS * 0.5) quench.current?.(); }
     });

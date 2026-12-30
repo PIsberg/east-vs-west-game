@@ -666,7 +666,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // The sniper's tell is dust lifted off the ground, not a flash
   [UnitType.SNIPER]:    { flash: 1.5, flashColor: '#fff7ed', smoke: 1, dust: 3, brass: 1, sparks: 0, shake: 0.25, recoil: 1.2 },
   // Aircraft: nothing to kick dust off, and rockets leave their own trail
-  [UnitType.HELICOPTER]: { flash: 2, smoke: 1, dust: 0, brass: 0, sparks: 2, shake: 0.35, recoil: 1 },
+  [UnitType.HELICOPTER]: { flash: 2, smoke: 2, dust: 0, brass: 0, sparks: 2, shake: 0.35, recoil: 1, out: 4, alt: 40 },
   [UnitType.FIGHTER]:   { flash: 2, smoke: 1, dust: 0, brass: 0, sparks: 2, shake: 0.3, recoil: 1 },
 };
 export const DEFAULT_FIRE_FX: FireFx = { flash: 1, smoke: 0, dust: 0, brass: 1, sparks: 1, shake: 0, recoil: 0.5 };

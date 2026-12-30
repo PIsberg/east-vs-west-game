@@ -5877,6 +5877,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             moveX = stance === 'hold' ? 0 : stance === 'retreat' ? -fwd * config.speed * 0.8 : fwd * config.speed;
             if (unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER) unit.rotation = unit.team === Team.WEST ? 0 : Math.PI;
           }
+          // What its rotor blows down raises the dust under it
+          if (unit.type === UnitType.HELICOPTER && tickCountRef.current % 7 === 0) {
+            const a = Math.random() * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+            particlesRef.current.push({ id: generateId(), position: { x: unit.position.x + x * 9, y: unit.position.y + y * 7 }, velocity: { x: x * 0.9, y: y * 0.7 }, drag: 0.95, life: 30, color: mapType === MapType.WINTER ? '#e8eef2' : Math.random() < 0.5 ? '#b9a476' : '#a39a80', size: 1.6 + Math.random() * 1.8, alt: 1.2, altVel: 0.05 });
+          }
         } else {
           // ── Ground Unit Movement ──────────────────────────────────────────
           let movingToHill = false;
@@ -6971,6 +6976,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
+              unit.aimFar = shotDist; // whoever looks at his target looks there
               const up = heightOf(target), from = heightOf(unit);
               if (up || from) climb(shotDist, from || 15, up || 10);
             }
@@ -7697,20 +7703,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
         }
       } else if ((UNIT_CONFIG[u.type] as any).isFlying && u.type !== UnitType.DRONE) {
-        // Aircraft used to blink out of the sky without a sound. They break up:
-        // a fireball at altitude, and burning wreckage falling to the ground.
-        soundService.playLargeExplosion(u.position.x);
-        fireball(u.position.x, u.position.y, 20, u.type === UnitType.FIGHTER ? 42 : 34);
-        for (let k = 0; k < 14; k++) {
+        // Aircraft used to blink out of the sky without a sound. Pieces fly, and what is
+        // left of it comes down on its own account and blows up where it lands (bringDown).
+        soundService.playExplosionSound(u.position.x);
+        const whole = u.type === UnitType.HELICOPTER;
+        if (whole) bringDown(u);
+        fireball(u.position.x, u.position.y, whole ? 13 : 20, ALTITUDE[u.type]);
+        for (let k = 0; k < 10; k++) {
           particlesRef.current.push({
             id: generateId(),
             position: { x: u.position.x + (Math.random() - 0.5) * 18, y: u.position.y + (Math.random() - 0.5) * 12 },
             velocity: { x: (Math.random() - 0.5) * 1.8, y: (Math.random() - 0.5) * 1.2 },
             drag: 0.98, life: 34 + Math.random() * 26, color: k % 2 === 0 ? '#f97316' : '#44403c',
-            size: 4 + Math.random() * 5, alt: 34 + Math.random() * 10, altVel: -(0.5 + Math.random() * 0.7),
+            size: 1.2 + Math.random() * 2, alt: ALTITUDE[u.type]! + Math.random() * 10, altVel: 0.2 + Math.random() * 0.5, fall: 0.025,
           });
         }
-        particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 500, color: '#1c1917', size: 18, isGroundDecal: true });
       } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR || u.type === UnitType.TESLA || u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT) {
         soundService.playLargeExplosion(u.position.x);
         if (u.type === UnitType.GUNBOAT) bringDown(u);

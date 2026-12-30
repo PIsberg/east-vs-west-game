@@ -158,6 +158,7 @@ export interface Duty {
     dt: number; now: number;    // seconds of the picture, sim ms
     go: number; turn: number;   // px ahead and radians to the left since the last picture
     speed: number;              // px a second, less than 0 backwards
+    slip: number;               // and sideways, to its right
     yaw: number;                // its gun against its hull
     shot: number;               // sim ms since it fired
     hit: number;                // and since it was hit
@@ -919,6 +920,82 @@ const poseBoat: Pose = (b, d, s) => {
 };
 const wreckBoat: Wreck = (b, k) => { b.Foam.scale.setScalar(1e-3); b.Turret.rotation.set(0.12, k * 5, 0.1); b.Aft.rotation.set(0.5, 1, 0); b.Fan.rotation.set(0.7, 0, 0.4); };
 
+// ── What flies ──────────────────────────────────────────────────────────────
+
+/** A fuselage: eight corners at every [x, middle, half height, half width], hindmost last */
+const shell = (y: Yard, joint: string, rings: [number, number, number, number][], hue: string, coat: number, z = 0) => {
+    const ring = ([x, cy, h, w]: [number, number, number, number]): V3[] => [[1, 0.42], [0.45, 1], [-0.45, 1], [-1, 0.42], [-1, -0.42], [-0.45, -1], [0.45, -1], [1, -0.42]].map(([a, b]) => [x, cy + b * h, z + a * w]);
+    for (let i = 1; i < rings.length; i++) y.loft(joint, ring(rings[i - 1]), ring(rings[i]), hue, coat);
+};
+/** Eases towards `to`, the same at any frame rate */
+const ease = (from: number, to: number, dt: number, rate: number) => from + (to - from) * (1 - Math.exp(-dt * rate));
+
+// The helicopter hangs from its rotor. It puts its nose down to go anywhere, leans into
+// its side-slip while it circles a target, and looks at what it shoots at.
+const heli = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat;
+    y.joint('Body', [0, 9, 0]).joint('Rotor', [-1, W ? 14.4 : 14.8, 0], 'Body').joint('Tail', [-22.6, W ? 11.4 : 12.4, W ? 1.5 : -1.5], 'Body').joint('Chin', [W ? 11.6 : 13, W ? 3.2 : 2.9, 0], 'Body');
+    const B = 'Body', blades = W ? 4 : 5;
+    if (W) {
+        shell(y, B, [[16.4, 5, 0.9, 0.9], [13.4, 5.2, 2, 1.9], [7, 6, 3.2, 2.6], [-5, 6.4, 3.3, 2.7], [-9.5, 7.2, 2.1, 1.7], [-23, 9, 0.95, 0.8]], C, 1);
+        // Two of them, one behind and above the other, behind flat panes
+        shell(y, B, [[13, 6.6, 0.7, 1.2], [10.4, 8, 1.7, 1.55], [6, 9.2, 2.1, 1.75], [2.4, 9.6, 1.9, 1.7]], HUE.glass, 0);
+        for (const [x, cy, h, w] of [[10.2, 8, 1.95, 1.72], [6.1, 9.2, 2.3, 1.95], [2.6, 9.6, 2.1, 1.9]] as const) shell(y, B, [[x + 0.35, cy, h, w], [x - 0.35, cy, h, w]], C, 1);
+        for (const s of [1, -1]) {
+            shell(y, B, [[2, 9.6, 1.3, 1.2], [0.5, 9.7, 1.7, 1.5], [-6, 9.6, 1.6, 1.4], [-8.6, 9.4, 1.1, 1]], C, 1, s * 3);
+            y.tube(B, [2.1, 9.6, s * 3], [2.4, 9.6, s * 3], 1.05, 1.05, HUE.dark, 0, 9).tube(B, [-8.5, 9.4, s * 3], [-9.6, 9.6, s * 3.5], 1, 0.9, HUE.dark, 0, 9);
+            // Wings no longer than what hangs from them
+            y.box(B, [4, 0.7, 7], C, 1, [-1, 5.6, s * 5.6]).tube(B, [-3.8, 3.6, s * 5.6], [2.6, 3.6, s * 5.6], 1.45, 1.45, HUE.steel, 0.35, 10).tube(B, [2.6, 3.6, s * 5.6], [2.8, 3.6, s * 5.6], 1.15, 1.15, HUE.dark, 0, 10);
+            for (const [dy, dz] of [[0.6, 0.6], [0.6, -0.6], [-0.6, 0.6], [-0.6, -0.6]]) y.tube(B, [-2.8, 3.8 + dy, s * 8.4 + dz], [2.4, 3.8 + dy, s * 8.4 + dz], 0.42, 0.42, HUE.white, 0, 6).ball(B, [0.6, 0.42, 0.42], HUE.dark, 0, [2.5, 3.8 + dy, s * 8.4 + dz]);
+            y.box(B, [3, 0.5, 1.8], HUE.steel, 0, [-0.6, 5, s * 8.4]).tip(B, [4, 3.6, s * 5.6]);
+            y.tube(B, [5.6, 4, s * 2.2], [4.8, 0.9, s * 4], 0.45, 0.35, HUE.steel, 0, 6).put(B, new THREE.CylinderGeometry(1.35, 1.35, 0.9, 12).rotateX(PI / 2), HUE.rubber, 0, [4.8, 1, s * 4.4]);
+        }
+        y.side(B, [[-20, 8.6], [-23.4, 8.6], [-25.4, 14.6], [-23, 14.6]], -0.35, 0.35, C, 1).box(B, [2.6, 0.4, 9], C, 1, [-22, 8.8, 0]).put(B, new THREE.CylinderGeometry(0.8, 0.8, 0.6, 10).rotateX(PI / 2), HUE.rubber, 0, [-21, 6.2, 0]).tube(B, [-21, 8, 0], [-21, 6.2, 0], 0.3, 0.3, HUE.steel, 0, 5);
+        y.ball(B, [1.3, 1.2, 1.4], HUE.steel, 0, [16.4, 5, 0]).box(B, [0.4, 1, 1.2], HUE.glass, 0, [17.5, 5.1, 0]);
+    } else {
+        shell(y, B, [[17, 4.7, 0.9, 1], [14.4, 4.8, 2.3, 2.1], [8, 5.8, 3.7, 3.1], [-5, 6.2, 3.9, 3.3], [-10, 7.6, 2.4, 1.9], [-23, 9.4, 1.1, 0.9]], C, 1);
+        // Two bubbles, a big one for him who flies it
+        y.ball(B, [3.5, 2.6, 2], HUE.glass, 0, [12, 7.4, 0]).ball(B, [3.6, 3, 2.3], HUE.glass, 0, [6.4, 9.6, 0]);
+        for (const [x, cy, h, w] of [[11.6, 7.4, 2.65, 2.02], [6, 9.6, 3.05, 2.33]] as const) y.put(B, new THREE.TorusGeometry(1, 0.1, 4, 16).rotateY(PI / 2), C, 1, [x, cy, 0], [0, 0, 0], [3, h, w]);
+        shell(y, B, [[3, 11.2, 1.7, 2.6], [-6, 11.2, 2.1, 2.8], [-9.6, 10.4, 1.4, 1.8]], C, 1);
+        for (const s of [1, -1]) {
+            y.tube(B, [2.6, 11.4, s * 1.4], [4.4, 11.4, s * 1.5], 1.3, 1.3, HUE.steel, 0.3, 10).ball(B, [0.9, 1.2, 1.2], HUE.pale, 0.3, [4.5, 11.4, s * 1.5]).tube(B, [-7, 11.6, s * 2.2], [-8, 11.6, s * 3.9], 0.9, 0.9, HUE.dark, 0, 9);
+            // Windows for those it could carry, and wings that hang
+            for (let i = 0; i < 3; i++) y.put(B, new THREE.CylinderGeometry(0.75, 0.75, 0.2, 10).rotateX(PI / 2), HUE.glass, 0, [3 - i * 2.8, 7.4, s * 3.2]);
+            y.box(B, [4.6, 0.6, 7.6], C, 1, [-2.4, 6, s * 6.2], [s * 0.24, 0, 0]);
+            for (const [z, h] of [[5.4, 4.3], [8.4, 3.6]]) y.tube(B, [-5, h, s * z], [1, h, s * z], 1.25, 1.25, HUE.steel, 0.35, 10).tube(B, [1, h, s * z], [1.9, h, s * z], 1.25, 0.8, HUE.dark, 0, 10);
+            y.box(B, [4, 2.8, 0.4], C, 1, [-2.6, 4.6, s * 10]).tip(B, [2.6, 4.3, s * 5.4]);
+            y.tube(B, [-3.4, 3.4, s * 2.6], [-3.8, 1, s * 4], 0.45, 0.35, HUE.steel, 0, 6).put(B, new THREE.CylinderGeometry(1.35, 1.35, 0.9, 12).rotateX(PI / 2), HUE.rubber, 0, [-3.8, 1, s * 4.4]);
+        }
+        y.tube(B, [10.6, 3, 0], [10.6, 1, 0], 0.4, 0.4, HUE.steel, 0, 6).put(B, new THREE.CylinderGeometry(1, 1, 1.6, 12).rotateX(PI / 2), HUE.rubber, 0, [10.6, 1, 0]);
+        y.side(B, [[-19.4, 9.4], [-23.4, 9.4], [-26, 16], [-23.4, 16]], -0.4, 0.4, C, 1).box(B, [3, 0.4, 11], C, 1, [-20.4, 9.6, 0]);
+    }
+    // Its gun under the chin
+    y.ball('Chin', [1.2, 1.1, 1.2], HUE.steel, 0.2, [W ? 11.6 : 13, W ? 2.9 : 2.7, 0]).tube('Chin', W ? [11.6, 2.6, 0] : [13, 2.5, 0], W ? [17.4, 2.6, 0] : [18, 2.5, 0], 0.4, 0.28, HUE.dark, 0, 7);
+    // What it hangs from
+    const hub = W ? 14.4 : 14.8;
+    y.tube(B, [-1, 9, 0], [-1, hub, 0], 0.9, 0.6, HUE.steel, 0, 8).put('Rotor', new THREE.CylinderGeometry(1.5, 1.5, 0.7, 10), HUE.steel, 0, [-1, hub, 0]);
+    for (let i = 0; i < blades; i++) {
+        const a = i / blades * PI * 2, at = (r: number, h: number): V3 => [-1 + Math.cos(a) * r, hub + h, -Math.sin(a) * r];
+        y.box('Rotor', [16, 0.22, 1.7], HUE.dark, 0, at(9.6, 0.1), [0, a, 0.02]).box('Rotor', [1.6, 0.24, 1.7], HUE.gold, 0, at(18.2, 0.28), [0, a, 0.02]);
+        y.box('Tail', [0.7, 4.6, 0.2], HUE.dark, 0, [-22.6 + Math.cos(a) * 2.2, (W ? 11.4 : 12.4) + Math.sin(a) * 2.2, W ? 1.5 : -1.5], [0, 0, a - PI / 2]);
+    }
+    y.put('Tail', new THREE.CylinderGeometry(0.6, 0.6, 0.8, 8).rotateX(PI / 2), HUE.steel, 0, [-22.6, W ? 11.4 : 12.4, W ? 1.2 : -1.2]);
+    y.box(B, [0.6, 0.5, 0.5], HUE.red, GLOW, [-24.4, W ? 14.8 : 16.2, 0]);
+};
+const poseHeli: Pose = (b, d, s) => {
+    const t = d.now * 0.001 + d.luck * 40;
+    b.Rotor.rotation.y = (d.now * 0.027 + d.luck * 6) % (PI * 2);
+    b.Tail.rotation.z = (d.now * 0.043) % (PI * 2);
+    s.pitch = ease(s.pitch, THREE.MathUtils.clamp(-d.speed * 0.0024, -0.3, 0.2), d.dt, 3);
+    s.roll = ease(s.roll, THREE.MathUtils.clamp(d.slip * 0.0036, -0.38, 0.38), d.dt, 3);
+    b.Body.rotation.set(s.roll + 0.02 * Math.sin(t * 1.1), 0, s.pitch + 0.025 * Math.sin(t * 0.8) + 0.05 * kick(d.shot, 260));
+    b.Body.position.y = 9 + 0.9 * Math.sin(t * 1.4);
+    s.tilt = ease(s.tilt, d.alert ? -Math.atan2(28, Math.max(30, d.far)) : -0.1, d.dt, 5);
+    b.Chin.rotation.z = s.tilt - s.pitch;
+};
+const wreckHeli: Wreck = (b, k) => { b.Rotor.rotation.set(0.3, k * 6, 0.2); };
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -930,6 +1007,7 @@ const DESIGNS = {
     TESLA: { build: coil, pose: poseCoil, wreck: wreckCoil, springs: 0.2 },
     BUNKER: { build: pillbox, pose: posePillbox, wreck: wreckPillbox, springs: 0 },
     GUNBOAT: { build: boat, pose: poseBoat, wreck: wreckBoat, springs: 0 },
+    HELICOPTER: { build: heli, pose: poseHeli, wreck: wreckHeli, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;

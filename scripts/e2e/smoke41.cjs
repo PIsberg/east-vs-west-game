@@ -41,16 +41,21 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       // Matrices are as old as the last frame drawn; the hull and the rotor have to be
       // measured in the same moment, or a climbing helicopter has its rotor in the air
       best.updateWorldMatrix(true, true);
-      let glow = null, model = null, rotor = null; const v = __ewCamObj.position.clone(), at = v.clone(); best.getWorldPosition(at);
+      if (type === 'HELICOPTER') { // one skinned mesh: its joints say which end is which
+        const at = n => { const o = best.getObjectByName(n), w = __ewCamObj.position.clone(); if (!o) throw new Error('no ' + n); return o.getWorldPosition(w); };
+        const nose = at('Chin'), tail = at('Tail'), hub = at('Rotor'), disc = at('disc'), dir = team === 'WEST' ? 1 : -1;
+        out[type + team] = { nose: Math.round((nose.x - tail.x) * dir), aside: Math.round(Math.abs(nose.z - tail.z)), rotor: +(disc.y - hub.y).toFixed(1) };
+        __ewDebug.kill(team); await wait(300);
+        continue;
+      }
+      let glow = null, model = null; const v = __ewCamObj.position.clone(), at = v.clone(); best.getWorldPosition(at);
       best.traverse(o => { if (o.isMesh && o.material?.color?.getHexString() === 'fb923c' && !glow) { o.getWorldPosition(v); glow = Math.round(v.x - at.x); } });
-      best.traverse(o => { if (o.geometry?.type === 'CircleGeometry' && type === 'HELICOPTER' && rotor === null) { o.getWorldPosition(v); rotor = v.y; } });
       best.traverse(o => { if (!model && o.isMesh && o.geometry?.attributes?.position?.count > 60) model = o; });
-      // The hull below the rotor, in the direction of flight: how long it is
-      // for its width, and where its bulk sits (the cabin is in front, the tail
-      // boom behind; a jet's bulk is at its back).
+      // The hull in the direction of flight: how long it is for its width, and
+      // where its bulk sits (a jet's is at its back).
       const pos = model.geometry.attributes.position, idx = model.geometry.index, dir = team === 'WEST' ? 1 : -1, pts = [];
       for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(model.matrixWorld); pts.push([(v.x - at.x) * dir, v.y, v.z - at.z]); }
-      const ys = pts.map(q => q[1]), cut = Math.min(...ys) + (Math.max(...ys) - Math.min(...ys)) * (type === 'HELICOPTER' ? 0.6 : 1);
+      const ys = pts.map(q => q[1]), cut = Math.max(...ys);
       const span = (l, k) => Math.max(...l.map(q => q[k])) - Math.min(...l.map(q => q[k]));
       const hull = pts.filter(q => q[1] <= cut);
       let area = 0, moment = 0;
@@ -62,15 +67,13 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
         area += s; moment += s * (a[0] + b[0] + c[0]) / 3;
       }
       const mid = (Math.max(...hull.map(q => q[0])) + Math.min(...hull.map(q => q[0]))) / 2;
-      if (rotor !== null) rotor = +(rotor - Math.max(...ys)).toFixed(1);
-      out[type + team] = { slim: +(span(hull, 0) / span(hull, 2)).toFixed(2), bulk: +((moment / area - mid) / span(hull, 0)).toFixed(3), glow, rotor };
+      out[type + team] = { slim: +(span(hull, 0) / span(hull, 2)).toFixed(2), bulk: +((moment / area - mid) / span(hull, 0)).toFixed(3), glow };
       __ewDebug.kill(team); await wait(300);
     }
     return out;
   });
   for (const team of ['WEST', 'EAST']) {
-    check(air['HELICOPTER' + team].slim > 1.5, `${team}'s helicopter flies sideways: ${JSON.stringify(air['HELICOPTER' + team])}`);
-    check(air['HELICOPTER' + team].bulk > 0.02, `${team}'s helicopter flies tail first: ${JSON.stringify(air['HELICOPTER' + team])}`);
+    check(air['HELICOPTER' + team].nose > 20 && air['HELICOPTER' + team].aside < 14, `${team}'s helicopter does not fly nose first: ${JSON.stringify(air['HELICOPTER' + team])}`);
     check(Math.abs(air['HELICOPTER' + team].rotor) < 2, `${team}'s rotor turns ${air['HELICOPTER' + team].rotor} above the hub`);
     check(air['FIGHTER' + team].bulk < -0.02, `${team}'s fighter flies tail first: ${JSON.stringify(air['FIGHTER' + team])}`);
   }

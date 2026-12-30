@@ -63,7 +63,7 @@
  * men on foot who move their legs and hold their guns (smoke69), the medic, the
  * engineer, the mortar crew and the paratroopers at their work (smoke70), what wheels,
  * tracks, guns and crews of the machines do (smoke71), a gunboat that rides the river
- * and goes under (smoke72),
+ * and goes under, aircraft that lean where they go and fall when they are hit (smoke72),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
