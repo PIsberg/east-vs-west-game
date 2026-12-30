@@ -179,7 +179,7 @@ export function appetite(l: Landmark, me: Team, field: Weight[], riverX: (y: num
 }
 
 /** Where one can stand: free of the flag, the line and the bridges. The engine says what is free. */
-export const spotFor = (kind: LandmarkKind, terrain: TerrainObject[], rnd: () => number, free: (x: number, y: number, room: number) => boolean): { x: number; y: number } => {
+export const spotFor = (kind: LandmarkKind, terrain: TerrainObject[], rnd: () => number, free: (x: number, y: number, room: number, dig?: boolean) => boolean): { x: number; y: number } => {
   const river = terrain.filter(t => t.type === 'river'), mid = CANVAS_WIDTH / 2;
   const at = (y: number) => river.length ? river.reduce((a, b) => Math.abs(a.y - y) < Math.abs(b.y - y) ? a : b).x : mid;
   if (kind === 'dam' || kind === 'sluice') return { x: at(HORIZON_Y), y: HORIZON_Y + 2 };
@@ -191,6 +191,12 @@ export const spotFor = (kind: LandmarkKind, terrain: TerrainObject[], rnd: () =>
     const x = mid + (rnd() - 0.5) * 2 * swing * (1 + i / 400), up = Math.floor(i / 60) % 2 ? !top : top;
     const deep = 52 + i / 12, y = up ? HORIZON_Y + 38 + rnd() * deep : CANVAS_HEIGHT - 38 - rnd() * deep;
     if (free(x, y, i < 240 ? 44 : i < 480 ? 34 : i < 700 ? 26 : 14)) return { x, y };
+  }
+  // Never by luck alone: between a shore and a railway the strip may be a step wide.
+  // Then a little nearer to the water, and at last where a hill is (the engine levels it).
+  for (const [room, dig] of [[14, false], [0, false], [-8, false], [-8, true]] as const) for (let dx = 0; dx <= 90; dx++) for (const x of [mid - dx, mid + dx]) for (const up of [top, !top]) for (let deep = 0; deep < 90; deep += 6) {
+    const y = up ? HORIZON_Y + 38 + deep : CANVAS_HEIGHT - 38 - deep;
+    if (free(x, y, room, dig)) return { x, y };
   }
   return { x: mid, y: top ? HORIZON_Y + 50 : CANVAS_HEIGHT - 50 };
 };

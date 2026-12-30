@@ -1599,10 +1599,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const rnd = landmarkRngRef.current = mulberry32(deriveSeed(simSeedRef.current, DOMAIN_LANDMARK));
       const water = t.filter(o => o.type === 'river'), kind = landmarkOf(mapType, water.length > 0);
       if (kind !== 'ice') {
-        const free = (x: number, y: number, room: number) => [-28, 0, 28].every(d => offRail(x, y + d, Math.max(room, 33) + 16)) && Math.hypot(captureRef.current.x - x, captureRef.current.y - y) > 62 + room &&
+        // A ship is narrower than the rest, and its island hardly wider than a shore, a railway and a ship
+        const half = kind === 'ship' ? 20 : 33;
+        const free = (x: number, y: number, room: number, dig = false) => [-28, 0, 28].every(d => offRail(x, y + d, (kind === 'ship' ? half : Math.max(room, half)) + 16)) && Math.hypot(captureRef.current.x - x, captureRef.current.y - y) > 62 + room &&
           flankCapsRef.current.every(c => Math.hypot(c.x - x, c.y - y) > 40 + room) &&
-          !water.some(s => Math.abs(s.y - y) < 40 && Math.abs(s.x - x) < s.width! / 2 + Math.max(room + 4, (kind === 'ship' ? 20 : 33) + BANK_LANE)) &&
-          !t.some(o => (o.type === 'hill' && Math.hypot(o.x - x, o.y - y) < o.size * 0.8 + room * 0.7) || (o.type === 'bridge' && Math.abs(o.x - x) < o.width! / 2 + room && Math.abs(o.y - y) < o.height! / 2 + room));
+          !water.some(s => Math.abs(s.y - y) < 40 && Math.abs(s.x - x) < s.width! / 2 + Math.max(room + 4, half + BANK_LANE + Math.min(room, 0))) &&
+          !t.some(o => (!dig && o.type === 'hill' && Math.hypot(o.x - x, o.y - y) < o.size * 0.8 + room * 0.7) || (o.type === 'bridge' && Math.abs(o.x - x) < o.width! / 2 + room && Math.abs(o.y - y) < o.height! / 2 + room));
         const { x, y } = spotFor(kind, t, rnd, free);
         landmarkRef.current = standing(kind, x, y);
         // Nothing grows through it

@@ -153,7 +153,7 @@ fuel dumps come from [[map-system#Terrain generation]]. Covered by smoke61.
 One thing per map that is worth more broken than whole: dam, wall tower,
 refinery, ammunition ship, lava sluice, depot, and on Winter the ice itself.
 
-`landmarks.ts` is pure: `spotFor` finds it a place, `fell` settles which way it
+`landmarks.ts` is pure: `spotFor` finds it a place (at random, then step by step), `fell` settles which way it
 goes, `crumble` returns what that does to the field each tick, and `appetite`
 tells the computer what it is worth. The tick applies the acts. State is
 `landmarkRef`, in the checksum, on a random stream of its own
