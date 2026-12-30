@@ -2747,7 +2747,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Shot out of the sky, or a boat going under. The unit is gone from the rules at that very
   // tick; what is left of it takes a moment longer (Downed in GameScene). For the eye only
   const bringDown = (u: Unit) => {
-    const sinks = !ALTITUDE[u.type], a = facingOf(u), v = Math.min(2.4, (UNIT_CONFIG[u.type] as any).speed ?? 1);
+    const sinks = !ALTITUDE[u.type], a = sinks || u.rotation === undefined ? facingOf(u) : -u.rotation, v = Math.min(2.4, (UNIT_CONFIG[u.type] as any).speed ?? 1);
     particlesRef.current.push({
       id: generateId(), position: { ...u.position }, life: sinks ? SINK_TICKS : 600, color: '#000', size: 1, rot: a, downed: { type: u.type, team: u.team, id: u.id },
       ...(sinks ? {} : { alt: ALTITUDE[u.type], altVel: 0.12, fall: 0.014, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v }, drag: 0.994 }),
@@ -3574,7 +3574,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         explosionRadius: config.explosionRadius,
         sourceType: unit.type,
         sourceUnitId: unit.id,
-        isMissile: unit.type === UnitType.HELICOPTER,
+        isMissile: unit.type === UnitType.HELICOPTER || (unit.type === UnitType.FIGHTER && atAir), // a jet has its cannon for the ground
         ...(lobbed ? { flightDist: dist, arcH: arcHeight(dist) * (airless(mapType) ? LOB.height : 1), overhead: unit.byHand || undefined } : {}),
       });
       // A man with rounds cracking past him is slower to work his weapon
@@ -6978,6 +6978,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               discharge(unit, a + spread, shotDist, targetIsAir, range, vetMult, vetReload);
               unit.aimFar = shotDist; // whoever looks at his target looks there
               const up = heightOf(target), from = heightOf(unit);
+              if (unit.type === UnitType.FIGHTER) unit.aimUp = up || undefined; // from under the wing, or from the nose
               if (up || from) climb(shotDist, from || 15, up || 10);
             }
           }
@@ -7706,9 +7707,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Aircraft used to blink out of the sky without a sound. Pieces fly, and what is
         // left of it comes down on its own account and blows up where it lands (bringDown).
         soundService.playExplosionSound(u.position.x);
-        const whole = u.type === UnitType.HELICOPTER;
-        if (whole) bringDown(u);
-        fireball(u.position.x, u.position.y, whole ? 13 : 20, ALTITUDE[u.type]);
+        bringDown(u);
+        fireball(u.position.x, u.position.y, 13, ALTITUDE[u.type]);
         for (let k = 0; k < 10; k++) {
           particlesRef.current.push({
             id: generateId(),

@@ -667,7 +667,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   [UnitType.SNIPER]:    { flash: 1.5, flashColor: '#fff7ed', smoke: 1, dust: 3, brass: 1, sparks: 0, shake: 0.25, recoil: 1.2 },
   // Aircraft: nothing to kick dust off, and rockets leave their own trail
   [UnitType.HELICOPTER]: { flash: 2, smoke: 2, dust: 0, brass: 0, sparks: 2, shake: 0.35, recoil: 1, out: 4, alt: 40 },
-  [UnitType.FIGHTER]:   { flash: 2, smoke: 1, dust: 0, brass: 0, sparks: 2, shake: 0.3, recoil: 1 },
+  [UnitType.FIGHTER]:   { flash: 1.7, smoke: 0, dust: 0, brass: 0, sparks: 1, shake: 0.3, recoil: 1, out: 10, alt: 44 },
 };
 export const DEFAULT_FIRE_FX: FireFx = { flash: 1, smoke: 0, dust: 0, brass: 1, sparks: 1, shake: 0, recoil: 0.5 };
 export const getFireFx = (t: UnitType): FireFx => FIRE_FX[t] ?? DEFAULT_FIRE_FX;
@@ -835,7 +835,7 @@ const MINIGUN_FX: RoundFx = { len: 2.4, girth: 0.3, color: '#ffcf70', burst: 3 }
 export const getRoundFx = (t: UnitType): RoundFx => {
   if (t === UnitType.SPECIAL_FORCES) return MINIGUN_FX;
   if (t === UnitType.JEEP) return MG_FX;
-  if (t === UnitType.APC) return AUTOCANNON_FX;
+  if (t === UnitType.APC || t === UnitType.FIGHTER) return AUTOCANNON_FX;
   if (t === UnitType.SNIPER) return SNIPER_FX;
   if (t === UnitType.MORTAR) return BOMB_FX;
   const w = shotWeight(t);

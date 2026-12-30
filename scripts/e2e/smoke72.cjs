@@ -3,6 +3,8 @@
  * before this test or while it was written:
  *   - The gunboat lay on the river without moving, fired without a turn of its gun, and
  *     was simply gone when it was lost.
+ *   - Helicopters flew level whatever they did, and a fighter over its target stood in
+ *     the air and shook. Shot down, both were gone in the same tick.
  */
 const field = require('./field.cjs');
 
@@ -62,6 +64,40 @@ field({
     }
     return out;
   },
+  fighter: async ({ until, men, bone, at, clear, skip }) => {
+    // The rules hold a jet over its target, turning about with every tick. It has to be seen flying
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const f = out[team] = {}, s = team === 'WEST' ? 1 : -1, foe = team === 'WEST' ? 'EAST' : 'WEST', x = 400 - s * 200;
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(foe, 'APC', x + s * 240, 300);
+      __ewDebug.spawn(team, 'FIGHTER', x, 300);
+      const u = men(team)[0], b = n => bone(u.id, n), missiles = () => { let n = 0; __ewScene.traverse(o => { if (o.name === 'missile') n++; }); return n; };
+      await until(() => b('Body'), 9000);
+      f.rockets = 0;
+      for (let i = 0; i < 60; i++) { await skip(2); f.rockets += missiles(); } // on its way, cannon only
+      const xs = [], ys = []; let stood = 0, astern = 0, was = null; f.bank = 0;
+      for (let i = 0; i < 50; i++) {
+        __ewDebug.hurt(foe, 0); await skip(3);
+        const p = at(b('Body')), q = at(b('Burner')); xs.push(p[0]); ys.push(p[1]);
+        f.bank = Math.max(f.bank, Math.abs(b('Body').rotation.x));
+        if (was) { const d = [p[0] - was[0], p[2] - was[2]], l = Math.hypot(...d); if (l < 1) stood++; else if ((d[0] * (p[0] - q[0]) + d[1] * (p[2] - q[2])) < 0) astern++; }
+        was = p;
+        if (!men(foe).length) __ewDebug.spawn(foe, 'APC', x + s * 240, 300);
+      }
+      f.wide = Math.round(Math.max(...xs) - Math.min(...xs)); f.dive = Math.round(Math.max(...ys) - Math.min(...ys)); f.stood = stood; f.astern = astern;
+      __ewDebug.kill(foe); await skip(4);
+      f.atAir = 0;
+      for (let k = 0; k < 4 && !f.atAir; k++) { __ewDebug.spawn(foe, 'DRONE', x + s * 380, 300); for (let i = 0; i < 30 && !f.atAir; i++) { await skip(1); f.atAir += missiles(); } }
+      __ewDebug.kill(team);
+      const wreck = await until(() => __ewScene.getObjectByName('downed:' + u.id), 6000);
+      await skip(1); f.falls = [];
+      if (wreck) for (let i = 0; i < 24 && wreck.parent; i++) { f.falls.push(Math.round(wreck.position.y)); await skip(6); }
+      await clear();
+    }
+    return out;
+  },
 }, {
   boat: (boat, check) => {
     for (const team of ['WEST', 'EAST']) {
@@ -80,6 +116,16 @@ field({
       check(h.lean > 0.08, `${team}'s helicopter does not lean into its circling: ${h.lean}`);
       check(h.from > 25 && h.to < 20, `its missiles do not come down from where it is: ${h.from} to ${h.to}`);
       check(h.falls.length > 5 && h.falls[0] > 25 && h.falls.at(-1) < 12 && h.gone, `${team}'s helicopter is shot down and does not come down: ${h.falls}, gone ${h.gone}`);
+    }
+  },
+  fighter: (fighter, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const f = fighter[team];
+      check(f.wide > 40 && f.stood < 5, `${team}'s fighter stands in the air over its target: ${f.wide} wide, still in ${f.stood} of 49 pictures`);
+      check(f.astern < 8, `${team}'s fighter flies tail first in ${f.astern} of 49 pictures`);
+      check(f.bank > 0.5 && f.dive > 6, `${team}'s fighter comes round without leaning (${f.bank}) or diving (${f.dive})`);
+      check(!f.rockets && f.atAir, `${team}'s fighter has ${f.rockets} missiles for an APC and ${f.atAir} for a drone`);
+      check(f.falls.length > 5 && f.falls[0] > 30 && f.falls.at(-1) < 14, `${team}'s fighter is shot down and does not come down: ${f.falls}`);
     }
   },
 }, { map: 'ARCHIPELAGO' });

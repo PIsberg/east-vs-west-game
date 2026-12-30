@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
 };
 Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
@@ -1050,12 +1049,40 @@ const rotorDisc = () => {
 // An aircraft points where its rules send it, but takes its time to get round. That is a
 // direction on the map, and East's units already stand in a frame turned about.
 const SWING: Partial<Record<UnitType, number>> = { [UnitType.HELICOPTER]: 2.6, [UnitType.FIGHTER]: 4, [UnitType.DRONE]: 7 };
+// A jet cannot stand in the air. The rules fly it to its target and hold it there, turning
+// about with every tick; what one sees is how it dives over that spot, pulls up, comes
+// round and dives again, an eight on its side. Where it is drawn meanwhile: STRAYS.
+const STRAYS = new Map<string, { x: number; y: number }>();
+const EIGHT = { r: 34, dive: 11, rate: 3.4 };
 const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode }) => {
-    const ref = useRef<THREE.Group>(null!), was = useRef(NaN);
+    const ref = useRef<THREE.Group>(null!);
+    const f = useRef({ yaw: NaN, now: SIM_NOW, x: unit.position.x, y: unit.position.y, vx: 0, vy: 0, stay: 0, t: 0, along: 0, ox: 0, oy: 0, dip: 0, pitch: 0 }).current;
+    useEffect(() => () => { STRAYS.delete(unit.id); }, [unit.id]);
     useFrame((_, dt) => {
-        const east = unit.team === Team.EAST ? Math.PI : 0, to = (unit.rotation ?? east) - east;
-        was.current = was.current === was.current ? turnToward(was.current, to, (SWING[unit.type] ?? 3) * dt) : to;
-        ref.current.rotation.y = was.current;
+        const east = unit.team === Team.EAST ? Math.PI : 0, g = ref.current;
+        let to = (unit.rotation ?? east) - east, swing = SWING[unit.type] ?? 3;
+        if (f.yaw !== f.yaw) f.yaw = to;
+        const gone = Math.min(0.2, (SIM_NOW - f.now) / 1000);
+        if (unit.type === UnitType.FIGHTER && gone > 0) {
+            const k = Math.min(1, gone * 5);
+            f.vx += ((unit.position.x - f.x) / gone - f.vx) * k; f.vy += ((unit.position.y - f.y) / gone - f.vy) * k;
+            const stands = !unit.byHand && Math.hypot(f.vx, f.vy) < 60;
+            if (f.stay < 0.02) { f.t = 0; f.along = -f.yaw - east; } // the way it came in
+            f.stay += ((stands ? 1 : 0) - f.stay) * Math.min(1, gone * (stands ? 2.4 : 4));
+            f.t += EIGHT.rate * gone;
+            const a = Math.sin(f.t) * EIGHT.r * f.stay, b = Math.sin(2 * f.t) * 0.5 * EIGHT.r * f.stay, cos = Math.cos(f.along), sin = Math.sin(f.along);
+            const ox = a * cos - b * sin, oy = a * sin + b * cos, dip = -EIGHT.dive * f.stay * Math.cos(f.t) ** 2;
+            const wx = f.vx + (ox - f.ox) / gone, wy = f.vy + (oy - f.oy) / gone, w = Math.hypot(wx, wy);
+            if (f.stay > 0.05 && w > 20) { to = -Math.atan2(wy, wx) - east; swing = 9; }
+            f.pitch += (Math.atan2((dip - f.dip) / gone, Math.max(60, w)) - f.pitch) * Math.min(1, gone * 9);
+            f.ox = ox; f.oy = oy; f.dip = dip;
+            STRAYS.set(unit.id, { x: ox, y: oy });
+            const m = east ? -1 : 1;
+            g.position.set(ox * m, dip, oy * m);
+        }
+        if (gone > 0) { f.now = SIM_NOW; f.x = unit.position.x; f.y = unit.position.y; }
+        f.yaw = turnToward(f.yaw, to, swing * dt);
+        g.rotation.set(0, f.yaw, f.pitch, 'YZX');
     });
     return <group ref={ref}>{children}</group>;
 };
@@ -1157,7 +1184,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1332,27 +1359,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
 
                 {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper unit={unit} role="mortar" flash={2.2} /></Suspense>}
-
-                {/* FIGHTER — swept-wing jet at altitude */}
-                {unit.type === UnitType.FIGHTER && (
-                    <group rotation={[0, heading, 0]}>
-                        <group position={[0, -4, 0]}>
-                            <Suspense fallback={null}>
-                                <StaticModel url={MODEL_URL.fighter} targetLen={30} axis="z" yaw={Math.PI} tints={[{ materials: ['mat21'], color: teamTint(unit.team), strength: 0.8, camo: 0.5 }]} />
-                            </Suspense>
-                        </group>
-                        {/* Afterburner glow */}
-                        <mesh position={[0, 0, 13]}>
-                            <sphereGeometry args={[1.8, 8, 8]} />
-                            <meshBasicMaterial color="#fb923c" toneMapped={false} />
-                        </mesh>
-                        {firing && (
-                            <group position={[0, -1.5, -14]} rotation={[0, Math.PI / 2, 0]}>
-                                <MuzzleFlash size={1.5} />
-                            </group>
-                        )}
-                    </group>
-                )}
 
                 {/* How many are in the bunker, "2/4": the label the strongpoints have */}
                 {unit.type === UnitType.BUNKER && !unit.buildUntil && (() => {
@@ -1879,15 +1885,16 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
         for (const u of units) {
             if (buried(u)) continue; // the Mole, of which there is only a mound to see
             const cfg = UNIT_CONFIG[u.type] as any;
-            const groundY = lift(u.position.x, u.position.y);
+            const stray = STRAYS.get(u.id), ux = u.position.x + (stray?.x ?? 0), uz = u.position.y + (stray?.y ?? 0);
+            const groundY = lift(ux, uz);
             const yOff = unitYOffset(u);
 
             // Team ring (hidden traps have none)
             if (r < MAX_UNIT_INSTANCES &&
                 u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM) {
                 const s = u.width * 0.5 + 4;
-                dummy.position.set(u.position.x, groundY + 0.5, u.position.y);
-                dummy.quaternion.copy(seat(u.position.x, u.position.y));
+                dummy.position.set(ux, groundY + 0.5, uz);
+                dummy.quaternion.copy(seat(ux, uz));
                 dummy.scale.set(s, 1, s);
                 dummy.updateMatrix();
                 ring.setMatrixAt(r, dummy.matrix);
@@ -1899,7 +1906,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             // Shadow blob under aircraft
             if (b < MAX_UNIT_INSTANCES && cfg.isFlying) {
                 const s = u.width * 0.5, long = isBoss(u.type);
-                dummy.position.set(u.position.x, groundY + 0.3, u.position.y);
+                dummy.position.set(ux, groundY + 0.3, uz);
                 dummy.rotation.set(0, 0, 0);
                 dummy.scale.set(long ? 66 : s, 1, long ? 20 : s);
                 dummy.updateMatrix();
@@ -1919,14 +1926,14 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 const len = (isBoss(u.type) ? 74 : u.colossus ? 46 : 20) * near, off = (len / 2) * (1 - frac);
                 dummy.rotation.set(0, Math.atan2(-rz, rx), 0);
 
-                dummy.position.set(u.position.x, y, u.position.y);
+                dummy.position.set(ux, y, uz);
                 dummy.scale.set(len, near, near);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
                 bar.setColorAt(h, col.set('#1c1917'));
                 h++;
 
-                dummy.position.set(u.position.x - rx * off - rz * 0.5, y, u.position.y - rz * off + rx * 0.5);
+                dummy.position.set(ux - rx * off - rz * 0.5, y, uz - rz * off + rx * 0.5);
                 dummy.scale.set(Math.max(0.01, len * frac), near, near);
                 dummy.updateMatrix();
                 bar.setMatrixAt(h, dummy.matrix);
@@ -1963,8 +1970,8 @@ const inWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, x: number, z: n
     const r = el.getBoundingClientRect();
     return { x: r.left + (at.x * 0.5 + 0.5) * r.width, y: r.top + (0.5 - at.y * 0.5) * r.height, px: r.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist) };
 };
-/** The same for a unit: on its hill, at its altitude */
-const unitInWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, u: Unit) => inWindow(cam, el, u.position.x, u.position.y, 8 + unitYOffset(u));
+/** The same for a unit: on its hill, at its altitude, and a jet where one sees it */
+const unitInWindow = (cam: THREE.PerspectiveCamera, el: HTMLElement, u: Unit) => { const s = STRAYS.get(u.id); return inWindow(cam, el, u.position.x + (s?.x ?? 0), u.position.y + (s?.y ?? 0), 8 + unitYOffset(u)); };
 const isTrap = (u: Unit) => u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK || u.type === UnitType.NAPALM;
 
 // Drag a box over your own army to select it — the RTS gesture that was simply

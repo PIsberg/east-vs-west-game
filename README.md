@@ -243,8 +243,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 3D unit models, mostly via [Poly Pizza](https://poly.pizza/) — thank you to these artists for the free packs:
 
 - **Soldier** (all infantry) by [Quaternius](https://quaternius.com/) — [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
-- **Low poly Fighter** by [Stephen Graybill](https://poly.pizza/m/1fi8ZIDdFCP) — [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
-- **Drone** by [NateGazzard](https://poly.pizza/m/DNbUoMtG3H) — CC-BY 3.0
+- **Drone** by [NateGazzard](https://poly.pizza/m/DNbUoMtG3H) — [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 
 ---
 

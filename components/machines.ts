@@ -996,6 +996,51 @@ const poseHeli: Pose = (b, d, s) => {
 };
 const wreckHeli: Wreck = (b, k) => { b.Rotor.rotation.set(0.3, k * 6, 0.2); };
 
+// The fighter. It never flies level through a turn, and the flame behind it says how fast it goes.
+const jet = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, B = 'Body';
+    y.joint(B, [0, 2, 0]).joint('Burner', [W ? -15.4 : -14.6, 2, 0], B);
+    type Flat = [number, number][];
+    const plate = (h: number, thick: number, out: Flat, hue: string = C, coat = 1) => { for (const s of [1, -1]) y.slab(B, h - thick / 2, out.map(([x, z]) => [x, s * z]), h + thick / 2, out.map(([x, z]) => [x, s * z]), hue, coat); };
+    const fin = (out: Flat, z: number, lean: number, thick = 0.45) => y.loft(B, out.map(([x, h]) => [x, h, z + lean * (h - out[0][1]) - thick / 2]), out.map(([x, h]) => [x, h, z + lean * (h - out[0][1]) + thick / 2]), C, 1);
+    const missile = (x: number, h: number, z: number) => { y.tube(B, [x - 6.4, h, z], [x, h, z], 0.42, 0.42, HUE.white, 0, 7).tube(B, [x, h, z], [x + 1.5, h, z], 0.42, 0.05, HUE.red, 0, 7).box(B, [1, 1.9, 0.12], HUE.steel, 0, [x - 5.8, h, z]).box(B, [1, 0.12, 1.9], HUE.steel, 0, [x - 5.8, h, z]).tip(B, [x + 2, h, z], true); };
+    if (W) {
+        shell(y, B, [[18, 1.9, 0.12, 0.12], [13.6, 2, 1.1, 1], [8, 2.3, 1.8, 1.5], [2, 2.3, 1.9, 1.8], [-8, 2.1, 1.7, 2.2], [-13, 2, 1.4, 2.6]], C, 1);
+        shell(y, B, [[11, 3.2, 0.25, 0.4], [8.4, 3.9, 1.1, 0.95], [4.6, 4.2, 1.25, 1], [0.4, 3.6, 0.6, 0.7]], HUE.glass, 0);
+        for (const s of [1, -1]) {
+            // An intake on either side, a nozzle for each
+            shell(y, B, [[5, 1.7, 1.5, 1.2], [-3, 1.8, 1.5, 1.4], [-13, 2, 1.4, 1.4]], C, 1, s * 2.8);
+            y.box(B, [0.3, 2.2, 1.7], HUE.dark, 0, [5.05, 1.7, s * 2.8]).tube(B, [-12.8, 2, s * 1.8], [-15.6, 2, s * 1.8], 1.45, 1.15, HUE.steel, 0, 11).tube(B, [-15.5, 2, s * 1.8], [-15.7, 2, s * 1.8], 0.95, 0.95, '#ff9a3c', GLOW, 10);
+            y.tube('Burner', [-15.6, 2, s * 1.8], [-21, 2, s * 1.8], 0.95, 0.08, '#ff8a2a', GLOW, 8).tube('Burner', [-15.6, 2, s * 1.8], [-18.4, 2, s * 1.8], 0.55, 0.05, HUE.lamp, GLOW, 7);
+            fin([[-7.6, 3.2], [-12, 8.8], [-15.4, 8.8], [-14.4, 3.2]], s * 3.4, s * 0.22);
+            missile(0.4, 1, s * 7.6); missile(-2.4, 1.1, s * 10);
+            y.box(B, [0.8, 0.4, 0.4], s > 0 ? '#39d98a' : HUE.red, GLOW, [-8.6, 2.2, s * 13.2]);
+        }
+        plate(2.2, 0.5, [[4.6, 3], [-6.6, 13], [-10, 13], [-9.4, 3]]); plate(2, 0.4, [[-10.4, 3.6], [-14.8, 8.4], [-17.2, 8.4], [-15.8, 3.6]]);
+        y.tip(B, [12, 2.2, 1.4]);
+    } else {
+        // All engine: it breathes through the nose, round a cone
+        shell(y, B, [[15, 2, 1.75, 1.75], [9, 2.1, 2.15, 2.1], [-4, 2.2, 2.3, 2.2], [-13.6, 2, 1.8, 1.8]], C, 1);
+        y.tube(B, [14.9, 2, 0], [15.6, 2, 0], 1.85, 1.6, HUE.steel, 0, 14).tube(B, [15.5, 2, 0], [15.65, 2, 0], 1.4, 1.4, HUE.dark, 0, 14).tube(B, [14.6, 2, 0], [18.2, 2, 0], 1, 0.06, C, 0.6, 10).tube(B, [15.4, 0.6, 0], [20, 0.5, 0], 0.14, 0.08, HUE.steel, 0, 5);
+        shell(y, B, [[10.4, 3.8, 0.3, 0.6], [8.4, 4.4, 1.05, 1.05], [5.4, 4.7, 1.2, 1.1], [3.2, 4.5, 0.9, 1]], HUE.glass, 0);
+        shell(y, B, [[3.4, 4.4, 0.95, 1.02], [-7, 4.1, 0.7, 0.8], [-12, 3.6, 0.3, 0.4]], C, 1);
+        y.tube(B, [-13.2, 2, 0], [-15, 2, 0], 1.85, 1.55, HUE.steel, 0, 13).tube(B, [-14.9, 2, 0], [-15.1, 2, 0], 1.3, 1.3, '#ff9a3c', GLOW, 12);
+        y.tube('Burner', [-15, 2, 0], [-22.6, 2, 0], 1.3, 0.1, '#ff8a2a', GLOW, 10).tube('Burner', [-15, 2, 0], [-19, 2, 0], 0.75, 0.05, HUE.lamp, GLOW, 8);
+        plate(2, 0.45, [[4.4, 1.9], [-7.8, 11.6], [-10, 11.6], [-9.6, 1.9]]); plate(2.2, 0.4, [[-9.6, 1.6], [-14.4, 6.8], [-16.8, 6.8], [-14, 1.6]]);
+        fin([[-2.6, 4.2], [-11.4, 10.8], [-15.6, 10.8], [-13.8, 3.4]], 0, 0, 0.6); fin([[-8, 0], [-10, -1.8], [-13, -1.8], [-12.6, 0.4]], 0, 0);
+        y.tube(B, [6, -0.9, 0], [-5, -0.9, 0], 0.95, 0.95, HUE.steel, 0.4, 9).tube(B, [6, -0.9, 0], [8.6, -0.9, 0], 0.95, 0.1, HUE.steel, 0.4, 9);
+        for (const s of [1, -1]) { missile(-0.6, 0.9, s * 6.4); y.box(B, [0.8, 0.4, 0.4], s > 0 ? '#39d98a' : HUE.red, GLOW, [-8.8, 2, s * 11.8]).box(B, [4.4, 0.8, 0.25], C, 1, [-4, 2.6, s * 6.6]); }
+        y.tip(B, [11, 0.2, 1]);
+    }
+};
+const poseJet: Pose = (b, d, s) => {
+    const rate = d.dt > 0 ? d.turn / Math.max(d.dt, 0.008) : 0, t = d.now * 0.001 + d.luck * 40;
+    s.roll = ease(s.roll, THREE.MathUtils.clamp(-rate * 0.42, -1.25, 1.25), d.dt, 6);
+    b.Body.rotation.set(s.roll + 0.03 * Math.sin(t * 1.3), 0, 0.02 * Math.sin(t * 1.9) + 0.03 * kick(d.shot, 90));
+    b.Burner.scale.set(0.85 + 0.22 * Math.sin(d.now * 0.09 + d.luck * 9) + 0.12 * Math.sin(d.now * 0.047), 1, 1);
+};
+const wreckJet: Wreck = b => { b.Burner.scale.setScalar(1e-3); };
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -1008,6 +1053,7 @@ const DESIGNS = {
     BUNKER: { build: pillbox, pose: posePillbox, wreck: wreckPillbox, springs: 0 },
     GUNBOAT: { build: boat, pose: poseBoat, wreck: wreckBoat, springs: 0 },
     HELICOPTER: { build: heli, pose: poseHeli, wreck: wreckHeli, springs: 0 },
+    FIGHTER: { build: jet, pose: poseJet, wreck: wreckJet, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;

@@ -34,50 +34,22 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     for (const type of ['FIGHTER', 'HELICOPTER']) for (const team of ['WEST', 'EAST']) {
       __ewDebug.spawn(team, type, team === 'WEST' ? 120 : 680, 250);
       await wait(1200);
-      let u = __ewDebug.unitList.find(u => u.type === type && u.team === team);
-      let best = null, near = 40;
-      // unitList is from the last UI tick, the scene from the last picture: on a busy machine they part
-      for (let i = 0; i < 40 && !best; i++) { if (i) { await wait(100); u = __ewDebug.unitList.find(u => u.type === type && u.team === team) ?? u; } __ewScene.traverse(o => { const d = o.isGroup ? Math.hypot(o.position.x - u.position.x, o.position.z - u.position.y) : 99; if (d < near) { near = d; best = o; } }); }
-      // Matrices are as old as the last frame drawn; the hull and the rotor have to be
-      // measured in the same moment, or a climbing helicopter has its rotor in the air
-      best.updateWorldMatrix(true, true);
-      if (type === 'HELICOPTER') { // one skinned mesh: its joints say which end is which
-        const at = n => { const o = best.getObjectByName(n), w = __ewCamObj.position.clone(); if (!o) throw new Error('no ' + n); return o.getWorldPosition(w); };
-        const nose = at('Chin'), tail = at('Tail'), hub = at('Rotor'), disc = at('disc'), dir = team === 'WEST' ? 1 : -1;
-        out[type + team] = { nose: Math.round((nose.x - tail.x) * dir), aside: Math.round(Math.abs(nose.z - tail.z)), rotor: +(disc.y - hub.y).toFixed(1) };
-        __ewDebug.kill(team); await wait(300);
-        continue;
-      }
-      let glow = null, model = null; const v = __ewCamObj.position.clone(), at = v.clone(); best.getWorldPosition(at);
-      best.traverse(o => { if (o.isMesh && o.material?.color?.getHexString() === 'fb923c' && !glow) { o.getWorldPosition(v); glow = Math.round(v.x - at.x); } });
-      best.traverse(o => { if (!model && o.isMesh && o.geometry?.attributes?.position?.count > 60) model = o; });
-      // The hull in the direction of flight: how long it is for its width, and
-      // where its bulk sits (a jet's is at its back).
-      const pos = model.geometry.attributes.position, idx = model.geometry.index, dir = team === 'WEST' ? 1 : -1, pts = [];
-      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(model.matrixWorld); pts.push([(v.x - at.x) * dir, v.y, v.z - at.z]); }
-      const ys = pts.map(q => q[1]), cut = Math.max(...ys);
-      const span = (l, k) => Math.max(...l.map(q => q[k])) - Math.min(...l.map(q => q[k]));
-      const hull = pts.filter(q => q[1] <= cut);
-      let area = 0, moment = 0;
-      for (let i = 0; i < (idx ? idx.count : pos.count); i += 3) {
-        const [a, b, c] = [0, 1, 2].map(k => pts[idx ? idx.getX(i + k) : i + k]);
-        if (Math.max(a[1], b[1], c[1]) > cut) continue;
-        const e = [0, 1, 2].map(k => b[k] - a[k]), f = [0, 1, 2].map(k => c[k] - a[k]);
-        const s = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]);
-        area += s; moment += s * (a[0] + b[0] + c[0]) / 3;
-      }
-      const mid = (Math.max(...hull.map(q => q[0])) + Math.min(...hull.map(q => q[0]))) / 2;
-      out[type + team] = { slim: +(span(hull, 0) / span(hull, 2)).toFixed(2), bulk: +((moment / area - mid) / span(hull, 0)).toFixed(3), glow };
+      // One skinned mesh each: its joints say which end is which
+      const u = __ewDebug.roster().find(u => u.type === type && u.team === team), dir = team === 'WEST' ? 1 : -1;
+      const joint = n => __ewScene.getObjectByName('hull:' + u.id)?.getObjectByName(n);
+      for (let i = 0; i < 40 && !joint('Body'); i++) await wait(100);
+      const at = n => { const o = joint(n), w = __ewCamObj.position.clone(); if (!o) throw new Error('no ' + n); return o.getWorldPosition(w); };
+      const [nose, tail] = (type === 'HELICOPTER' ? ['Chin', 'Tail'] : ['Body', 'Burner']).map(at);
+      out[type + team] = { nose: Math.round((nose.x - tail.x) * dir), aside: Math.round(Math.abs(nose.z - tail.z)) };
+      if (type === 'HELICOPTER') out[type + team].rotor = +(at('disc').y - at('Rotor').y).toFixed(1);
       __ewDebug.kill(team); await wait(300);
     }
     return out;
   });
   for (const team of ['WEST', 'EAST']) {
-    check(air['HELICOPTER' + team].nose > 20 && air['HELICOPTER' + team].aside < 14, `${team}'s helicopter does not fly nose first: ${JSON.stringify(air['HELICOPTER' + team])}`);
+    for (const type of ['HELICOPTER', 'FIGHTER']) check(air[type + team].nose > 12 && air[type + team].aside < 14, `${team}'s ${type.toLowerCase()} does not fly nose first: ${JSON.stringify(air[type + team])}`);
     check(Math.abs(air['HELICOPTER' + team].rotor) < 2, `${team}'s rotor turns ${air['HELICOPTER' + team].rotor} above the hub`);
-    check(air['FIGHTER' + team].bulk < -0.02, `${team}'s fighter flies tail first: ${JSON.stringify(air['FIGHTER' + team])}`);
   }
-  check(air.FIGHTERWEST.glow < -5 && air.FIGHTEREAST.glow > 5, `afterburners: West's at ${air.FIGHTERWEST.glow}, East's at ${air.FIGHTEREAST.glow} of the plane`);
 
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   console.log(JSON.stringify(air));
