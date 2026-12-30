@@ -95,7 +95,9 @@ one skinned mesh in which wheels, track links, turret, barrel and hatch all move
 
 `MachineModel` in `GameScene.tsx` works out what the unit does in every frame and
 `run()` puts it into the joints; React has no part in it. Each side has its own
-design, a wreck is the same plan burnt out, and smoke71 watches the joints.
+design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
+sinks or falls out of the sky is shown a moment longer than the rules know it
+(`Downed`); smoke72 has a river for that.
 
 ## Drawn on demand
 

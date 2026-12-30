@@ -83,6 +83,7 @@ import {
   LAVA_BURN, LAVA_DRAG,
   WRECK_LIFE_TICKS,
   FALLEN_LIFE,
+  SINK_TICKS,
   FALLEN_MAX,
   facingOf,
   FIREBALL_LIFE,
@@ -2743,6 +2744,39 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     particlesRef.current.push({ id: generateId(), position: { x, y }, life: FIREBALL_LIFE, color: '#f97316', size: r, alt, altVel: 0.35, isFireball: true });
   };
 
+  // Shot out of the sky, or a boat going under. The unit is gone from the rules at that very
+  // tick; what is left of it takes a moment longer (Downed in GameScene). For the eye only
+  const bringDown = (u: Unit) => {
+    const sinks = !ALTITUDE[u.type], a = facingOf(u), v = Math.min(2.4, (UNIT_CONFIG[u.type] as any).speed ?? 1);
+    particlesRef.current.push({
+      id: generateId(), position: { ...u.position }, life: sinks ? SINK_TICKS : 600, color: '#000', size: 1, rot: a, downed: { type: u.type, team: u.team, id: u.id },
+      ...(sinks ? {} : { alt: ALTITUDE[u.type], altVel: 0.12, fall: 0.014, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v }, drag: 0.994 }),
+    });
+  };
+  const stepDowned = (p: Particle) => {
+    const near = (n: number) => (Math.random() - 0.5) * n;
+    if (p.alt === undefined) { // a boat: it burns while there is something of it left to burn, then come the bubbles
+      if (p.life % 5 === 0 && p.life > SINK_TICKS * 0.35) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(16), y: p.position.y + near(6) }, velocity: { x: 0.12, y: 0 }, life: 70, color: p.life % 2 ? '#292524' : '#44403c', size: 5 + Math.random() * 5, alt: 7, altVel: 0.55 });
+      if (p.life % 3 === 0) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(32), y: p.position.y + near(12) }, life: 24, color: '#e6f3f5', size: 1 + Math.random() * 2.2, alt: 0.6, altVel: 0.05 });
+      return;
+    }
+    if (p.alt > 0) {
+      if (p.life % 2) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(3), y: p.position.y + near(3) }, life: 46 + Math.random() * 24, color: p.life % 4 === 1 ? '#1c1917' : '#57534e', size: 3 + Math.random() * 3.5, alt: p.alt + 1, altVel: 0.18 });
+      if (p.life % 7 === 0) particlesRef.current.push({ id: generateId(), position: { x: p.position.x + near(3), y: p.position.y + near(3) }, life: 16, color: '#fb923c', size: 3 + Math.random() * 3, alt: p.alt, altVel: 0.1 });
+      return;
+    }
+    p.life = 0; // down
+    const big = p.downed!.type !== UnitType.DRONE, { x, y } = p.position;
+    if (big) soundService.playLargeExplosion(x); else soundService.playExplosionSound(x);
+    fireball(x, y, big ? 24 : 11);
+    particlesRef.current.push({ id: generateId(), position: { x, y }, life: 500, color: '#1c1917', size: big ? 18 : 8, isGroundDecal: true });
+    if (big) particlesRef.current.push({ id: generateId(), position: { x, y }, life: 14, color: '#fdba74', size: 30, isShockwave: true });
+    for (let k = 0; k < (big ? 14 : 6); k++) particlesRef.current.push({
+      id: generateId(), position: { x: x + near(10), y: y + near(8) }, velocity: { x: (p.velocity?.x ?? 0) * 0.5 + near(2.4), y: (p.velocity?.y ?? 0) * 0.5 + near(1.6) }, drag: 0.97,
+      life: 40 + Math.random() * 30, color: ['#f97316', '#44403c', '#292524'][k % 3], size: 2.5 + Math.random() * 4, alt: 3, altVel: 0.7 + Math.random() * 0.9, fall: 0.03,
+    });
+  };
+
   // One tick of every particle's life
   const stepParticles = () => {
     // Backwards loop: splicing inside forEach skips elements and is O(n²)
@@ -2761,6 +2795,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         p.altVel = p.fall ? p.altVel - p.fall : p.altVel * 0.99;
         if (p.alt < 0) p.alt = 0;
       }
+      if (p.downed) stepDowned(p);
       if (--p.life <= 0) particlesRef.current.splice(i, 1);
     }
   };
@@ -7678,6 +7713,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 500, color: '#1c1917', size: 18, isGroundDecal: true });
       } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR || u.type === UnitType.TESLA || u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT) {
         soundService.playLargeExplosion(u.position.x);
+        if (u.type === UnitType.GUNBOAT) bringDown(u);
         fireball(u.position.x, u.position.y, u.type === UnitType.JEEP ? 18 : 27);
         particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 14, color: '#fdba74', size: 34, isShockwave: true });
         shakeRef.current = Math.max(shakeRef.current, u.type === UnitType.JEEP ? 1.2 : 2.4);

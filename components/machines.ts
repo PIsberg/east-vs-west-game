@@ -854,6 +854,71 @@ const wreckPillbox: Wreck = (b, k) => {
     for (let i = 0; i < 4; i++) b['Man' + i].scale.setScalar(1e-3);
 };
 
+// ── The gunboat ─────────────────────────────────────────────────────────────
+//
+// It lies at anchor and rides the river. When its gun goes off, the whole boat leans
+// away from the shot, because water gives.
+
+const boat = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, dk = 3.6;
+    type Ring = [number, number][];
+    const hull: Ring = W ? [[18.5, 0], [12, 4.2], [4, 5.8], [-15, 5.8], [-16.6, 4.6], [-16.6, -4.6], [-15, -5.8], [4, -5.8], [12, -4.2]]
+        : [[17, 1.8], [13.5, 5], [6, 6.4], [-13, 6.4], [-17, 3.6], [-17, -3.6], [-13, -6.4], [6, -6.4], [13.5, -5], [17, -1.8]];
+    const sized = (r: Ring, a: number, b: number, d = 0): Ring => r.map(([x, z]) => [x * a + d, z * b]);
+    y.joint('Foam', [0, 0, 0]).joint('Hull', [0, 0, 0]);
+    y.slab('Foam', -0.5, sized(hull, 1.07, 1.2), 0.12, sized(hull, 1.03, 1.1), '#dcebee', 0);
+    y.slab('Hull', -2.4, sized(hull, 0.82, 0.7, -1), 0.8, sized(hull, 0.95, 0.94), W ? '#7a2f28' : HUE.shade, W ? 0 : 0.5).slab('Hull', 0.8, sized(hull, 0.95, 0.94), dk, hull, C, 1);
+    y.slab('Hull', dk, hull, dk + 0.7, sized(hull, 0.995, 0.99), HUE.steel, 0.4).slab('Hull', dk + 0.6, sized(hull, 0.93, 0.86), dk + 0.8, sized(hull, 0.93, 0.86), W ? '#5b6068' : HUE.wood, W ? 0.15 : 0);
+    const f = dk + 0.8;
+    // Old tyres to come alongside, and the chain it hangs on
+    for (const s of [1, -1]) for (const x of [-10, -3, 3.5]) y.put('Hull', new THREE.TorusGeometry(1.25, 0.5, 6, 12), HUE.dark, 0, [x, 2, s * (W ? 5.9 : 6.5)]);
+    y.tube('Hull', [W ? 17 : 16.4, dk + 0.4, 0.8], [W ? 21 : 20.5, -1.6, 2.2], 0.28, 0.28, HUE.steel, 0, 5).box('Hull', [1.6, 1, 2.4], HUE.steel, 0, [13.4, f + 0.4, 0]);
+    // The gun on the foredeck
+    const tx = W ? 7 : 6.4, gy = f + (W ? 3 : 2.9);
+    y.joint('Turret', [tx, f, 0], 'Hull').joint('Gun', [tx + 2.4, gy, 0], 'Turret').joint('Barrel', [tx + 3, gy, 0], 'Gun');
+    y.put('Turret', new THREE.CylinderGeometry(3.9, 4.1, 0.8, 16), HUE.dark, 0.2, [tx, f + 0.3, 0]);
+    if (W) y.slab('Turret', f + 0.7, [[tx + 4.2, 1.6], [tx + 1.5, 3.4], [tx - 3.4, 3.2], [tx - 3.4, -3.2], [tx + 1.5, -3.4], [tx + 4.2, -1.6]], f + 4.6, [[tx + 2, 1.1], [tx + 0.4, 2.4], [tx - 2.8, 2.3], [tx - 2.8, -2.3], [tx + 0.4, -2.4], [tx + 2, -1.1]], C, 1);
+    else y.put('Turret', new THREE.CylinderGeometry(3, 3.9, 3.4, 14), C, 1, [tx, f + 2.4, 0]).put('Turret', new THREE.CylinderGeometry(1.4, 1.4, 0.7, 10), HUE.steel, 0.4, [tx - 1, f + 4.4, 0.9]).box('Turret', [2.4, 2, 3.4], C, 0.9, [tx + 2.6, gy, 0]);
+    y.box('Gun', [1.4, 1.7, 1.7], HUE.steel, 0.3, [tx + 3.4, gy, 0]).tube('Barrel', [tx + 3, gy, 0], [tx + 13, gy, 0], 0.75, 0.55, HUE.steel, 0.3, 10).tube('Barrel', [tx + 3, gy, 0], [tx + 7, gy, 0], 1.05, 0.95, C, 1, 10).tube('Barrel', [tx + 12.6, gy, 0], [tx + 14.2, gy, 0], 0.85, 0.85, HUE.dark, 0, 10);
+    y.tip('Barrel', [tx + 14.6, gy, 0]);
+    // The wheelhouse
+    if (W) {
+        const house = (a: number, b: number, k: number): Ring => [[1.6 * k, a], [0, b], [-8, b], [-8, -b], [0, -b], [1.6 * k, -a]];
+        y.slab('Hull', f, house(3, 4.2, 1), f + 3, house(2.8, 4, 0.6), C, 1).slab('Hull', f + 3, house(2.6, 3.7, 0.4), f + 4.7, house(2.3, 3.4, -0.6), HUE.glass, 0).slab('Hull', f + 4.7, house(2.8, 3.9, 0.2), f + 5.5, house(2.5, 3.5, 0), C, 1);
+        for (const [x, z] of [[-0.4, 3.5], [-0.4, -3.5], [-4, 3.6], [-4, -3.6], [-7.7, 3.6], [-7.7, -3.6]]) y.box('Hull', [0.7, 1.8, 0.4], C, 1, [x, f + 3.9, z]);
+        y.tube('Hull', [-6, f + 5, 0], [-6, f + 12, 0], 0.5, 0.3, HUE.steel, 0, 6).box('Hull', [0.4, 0.4, 5], HUE.steel, 0, [-6, f + 9.5, 0]).ball('Hull', [1.5, 1.5, 1.5], '#d9dde0', 0, [-2.6, f + 6.4, 1.6]);
+        y.joint('Fan', [-6, f + 12.3, 0], 'Hull').box('Fan', [0.8, 1.2, 5.4], '#d9dde0', 0, [-6, f + 12.3, 0]).box('Fan', [0.5, 0.5, 5], HUE.dark, 0, [-5.5, f + 12.3, 0]);
+    } else {
+        y.box('Hull', [7, 3.6, 7.6], HUE.wood, 0.15, [-4.6, f + 1.8, 0]).box('Hull', [7.2, 1.5, 7.8], HUE.glass, 0, [-4.4, f + 3.4, 0]);
+        for (const x of [-8.1, -4.6, -0.9]) for (const s of [1, -1]) y.box('Hull', [0.7, 2, 0.5], HUE.wood, 0.15, [x, f + 3.4, s * 3.8]);
+        y.box('Hull', [8.6, 0.7, 9.2], C, 1, [-4.6, f + 4.5, 0], [0, 0, 0.05]).tube('Hull', [-9.8, f, 2.4], [-9.8, f + 7.6, 2.4], 1, 0.9, HUE.dark, 0, 10).tube('Hull', [-9.8, f + 6, 2.4], [-9.8, f + 7, 2.4], 1.15, 1.15, C, 1, 10);
+        for (const s of [1, -1]) for (let i = 0; i < 4; i++) y.ball('Hull', [1.6, 0.75, 0.9], '#86704e', 0.1, [-1 - i * 2.4, f + 0.6 + (i % 2) * 0.2, s * 4.7]);
+        y.tube('Hull', [-2.4, f + 4.6, -2.6], [-2.4, f + 10, -2.6], 0.35, 0.25, HUE.steel, 0, 6);
+        y.joint('Fan', [-2.4, f + 10, -2.6], 'Hull').put('Fan', new THREE.CylinderGeometry(1.5, 1, 1.2, 10), HUE.steel, 0, [-1.8, f + 10, -2.6], [0, 0, -PI / 2]).box('Fan', [0.3, 1.6, 1.6], HUE.lamp, GLOW, [-1.1, f + 10, -2.6]);
+    }
+    // Somebody at the stern gun
+    y.joint('Aft', [-12.6, f, 0], 'Hull').tube('Aft', [-12.6, f, 0], [-12.6, f + 2.6, 0], 0.7, 0.45, HUE.steel, 0, 8).box('Aft', [0.5, 2.6, 3.6], C, 1, [-13.6, f + 3.2, 0]);
+    for (const s of W ? [0] : [0.7, -0.7]) y.tube('Aft', [-12.4, f + 3.2, s], [-19, f + 3.6, s], 0.34, 0.22, HUE.dark, 0, 6);
+    y.joint('Mate', [-10.9, f + 3.8, 0], 'Aft').crew('Mate', [-10.9, f + 3.8, 0], W ? 'helmet' : 'cap', 1.05);
+    // The colours
+    y.joint('Flag', [-16, f, 0], 'Hull').tube('Flag', [-16, dk, 0], [-17.6, f + 9, 0], 0.3, 0.22, HUE.steel, 0, 5);
+    for (let i = 0; i < 3; i++) y.joint('Cloth' + i, [-17.3 - i * 2.2, f + 7, 0], i ? 'Cloth' + (i - 1) : 'Flag').box('Cloth' + i, [2.3, 3.6, 0.25], C, 1, [-18.4 - i * 2.2, f + 7, 0]);
+};
+const poseBoat: Pose = (b, d, s) => {
+    const t = d.now * 0.001 + d.luck * 40, jolt = kick(d.shot, 420);
+    b.Hull.position.y = 0.5 * Math.sin(t * 1.7);
+    b.Hull.rotation.set(0.035 * Math.sin(t * 1.3) + 0.11 * Math.sin(d.yaw) * jolt, 0.03 * Math.sin(t * 0.5), 0.02 * Math.sin(t * 1.1 + 1) + 0.055 * Math.cos(d.yaw) * jolt);
+    b.Foam.scale.set(1 + 0.02 * Math.sin(t * 1.7) + 0.05 * jolt, 1, 1 + 0.06 * Math.sin(t * 1.7) + 0.14 * jolt);
+    b.Turret.rotation.y = d.yaw;
+    b.Barrel.position.x = (b.Barrel.userData.x ??= b.Barrel.position.x) - 1.8 * kick(d.shot, 150);
+    b.Fan.rotation.y = d.luck * 6 + d.now * (b.Fan.position.x < -5 ? 0.0021 : 0) + (b.Fan.position.x < -5 ? 0 : 0.9 * Math.sin(t * 0.6) - d.luck * 6);
+    b.Mate.rotation.y = PI;
+    // He keeps an eye on what is behind, and helps out as far as his gun swings
+    b.Aft.rotation.y = d.alert ? near(b.Aft.rotation.y, Math.max(-1.3, Math.min(1.3, Math.atan2(-Math.sin(d.yaw), -Math.cos(d.yaw)))), d.dt * 1.5) : near(b.Aft.rotation.y, 0.6 * Math.sin(t * 0.4), d.dt * 0.8);
+    for (let i = 0; i < 3; i++) b['Cloth' + i].rotation.y = (0.14 + i * 0.12) * Math.sin(t * 4 - i * 0.9);
+};
+const wreckBoat: Wreck = (b, k) => { b.Foam.scale.setScalar(1e-3); b.Turret.rotation.set(0.12, k * 5, 0.1); b.Aft.rotation.set(0.5, 1, 0); b.Fan.rotation.set(0.7, 0, 0.4); };
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -864,6 +929,7 @@ const DESIGNS = {
     ANTI_AIR: { build: flak, pose: poseFlak, wreck: wreckFlak, springs: 0.16 },
     TESLA: { build: coil, pose: poseCoil, wreck: wreckCoil, springs: 0.2 },
     BUNKER: { build: pillbox, pose: posePillbox, wreck: wreckPillbox, springs: 0 },
+    GUNBOAT: { build: boat, pose: poseBoat, wreck: wreckBoat, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;

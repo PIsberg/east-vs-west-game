@@ -247,6 +247,7 @@ export interface Particle {
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
+  downed?: { type: UnitType; team: Team; id: string }; // Shot out of the sky, or a boat going under: what is left of it, `rot` the way it was heading
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
   fallen?: { type: UnitType; team: Team; id: string }; // whose body it is, and how he was last seen
   toss?: number;

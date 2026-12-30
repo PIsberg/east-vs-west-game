@@ -7,9 +7,9 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, SINK_TICKS, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
-import { assemble, atRest, burnOut, isBuilt, planOf, rocket, run, STEEL, type Design } from './machines';
+import { assemble, atRest, burnOut, isBuilt, planOf, rocket, run, smooth, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
@@ -540,7 +540,6 @@ const MODEL_URL = {
     helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
-    gunboat: 'models/gunboat.glb',
 };
 Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
 
@@ -768,7 +767,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.LEVIATHAN]); // the coil strikes any way it likes
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.LEVIATHAN]); // the coil strikes any way it likes
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -1137,7 +1136,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1234,36 +1233,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {unit.type === UnitType.MOLE && <IronMole team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} dig={unit.dig} tick={SIM_NOW / SIM_MS_PER_TICK} />}
                 {unit.type === UnitType.WALKER && <StormWalker team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} coil={unit.coil} tick={SIM_NOW / SIM_MS_PER_TICK} walked={unit.team === Team.WEST ? unit.position.x : -unit.position.x} />}
                 {unit.type === UnitType.ZEPPELIN && <Zeppelin team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} seed={unit.id.charCodeAt(0)} />}
-                {
-                    unit.type === UnitType.GUNBOAT && (
-                        <group position={[0, 1.5 + Math.sin(Date.now() * 0.0022 + unit.position.x) * 0.7, 0]} rotation={[Math.sin(Date.now() * 0.0017 + unit.position.y) * 0.03, 0, 0]}>
-                            <Suspense fallback={null}>
-                                <StaticModel url={MODEL_URL.gunboat} targetLen={36} axis="x" yaw={0} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.6 }]} />
-                            </Suspense>
-                            {/* Team pennant — the textured hull resists tinting, so fly the colors */}
-                            <group position={[-13, 13, 0]}>
-                                <mesh>
-                                    <cylinderGeometry args={[0.3, 0.3, 10]} />
-                                    <meshStandardMaterial color="#57534e" />
-                                </mesh>
-                                <mesh position={[2.6, 3.4, 0]} rotation={[0, Math.sin(Date.now() * 0.003) * 0.25, 0]}>
-                                    <boxGeometry args={[5, 3.2, 0.3]} />
-                                    <meshStandardMaterial color={isWest ? '#3b82f6' : eastColor('#ef4444')} emissive={isWest ? '#3b82f6' : eastColor('#ef4444')} emissiveIntensity={0.3} side={THREE.DoubleSide} />
-                                </mesh>
-                            </group>
-                            {firing && (
-                                <group position={[20, 10, 0]}>
-                                    <MuzzleFlash size={3} />
-                                </group>
-                            )}
-                            {/* Wake foam */}
-                            <mesh position={[0, -2.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                                <ringGeometry args={[16, 19, 20]} />
-                                <meshBasicMaterial color="#e0f2fe" transparent opacity={0.18 + 0.08 * Math.sin(Date.now() * 0.003)} depthWrite={false} />
-                            </mesh>
-                        </group>
-                    )
-                }
                 {
                     unit.type === UnitType.SPECIAL_FORCES && (
                         <Suspense fallback={null}><Trooper unit={unit} role="commando" flash={1.7} /></Suspense>
@@ -1592,7 +1561,7 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 // updated imperatively in useFrame. Special cases (beams, text, decals, missiles)
 // stay as individual components — they are rare.
 
-const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isSatchel || p.isCorpse || p.isShockwave || p.isSkid);
+const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isSatchel || p.isCorpse || p.downed || p.isShockwave || p.isSkid);
 
 // Light thrown on the ground by something far too bright, painted instead of
 // lit. No real light may come and go during a battle: three.js builds the number
@@ -2364,6 +2333,37 @@ const Hulk = ({ of = UnitType.TANK, team, seed }: { of?: UnitType, team?: Team, 
     );
 };
 
+// What has been shot out of the sky comes down spinning, and a boat goes under by the stern
+const Downed = React.memo(({ p }: { p: Particle }) => {
+    const { type, team, id } = p.downed!, luck = luckOf(id), ref = useRef<THREE.Group>(null!), fire = useRef<THREE.Group>(null!), quench = useRef<() => void>(null), sway = useRef(atRest()).current;
+    const [life] = useState(p.life), sinks = p.alt === undefined;
+    useEffect(() => { const out = quench.current = burnAt(fire.current, sinks ? 13 : 9); return out; }, [sinks]);
+    const m = useMemo(() => assemble(planOf(type as Design, team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(team), true), DEPTH.skinned), [type, team]);
+    useEffect(() => () => m.mesh.skeleton.dispose(), [m]);
+    useFrame((_, dt) => {
+        const g = ref.current, age = life - p.life, ground = lift(p.position.x, p.position.y);
+        if (p.alt === undefined) {
+            const t = age / SINK_TICKS;
+            g.position.set(p.position.x, ground - 27 * smooth(0.12, 1, t), p.position.y);
+            g.rotation.set((luck < 0.5 ? 1 : -1) * 0.3 * smooth(0, 0.35, t), -p.rot!, 0.75 * smooth(0, 0.6, t), 'YZX');
+        } else {
+            const way = Math.atan2(p.altVel ?? 0, Math.hypot(p.velocity?.x ?? 0, p.velocity?.y ?? 0) || 1), plane = type === UnitType.FIGHTER;
+            g.position.set(p.position.x, ground + p.alt, p.position.y);
+            // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve
+            g.rotation.set((luck < 0.5 ? 1 : -1) * age * (plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
+        }
+        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1 }, sway);
+        // The foam stays on the water, and nothing burns below it
+        if (p.alt === undefined) { m.bones.Foam?.scale.setScalar(1e-3); if (age > SINK_TICKS * 0.5) quench.current?.(); }
+    });
+    return (
+        <group ref={ref} name={'downed:' + id} matrixAutoUpdate>
+            <primitive object={m.root} />
+            <group ref={fire} position={sinks ? [2, 6, 0] : [-3, 6, 0]} />
+        </group>
+    );
+});
+
 const Particle3D = ({ p }: { p: Particle }) => {
     // Sky-to-ground lightning bolt
     if (p.isBolt) return <LightningBolt p={p} />;
@@ -2384,6 +2384,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
         );
     }
 
+    if (p.downed) return <Downed p={p} />;
     if (p.isCorpse) return <Suspense fallback={null}><Fallen p={p} /></Suspense>;
 
     if (p.targetPos) return <Arc p={p} />;

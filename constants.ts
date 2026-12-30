@@ -654,7 +654,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5, out: 30, alt: 30 },
   [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4, out: 31, alt: 13 },
   [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
-  [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3 },
+  [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3, out: 21, alt: 8 },
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },
   [UnitType.BUNKER]:    { flash: 2.2, smoke: 2, dust: 1, brass: 2, sparks: 2, shake: 0.7, recoil: 1.5, out: 22, alt: 17 },
   // Automatics: brass, not thunder
@@ -783,6 +783,8 @@ export const facingOf = (u: { team: Team; type: UnitType; vel?: { x: number; y: 
 };
 
 // ── The fallen ──────────────────────────────────────────────────────────────
+/** How long a boat takes to go under */
+export const SINK_TICKS = 420;
 export const FALLEN_LIFE = 330;  // ticks a fallen soldier lies there, sinking away over the last ones
 export const FALLEN_MAX = 20;    // each is a whole animated model
 
