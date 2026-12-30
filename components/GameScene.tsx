@@ -536,7 +536,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // Relative paths resolve against the page URL, which works both on the Vite
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
-    bunker: 'models/bunker.glb',
     soldier: 'models/soldier.glb',
     helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
@@ -1138,7 +1137,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1147,7 +1146,7 @@ let restless = 0;
 // Read another field of the unit in there, and it has to be named here.
 const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
     if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined) return 'r' + restless++;
-    if (ROLE_OF[u.type] || isBuilt(u.type)) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0, u.width, u.height].join(); // the rest runs in Trooper and MachineModel
+    if (ROLE_OF[u.type] || isBuilt(u.type)) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0, u.width, u.height, u.type === UnitType.BUNKER ? (u.buildUntil ? -1 : u.garrison ?? 0) : 0].join(); // the rest runs in Trooper and MachineModel
     const pace = u.vel ? Math.hypot(u.vel.x, u.vel.y) : 0;
     const firing = u.attackCooldown > ((UNIT_CONFIG[u.type] as any).attackSpeed - flashTicks(u.type));
     return [
@@ -1398,93 +1397,11 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                     </group>
                 )}
 
-                {/* BUNKER — concrete fortification */}
-                {unit.type === UnitType.BUNKER && (() => {
-                    // Under construction: the structure rises out of the ground over
-                    // the build time, wrapped in scaffolding, with no gun yet.
-                    const building = !!unit.buildUntil && SIM_NOW < unit.buildUntil;
-                    const progress = building
-                        ? Math.max(0.08, 1 - (unit.buildUntil! - SIM_NOW) / BUNKER_BUILD_MS)
-                        : 1;
-                    const manned = Math.min(unit.garrison || 0, BUNKER_GARRISON_MAX);
-                    return (
-                    <group scale={[1, progress, 1]}>
-                        {building && (
-                            <group>
-                                {/* Scaffold poles + a hazard banner, so a site reads as a site */}
-                                {([[-17, -15], [17, -15], [-17, 15], [17, 15]] as const).map(([sx, sz], i) => (
-                                    <mesh key={i} position={[sx, 11 / progress * 0.5, sz]} scale={[1, 1 / Math.max(progress, 0.08), 1]}>
-                                        <cylinderGeometry args={[0.5, 0.5, 22]} />
-                                        <meshStandardMaterial color="#a16207" roughness={0.9} />
-                                    </mesh>
-                                ))}
-                                <mesh position={[0, 20 / Math.max(progress, 0.08), 0]} scale={[1, 1 / Math.max(progress, 0.08), 1]}>
-                                    <boxGeometry args={[30, 2, 1]} />
-                                    <meshBasicMaterial color="#fbbf24" toneMapped={false} />
-                                </mesh>
-                            </group>
-                        )}
-                        {/* Garrison pips: one per soldier manning a firing slit */}
-                        {!building && manned > 0 && Array.from({ length: manned }).map((_, i) => (
-                            <mesh key={`g${i}`} position={[-9 + i * 6, 16.5 / progress, 12]}>
-                                <boxGeometry args={[3.6, 1.6, 1.6]} />
-                                <meshBasicMaterial color={isWest ? '#60a5fa' : eastColor('#f87171')} toneMapped={false} />
-                            </mesh>
-                        ))}
-                        {/* Occupancy readout, e.g. "2/4" — the strongpoints' cached-sprite
-                            label, so a bunker's capacity reads at a glance like a house's */}
-                        {!building && (() => {
-                            const m = labelMaterial(`${manned}/${BUNKER_GARRISON_MAX}`, isWest ? '#60a5fa' : eastColor('#f87171'));
-                            return <sprite position={[0, 34, 0]} scale={[m.userData.w, m.userData.h, 1]} material={m} />;
-                        })()}
-                        {/* Emplacement (GLB): the gun the garrison mans */}
-                        <Suspense fallback={null}>
-                            <StaticModel url={MODEL_URL.bunker} targetLen={46} axis="z" yaw={-Math.PI / 2} tints={emplacementTint(unit.team)} gunNodes={CANNON_GUN} gunYaw={gunYaw} />
-                        </Suspense>
-                        {/* Radio mast with blinking tip */}
-                        <mesh position={[-13, 22, 9]}>
-                            <cylinderGeometry args={[0.35, 0.5, 14]} />
-                            <meshStandardMaterial color="#1f2937" />
-                        </mesh>
-                        <mesh position={[-13, 29.5, 9]}>
-                            <sphereGeometry args={[0.9, 6, 6]} />
-                            <meshBasicMaterial color="#f87171" toneMapped={false} transparent opacity={0.35 + 0.65 * Math.abs(Math.sin(Date.now() * 0.004))} />
-                        </mesh>
-                        {/* Team flag on a corner pole */}
-                        <group position={[-13, 20, -12]}>
-                            <mesh>
-                                <cylinderGeometry args={[0.4, 0.4, 16]} />
-                                <meshStandardMaterial color="#57534e" />
-                            </mesh>
-                            <mesh position={[3.5, 5.5, 0]} rotation={[0, Math.sin(Date.now() * 0.003) * 0.25, 0]}>
-                                <boxGeometry args={[7, 4.5, 0.4]} />
-                                <meshStandardMaterial color={isWest ? '#3b82f6' : eastColor('#ef4444')} emissive={isWest ? '#3b82f6' : eastColor('#ef4444')} emissiveIntensity={0.25} side={THREE.DoubleSide} />
-                            </mesh>
-                        </group>
-                        {/* Sandbag perimeter guarding the firing arc */}
-                        {([[22, -14], [24, -7], [25, 0], [24, 7], [22, 14], [14, -18], [14, 18]] as const).map(([sx, sz], i) => (
-                            <group key={i} position={[sx, 0, sz]} rotation={[0, (i * 37) % 7 * 0.15, 0]}>
-                                <mesh position={[0, 2.2, 0]} scale={[1, 0.55, 0.8]} castShadow>
-                                    <sphereGeometry args={[4.2, 8, 6]} />
-                                    <meshStandardMaterial color="#7c6142" roughness={1} />
-                                </mesh>
-                                <mesh position={[0.8, 5, 0]} scale={[0.85, 0.5, 0.7]} castShadow>
-                                    <sphereGeometry args={[4.2, 8, 6]} />
-                                    <meshStandardMaterial color="#6b5238" roughness={1} />
-                                </mesh>
-                            </group>
-                        ))}
-                        <GunFrame yaw={gunYaw}>
-                            {!building && firing && (
-                                <group position={[26, 17, 0]}>
-                                    <MuzzleFlash size={2} />
-                                </group>
-                            )}
-                        </GunFrame>
-                    </group>
-                    );
+                {/* How many are in the bunker, "2/4": the label the strongpoints have */}
+                {unit.type === UnitType.BUNKER && !unit.buildUntil && (() => {
+                    const m = labelMaterial(`${Math.min(unit.garrison || 0, BUNKER_GARRISON_MAX)}/${BUNKER_GARRISON_MAX}`, isWest ? '#60a5fa' : eastColor('#f87171'));
+                    return <sprite position={[0, 36, 0]} scale={[m.userData.w, m.userData.h, 1]} material={m} />;
                 })()}
-
             </group>
             <group>
                 {/* Hit flash: a brief additive bloom over the hull. This used to

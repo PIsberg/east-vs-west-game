@@ -215,6 +215,35 @@ field({
     }
     return out;
   },
+  bunker: async ({ until, men, bone, hull, clear, skip }) => {
+    // Poured between planks, then the roof, then the gun. A rifle in the slit for every man in it
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const k = out[team] = {}, s = team === 'WEST' ? 1 : -1, foe = team === 'WEST' ? 'EAST' : 'WEST', x = 400 - s * 150;
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(team, 'BUNKER', x, 300);
+      const u = men(team)[0];
+      await until(() => bone(u.id, 'Walls'), 9000);
+      const see = () => ({ wall: +bone(u.id, 'Walls').scale.y.toFixed(2), roof: +(bone(u.id, 'Roof').scale.x).toFixed(1), planks: +bone(u.id, 'Planks').scale.x.toFixed(1), gun: +bone(u.id, 'Turret').scale.x.toFixed(1) });
+      await skip(10); k.dug = see();
+      await skip(300); k.half = see();
+      await skip(420);
+      await until(() => see().gun === 1, 4000); k.done = see();
+      const seen = () => [0, 1, 2, 3].filter(i => bone(u.id, 'Man' + i).scale.x > 0.9).length;
+      k.empty = seen();
+      for (const dy of [-12, 0, 12]) __ewDebug.spawn(team, 'SOLDIER', x - s * 24, 300 + dy);
+      const came = men(team, 'SOLDIER').length;
+      for (let i = 0; i < 40 && men(team, 'SOLDIER').length; i++) await skip(15);
+      await skip(2); k.manned = [seen(), came - men(team, 'SOLDIER').length];
+      let n = 0; hull(u.id).traverse(o => { if (o.isMesh || o.isSprite) n++; }); k.meshes = n;
+      // Somebody off to its side
+      __ewDebug.spawn(foe, 'TRANSPORT', x + s * 60, 380);
+      k.swings = !!await until(() => Math.abs(bone(u.id, 'Turret').rotation.y) > 0.7, 5000);
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -283,6 +312,17 @@ field({
       check(c.dark < 2, `${team}'s coil has struck and ${c.dark} rings are still lit`);
       check(c.long > 60 && c.high > 15, `the bolt does not come down from the crown to the man: ${c.long} long, ${c.high} high`);
       check(/2.*3.*4.*5$/.test(c.steps), `the rings of ${team}'s coil do not light one after the other: ${c.steps}`);
+    }
+  },
+  bunker: (bunker, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const k = bunker[team];
+      check(k.dug.wall < 0.2 && k.dug.planks === 1 && !k.dug.roof && !k.dug.gun, `${team}'s bunker does not begin as a building site: ${JSON.stringify(k.dug)}`);
+      check(k.half.wall > 0.3 && k.half.wall < 0.95 && !k.half.gun, `the walls of ${team}'s bunker do not grow: ${JSON.stringify(k.half)}`);
+      check(k.done.wall === 1 && k.done.roof === 1 && !k.done.planks && k.done.gun === 1, `${team}'s bunker does not end up with a roof, a gun and no planks: ${JSON.stringify(k.done)}`);
+      check(k.empty === 0 && k.manned[0] === 3 && k.manned[1] === 3, `${k.manned[1]} men in ${team}'s bunker, ${k.manned[0]} rifles in the slit, and ${k.empty} when it was empty`);
+      check(k.swings, `the gun on ${team}'s bunker does not turn`);
+      check(k.meshes < 10, `${team}'s bunker is ${k.meshes} meshes`);
     }
   },
 });

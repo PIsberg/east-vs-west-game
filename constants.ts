@@ -656,7 +656,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
   [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3 },
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },
-  [UnitType.BUNKER]:    { flash: 2.2, smoke: 2, dust: 1, brass: 2, sparks: 2, shake: 0.7, recoil: 1.5 },
+  [UnitType.BUNKER]:    { flash: 2.2, smoke: 2, dust: 1, brass: 2, sparks: 2, shake: 0.7, recoil: 1.5, out: 22, alt: 17 },
   // Automatics: brass, not thunder
   [UnitType.ANTI_AIR]:  { flash: 2.2, flashColor: '#fde68a', smoke: 1, dust: 0, brass: 4, sparks: 3, shake: 0.4, recoil: 1, out: 14, alt: 17 },
   [UnitType.APC]:       { flash: 1.8, smoke: 1, dust: 0, brass: 3, sparks: 2, shake: 0.3, recoil: 1, out: 20, alt: 17 },

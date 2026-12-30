@@ -768,6 +768,92 @@ const wreckCoil: Wreck = (b, k) => {
     b.Body.rotation.set(0.14, 0, -0.09 - k * 0.05);
 };
 
+// ── The bunker ──────────────────────────────────────────────────────────────
+//
+// It is poured, not dropped. So first there are planks, a mixer and a wall that grows
+// between them; then the roof is lowered on, the planks come off and the gun comes up.
+// Through the slit one sees who is in it, one rifle for every man.
+
+const WALL = '#8d8a80';
+const SITE = 17;
+const pillbox = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat;
+    y.joint('Walls', [0, 0, 0]).joint('Roof', [0, 11, 0]).joint('Planks', [0, 0, 0]).joint('Mixer', [-21, 7.4, 13], 'Planks').joint('Flag', [-13, 0, W ? -11 : -9]);
+    const slit = 6.6, top = 11;
+    // What it stands on, and round it the bags
+    const bag = (x: number, h: number, z: number, a: number, k = 1) => y.put('Frame', new THREE.SphereGeometry(1, 8, 5), k > 0.95 ? '#86704e' : '#76623f', 0.12, [x, h, z], [0, a, 0], [2 * k, 1.15 * k, 3.1 * k]);
+    for (let i = -3; i <= 3; i++) { const a = i * 0.32, R = 24.5; bag(Math.cos(a) * R - 1, 1, Math.sin(a) * R, -a); if (i < 3) bag(Math.cos(a + 0.16) * R - 1.2, 2.9, Math.sin(a + 0.16) * R, -a - 0.16, 0.94); }
+    if (W) {
+        // Slanted walls and corners, so that what hits it glances off
+        const out = (k: number, d = 0): [number, number][] => [[18, 7.5], [11, 15.5], [-16, 15.5], [-16, -15.5], [11, -15.5], [18, -7.5]].map(([x, z]) => [x * k - d, z * k]);
+        y.slab('Walls', 0, out(1.05), slit, out(0.97), WALL, 0.22).slab('Walls', slit, out(0.86), slit + 2.4, out(0.85), '#14130f', 0).slab('Walls', slit + 2.4, out(0.94), top, out(0.91), WALL, 0.22);
+        y.slab('Walls', slit - 1.7, out(0.99), slit - 0.2, out(0.985), C, 1);
+        for (const [x, z] of out(0.9)) y.box('Walls', [2.2, 2.6, 2.2], WALL, 0.22, [x, slit + 1.2, z]);
+        y.slab('Roof', top, out(1), top + 1.5, out(0.97), WALL, 0.22).slab('Roof', top + 1.5, out(0.8, 0.5), top + 2.1, out(0.77, 0.5), C, 1);
+    } else {
+        // Round, low, with a net thrown over it
+        const drum = (joint: string, R0: number, R1: number, h0: number, h1: number, hue: string, coat: number) => y.put(joint, new THREE.CylinderGeometry(R1, R0, h1 - h0, 22), hue, coat, [0, (h0 + h1) / 2, 0]);
+        drum('Walls', 18.6, 17, 0, slit, WALL, 0.22); drum('Walls', 15, 15, slit, slit + 2.4, '#14130f', 0); drum('Walls', 16.4, 16, slit + 2.4, top, WALL, 0.22); drum('Walls', 17.35, 17.15, slit - 1.8, slit - 0.3, C, 1);
+        for (let i = 0; i < 9; i++) { const a = PI / 9 + i / 9 * PI * 2; y.box('Walls', [2, 2.6, 1.7], WALL, 0.22, [Math.cos(a) * 15.8, slit + 1.2, Math.sin(a) * 15.8], [0, -a, 0]); }
+        drum('Roof', 17.2, 16.4, top, top + 1.4, WALL, 0.22);
+        y.put('Roof', new THREE.SphereGeometry(1, 22, 5, 0, PI * 2, 0, PI / 2), WALL, 0.22, [0, top + 1.3, 0], [0, 0, 0], [15, 2.6, 15]);
+        for (let i = 0; i < 16; i++) { const a = i * 2.4, R = 6 + (i * 5.3) % 9; y.box('Roof', [3.4, 0.4, 2.2], i % 3 ? HUE.olive : C, i % 3 ? 0.25 : 1, [Math.cos(a) * R, top + 1.35 + 2.6 * Math.sqrt(1 - (R / 15.4) ** 2), Math.sin(a) * R], [0, -a, -0.02 * R]); }
+    }
+    // The way in, at the back
+    y.box('Walls', [1.4, 7.4, 5.6], HUE.shade, 1, [-16.4, 3.7, 4]).box('Walls', [0.4, 0.7, 1.6], HUE.steel, 0, [-17.3, 4, 5.4]).box('Walls', [3, 1, 7.6], WALL, 0.22, [-17, 8, 4]);
+    // The gun up on it
+    const gy = top + (W ? 4.6 : 5.4);
+    y.joint('Turret', [1, top + 1.6, 0], 'Roof').joint('Gun', [4, gy, 0], 'Turret').joint('Barrel', [5, gy, 0], 'Gun');
+    y.put('Turret', new THREE.CylinderGeometry(6.6, 6.9, 0.8, 18), HUE.dark, 0.2, [1, top + (W ? 2.2 : 3.6), 0]);
+    if (W) y.slab('Turret', top + 2.5, [[8, 3], [4, 5.8], [-4.6, 5.4], [-4.6, -5.4], [4, -5.8], [8, -3]], top + 7, [[5.4, 2.2], [2.6, 4.2], [-3.6, 4], [-3.6, -4], [2.6, -4.2], [5.4, -2.2]], C, 1).box('Turret', [2, 0.9, 2], HUE.steel, 0.4, [-0.6, top + 7.4, 2]);
+    else y.put('Turret', new THREE.SphereGeometry(1, 18, 7, 0, PI * 2, 0, PI / 2), C, 1, [1, top + 3.6, 0], [0, 0, 0], [6.6, 4.6, 6.4]).put('Turret', new THREE.CylinderGeometry(1.5, 1.6, 0.7, 12), HUE.steel, 0.4, [-1, top + 8.1, 0]);
+    y.box('Gun', [2.4, 2.4, 3], HUE.steel, 0.3, [6.6, gy, 0]).tube('Barrel', [7, gy, 0], [20, gy, 0], 0.95, 0.7, HUE.steel, 0.3, 10).tube('Barrel', [7, gy, 0], [12, gy, 0], 1.35, 1.2, C, 1, 10).tube('Barrel', [19.4, gy, 0], [21.4, gy, 0], 1.15, 1.15, HUE.dark, 0, 10);
+    y.tip('Barrel', [22, gy, 0]);
+    // Four of them can man it
+    ([[12.4, -3.4, 0.2], [12.4, 3.6, -0.2], [5, 12.4, -1.1], [5, -12.4, 1.1]] as const).forEach(([x, z, a], i) => {
+        const at: V3 = [x, slit + 0.2, z], n = 'Man' + i, cos = Math.cos(a), sin = -Math.sin(a), ahead = (k: number, h: number): V3 => [x + cos * k, slit + h, z + sin * k];
+        y.joint(n, at).ball(n, [1.05, 1.25, 1.05], HUE.skin, 0, ahead(0, 0.9)).put(n, new THREE.SphereGeometry(1, 10, 5, 0, PI * 2, 0, PI / 2), C, 1, ahead(0, 1.1), [0, 0, 0], [1.5, 1.3, 1.5]).tube(n, ahead(-1, 0.5), ahead(7.2, 0.7), 0.42, 0.24, HUE.dark, 0, 6).tip(n, ahead(7.6, 0.7), true);
+    });
+    // The site
+    for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2, x = Math.cos(a) * 20.5, z = Math.sin(a) * 18.4; y.box('Planks', [0.7, 8 + (i * 7) % 5, 6.6], i % 2 ? HUE.wood : '#8d6238', 0, [x, 5, z], [0, -Math.atan2(z, x), 0]); }
+    for (const [x, z] of [[SITE, SITE - 1], [SITE, 1 - SITE], [-SITE, SITE - 1], [-SITE, 1 - SITE]]) y.tube('Planks', [x, 0, z], [x, 19, z], 0.45, 0.45, HUE.gold, 0, 6);
+    for (const s of [1, -1]) y.tube('Planks', [-SITE, 17, s * 16], [SITE, 17, s * 16], 0.35, 0.35, HUE.gold, 0, 5).tube('Planks', [s * SITE, 13, -16], [s * SITE, 13, 16], 0.35, 0.35, HUE.gold, 0, 5);
+    y.box('Planks', [0.6, 5, 6], HUE.steel, 0, [-21, 3, 13]).tube('Planks', [-24, 1.6, 13], [-18, 1.6, 13], 0.4, 0.4, HUE.steel, 0, 6).put('Planks', new THREE.ConeGeometry(5, 3.6, 12), '#b9a476', 0, [-22, 1.8, 3]);
+    y.put('Mixer', new THREE.CylinderGeometry(1.6, 3.2, 4.4, 9), HUE.gold, 0.3, [-21, 9.4, 13], [0, 0, 0]).put('Mixer', new THREE.CylinderGeometry(3.2, 1.8, 2.6, 9), HUE.gold, 0.3, [-21, 5.9, 13]).box('Mixer', [0.4, 4, 1], HUE.dark, 0, [-18.1, 8.4, 13]);
+    // Whose it is
+    const fz = W ? -11 : -9;
+    y.tube('Flag', [-13, 0, fz], [-13, 28, fz], 0.4, 0.3, HUE.steel, 0, 6);
+    for (let i = 0; i < 3; i++) y.joint('Cloth' + i, [-13 + i * 2.8, 25, fz], i ? 'Cloth' + (i - 1) : 'Flag').box('Cloth' + i, [2.9, 4.8, 0.3], C, 1, [-11.6 + i * 2.8, 25, fz]);
+};
+const posePillbox: Pose = (b, d, s) => {
+    const k = d.built, done = k >= 1;
+    if (s.set === 0 && done && d.now - s.gate > 1e6) s.set = 1; // it stood there before anybody looked
+    if (!done) s.gate = d.now;
+    s.set = done ? near(s.set, 1, d.dt * 3) : 0.001;
+    b.Walls.scale.set(1, Math.max(0.05, smooth(0, 0.82, k)), 1);
+    b.Roof.scale.setScalar(k > 0.82 ? 1 : 1e-3);
+    b.Roof.position.y = 11 + 12 * (1 - smooth(0.82, 0.96, k));
+    b.Planks.scale.set(1, done ? Math.max(1e-3, 1 - 1.4 * s.set) : 1, 1);
+    if (done && s.set > 0.7) b.Planks.scale.setScalar(1e-3);
+    b.Mixer.rotation.set(0.5, d.now * 0.005, 0);
+    const up = smooth(0.2, 1, s.set);
+    b.Turret.scale.setScalar(Math.max(1e-3, up)); b.Turret.position.y = (b.Turret.userData.y ??= b.Turret.position.y) - 4 * (1 - up);
+    b.Turret.rotation.y = d.yaw;
+    b.Barrel.position.x = (b.Barrel.userData.x ??= b.Barrel.position.x) - 2.2 * kick(d.shot, 130);
+    for (let i = 0; i < 4; i++) {
+        const m = b['Man' + i], in_ = done && i < d.load, home = (m.userData.x ??= m.position.x);
+        m.scale.setScalar(in_ ? 1 : 1e-3);
+        m.position.x = home - 0.7 * kick((d.shot + 9e3 - i * 90) % 9e3, 60) * (d.alert ? 1 : 0);
+        m.rotation.y = 0.16 * Math.sin(d.now * 0.0009 + i * 2.1 + d.luck * 9);
+    }
+    b.Flag.scale.setScalar(done ? Math.max(1e-3, up) : 1e-3);
+    for (let i = 0; i < 3; i++) b['Cloth' + i].rotation.y = (0.16 + i * 0.12) * Math.sin(d.now * 0.004 - i * 0.9 + d.luck * 6);
+};
+const wreckPillbox: Wreck = (b, k) => {
+    b.Planks.scale.setScalar(1e-3); b.Roof.rotation.set(0.2, 0, -0.16); b.Roof.position.y -= 3; b.Turret.rotation.set(0.2, k * 5, 0.2);
+    for (let i = 0; i < 4; i++) b['Man' + i].scale.setScalar(1e-3);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -777,6 +863,7 @@ const DESIGNS = {
     APC: { build: carrier, pose: poseCarrier, wreck: wreckCarrier, springs: 0.07 },
     ANTI_AIR: { build: flak, pose: poseFlak, wreck: wreckFlak, springs: 0.16 },
     TESLA: { build: coil, pose: poseCoil, wreck: wreckCoil, springs: 0.2 },
+    BUNKER: { build: pillbox, pose: posePillbox, wreck: wreckPillbox, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
