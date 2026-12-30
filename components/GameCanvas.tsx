@@ -149,7 +149,7 @@ import {
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
 } from '../constants';
-import { breadth, cornerOf, CRAFT, elbow, ELBOW, FOLLOWS, lee, pickCover, placeBehind, seats, SHIELDS, shelters } from '../fieldcraft';
+import { breadth, cornerOf, CRAFT, elbow, ELBOW, FOLLOWS, halfD, halfW, lee, pickCover, placeBehind, seats, SHIELDS, shelters } from '../fieldcraft';
 import { appeal, canLame, CHARGE, CHARGERS, charging, abilityOf, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
 import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
@@ -6169,7 +6169,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const clear = CRUSH_HALF + 5 + (profile.radius ?? 6);
           if (off < clear + 16 && ticksUntil(trainRef.current, unit.position.y) < TRAIN_WARN_TICKS) {
             if (off < clear) {
-              moveX = -(Math.sign(dx) || 1) * Math.max(0.7, config.speed) * 1.3; moveY *= 0.3;
+              let side = -(Math.sign(dx) || 1);
+              // A wall on the side he is on (a ship, a house): over the rails, then
+              const { x, y } = unit.position, body = profile.radius * 0.7;
+              if (terrainRef.current.some(o => o.type === 'building' && o.state !== 'burnt' && Math.abs(o.y - y) < halfD(o) + body && (o.x - x) * side > 0 && Math.abs(o.x - x - dx) < halfW(o) + clear + body)) side = -side;
+              moveX = side * Math.max(0.7, config.speed) * 1.3; moveY *= 0.3;
             } else if (moveX * dx > 0) {
               moveX = 0; moveY = 0; toldToStand = true;
             }
