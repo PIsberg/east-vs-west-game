@@ -11,6 +11,8 @@
  *     his rifle to shoot, does not lower the bayonet to charge, or throws a grenade
  *     without moving an arm.
  *   - Hands that are not on the gun: the poses are worked out by us (soldier.ts).
+ *   - A sniper who stands about, never works his bolt, keeps his side's colour when the
+ *     rules say he is hidden, or stands up to die.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -103,6 +105,32 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     let high = 0;
     r.throws = !!await until(() => { if (!men('WEST').length) __ewDebug.spawn('WEST', 'SOLDIER', 250, 312); const u = men('WEST')[0]; if (!u || clip(u.id) !== 'Throw') return false; high = Math.max(high, at(bone(u.id, 'WristR'))[1] - at(bone(u.id, 'Chest'))[1]); return high > 2; }, 30000);
     r.high = +high.toFixed(1);
+    await clear();
+
+    // The sniper: on his belly wherever he stops, the bolt after every shot, and among trees his side's colour goes
+    __ewDebug.stance('WEST', 'hold');
+    __ewDebug.spawn('WEST', 'SNIPER', 250, 312);
+    const sn = await until(() => men('WEST')[0] && hull(men('WEST')[0].id) && men('WEST')[0].id, 5000);
+    r.prone = !!await until(() => clip(sn) === 'Prone' && at(bone(sn, 'Head'))[1] - at(hull(sn))[1] < 7, 10000);
+    __ewDebug.spawn('EAST', 'TRANSPORT', 430, 312);
+    await until(() => (men('WEST')[0]?.cooldown ?? 0) > 100, 15000);
+    const reach = []; // the hand leaves the grip and comes back to it
+    await until(() => { const u = men('WEST')[0]; if (!u) return true; reach.push(apart(at(bone(sn, 'WristR')), at(bone(sn, 'Gun')))); return u.cooldown < 40; }, 15000);
+    r.bolt = [Math.min(...reach), Math.max(...reach), reach[reach.length - 1]].map(n => +n.toFixed(1));
+    grip(sn, 'Prone');
+    r.turned = men('WEST')[0] ? clip(sn) : 'dead';
+    __ewDebug.kill('EAST');
+    const paint = () => { let v = null; hull(sn).traverse(o => { if (o.isSkinnedMesh) v = o.material.userData.paint.value; }); return v; };
+    r.paint = [paint()];
+    __ewDebug.plant('tree', 256, 300);
+    await until(() => __ewDebug.camouflaged > 0, 20000);
+    await until(() => paint() < 0.3, 6000);
+    r.paint.push(paint());
+    // and shot there, he does not get up to fall
+    let top = 0;
+    __ewDebug.kill('WEST');
+    await until(() => { let body = null; __ewScene.traverse(o => { if (o.name === 'Head' && o.parent) { let q = o, live = false; while (q) { if (/^hull:/.test(q.name)) live = true; q = q.parent; } if (!live) body = o; } }); if (body) top = Math.max(top, at(body)[1]); return false; }, 1500);
+    r.falls = +top.toFixed(1);
     return r;
   });
   check(!out.frozen.length, 'slides over the field in a frozen pose: ' + out.frozen.join(' | '));
@@ -114,6 +142,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.runFire, 'does not shoulder the rifle to shoot');
   check(out.charge, 'charges without lowering the bayonet');
   check(out.throws, 'throws a grenade without an arm going up');
+  check(out.prone, 'the sniper does not lie down where he stops');
+  check(out.bolt[1] > 1.6 && out.bolt[2] < 1.4, 'the sniper does not work his bolt: ' + out.bolt);
+  check(out.paint[0] > 0.7 && out.paint[1] < 0.3, 'a sniper hidden among trees shows his colours: ' + out.paint);
+  check(out.falls > 0 && out.falls < 9, 'hit on his belly, he gets up to fall: ' + out.falls);
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   console.log(JSON.stringify(out));

@@ -35,7 +35,9 @@ const SHEET = [...src.match(/UNIT_SHEET = \[([\s\S]*?)\]/)[1].matchAll(/UnitType
     __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
     const gl = __ewGL, stage = new __ewScene.constructor(), cam = __ewCamObj.clone();
     __ewScene.traverse(o => { if (o.isLight) { const l = o.clone(); l.castShadow = false; l.intensity *= o.isAmbientLight || o.isHemisphereLight ? 1.5 : 1.2; stage.add(l); if (l.target) stage.add(l.target); } });
-    for (const [row, team] of ['WEST', 'EAST'].entries()) for (const [col, type] of SHEET.entries()) {
+    const cells = ['WEST', 'EAST'].flatMap((team, row) => SHEET.map((type, col) => [row, team, col, type])).sort((a, b) => (b[3] === 'GUNBOAT') - (a[3] === 'GUNBOAT'));
+    for (const [row, team, col, type] of cells) {
+      if (type !== 'GUNBOAT') __ewDebug.flatten(); // once the boats are done with the river: a sniper would slip off into the trees
       const boat = __ewDebug.riverSegs.find(s => (s.x < 400) === (row === 0) && s.y > 300);
       const [x, y] = type === 'GUNBOAT' ? [boat.x, boat.y] : [row ? 740 : 60, 300];
       const spots = type === 'SOLDIER' ? [[0, 0], [-9, -8], [-10, 9]] : [[0, 0]];
@@ -50,7 +52,7 @@ const SHEET = [...src.match(/UNIT_SHEET = \[([\s\S]*?)\]/)[1].matchAll(/UnitType
       groups.forEach(o => stage.add(o));
       const at = groups[0].position, far = 420;
       // From the side for the tank: head on, its gun lies over the far track, blue on blue
-      const [ahead, up] = type === 'TANK' ? [0.2, 0.36] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
+      const [ahead, up] = type === 'TANK' ? [0.2, 0.36] : type === 'SNIPER' ? [0.55, 0.62] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
       const labels = []; groups.forEach(q => q.traverse(o => { if (o.isSprite && o.visible) { o.visible = false; labels.push(o); } }));
       cam.clearViewOffset(); cam.fov = 22; cam.aspect = gl.domElement.width / gl.domElement.height; cam.near = 1; cam.far = 2000; cam.updateProjectionMatrix();
       cam.position.set(at.x + dir[0] * far, at.y + 8 + dir[1] * far, at.z + dir[2] * far); cam.lookAt(at.x, at.y + 8, at.z); cam.updateMatrixWorld(true);

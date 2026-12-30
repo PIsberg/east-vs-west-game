@@ -818,11 +818,14 @@ export const spreadAtRange = (t: UnitType, dist: number, range: number, rnd: num
   return (rnd - 0.5) * 2 * s * reach;
 };
 
-export interface RoundFx { len: number; girth: number; color: string }
+/** `trail`: it draws a line behind it, this many pixels long, and the eye can follow it back to the muzzle */
+export interface RoundFx { len: number; girth: number; color: string; trail?: number }
 export const DEFAULT_ROUND_FX: RoundFx = { len: 3.4, girth: 0.65, color: '#fbbf24' };
 // A hand grenade: a pale dot with its fuse lit, as long as it is thick
 export const GRENADE_FX: RoundFx = { len: 0.95, girth: 0.8, color: '#fef3c7' };
+const SNIPER_FX: RoundFx = { len: 4, girth: 0.34, color: ROUND_COLOR[UnitType.SNIPER]!, trail: 130 };
 export const getRoundFx = (t: UnitType): RoundFx => {
+  if (t === UnitType.SNIPER) return SNIPER_FX;
   const w = shotWeight(t);
   return {
     // A rifle's is a thread of light, a shell's a slug: at half a man's girth the

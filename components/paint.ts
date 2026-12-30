@@ -76,10 +76,14 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
                 #endif`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);
+                #ifdef USE_COLOR_ALPHA
+                    rim *= 0.3 + 0.7 * vColor.a; // the glow belongs to the coat, not to webbing and rags
+                #endif
                 totalEmissiveRadiance += mix(uTeam, vec3(1.0), 0.35) * rim * 0.55 * uRim;`);
     };
     m.customProgramCacheKey = () => 'teampaint';
     m.userData.paint = uPaint;
+    m.userData.rim = uRim;
     return m;
 };
 

@@ -7667,7 +7667,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           color: u.team === Team.WEST ? cfg.colorWest : cfg.colorEast,
           size: 14,
           isCorpse: true,
-          fallen: { type: u.type, team: u.team },
+          fallen: { type: u.type, team: u.team, id: u.id },
           rot: facingOf(u) + (Math.random() - 0.5) * 1.5, // nobody falls like the man beside him
           ...(blown ? { toss: 10 + Math.random() * 16, velocity: { x: throwX / throwD * 1.3, y: throwY / throwD * 1.3 }, drag: 0.95 } : {}),
         });

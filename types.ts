@@ -243,7 +243,7 @@ export interface Particle {
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
-  fallen?: { type: UnitType; team: Team };
+  fallen?: { type: UnitType; team: Team; id: string }; // whose body it is, and how he was last seen
   toss?: number;
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
   isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
