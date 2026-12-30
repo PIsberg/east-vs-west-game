@@ -22,19 +22,21 @@ export const teamText = (team: Team, cb?: boolean) =>
 /**
  * Both sides' standing. Each bar grows from its own edge toward the middle:
  * in points mode a full bar is a win, in base-HP mode it is the health your
- * base has left. The gold notch marks match point; the faint ones are where the
+ * base has left, and in Capture the Flag a third of it is one flag brought home.
+ * The gold notch marks match point; the faint ones are where the
  * side falling behind gets a counter-offensive (gs.pointsMult is set only when
  * those rules are on).
  */
 export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: boolean; cb: boolean }> = ({ gs, mode, compact, cb }) => {
   if (mode === 'flags') return null; // the flag clock is that mode's scoreboard
   const hp = mode === 'basehp';
+  const race = gs.banners; // Capture the Flag: the bar is in as many parts as it takes flags to win
   const value = (t: Team) => hp ? (gs.baseHP?.[t] ?? BASE_HP) : gs.score[t];
-  const full = hp ? BASE_HP : WIN_SCORE;
+  const full = hp ? BASE_HP : race?.wins ?? WIN_SCORE;
   // Points fill toward the goal; hit points drain, so their danger line is the
   // other end of the bar.
   const notch = (hp ? 1 - MATCH_POINT_FRAC : MATCH_POINT_FRAC) * 100;
-  const secs = Math.floor((gs.simNowMs ?? 0) / 1000);
+  const secs = race ? race.timeLeftSec : Math.floor((gs.simNowMs ?? 0) / 1000); // theirs runs down
   const lead = value(Team.WEST) - value(Team.EAST);
   const force = gs.force && FORCE_TEXT[gs.force.kind];
 
@@ -42,7 +44,7 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     const west = t === Team.WEST;
     const v = value(t);
     const frac = Math.max(0, Math.min(1, v / full));
-    const critical = hp ? frac <= 1 - MATCH_POINT_FRAC : frac >= MATCH_POINT_FRAC;
+    const critical = race ? v === race.wins - 1 : hp ? frac <= 1 - MATCH_POINT_FRAC : frac >= MATCH_POINT_FRAC;
     return (
       <div className={`flex items-center flex-1 min-w-0 ${compact ? 'gap-1.5' : 'gap-2.5'} ${west ? '' : 'flex-row-reverse'}`}>
         <span
@@ -57,11 +59,12 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
             className="absolute inset-y-0"
             style={{ [west ? 'left' : 'right']: 0, width: `${frac * 100}%`, background: !west && cb ? EAST_BAR_CB : TEAM_BAR[t], transition: 'width 450ms cubic-bezier(.2,.9,.3,1)' }}
           />
+          {race && Array.from({ length: race.wins - 1 }, (_, i) => <div key={i} className="absolute inset-y-0 w-0.5 bg-black/70" style={{ left: `${(i + 1) * 100 / race.wins}%` }} />)}
           {gs.pointsMult && Array.from({ length: Math.ceil(100 / COUNTER_STEP) - 1 }, (_, i) => (
             <div key={i} data-testid="counter-notch" className="absolute inset-y-0 w-px bg-white/35" style={{ left: `${(i + 1) * COUNTER_STEP}%` }} />
           ))}
           {!compact && <span className="absolute inset-y-0 px-1.5 flex items-center font-mono score-num text-[9px] font-bold text-white/90" style={{ [west ? 'right' : 'left']: 0, textShadow: '0 1px 2px #000' }}>${Math.floor(gs.money[t])}</span>}
-          <div className="absolute inset-y-0 w-px bg-amber-300/80" style={{ [west ? 'left' : 'right']: `${notch}%` }} />
+          {!race && <div className="absolute inset-y-0 w-px bg-amber-300/80" style={{ [west ? 'left' : 'right']: `${notch}%` }} />}
         </div>
       </div>
     );
@@ -73,6 +76,14 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
       <CardsInPlay gs={gs} team={Team.WEST} compact={compact} />
       <div className={`flex flex-col items-center self-start mx-auto ${compact ? 'gap-0.5' : 'gap-1'}`}>
       {gs.op && <div data-testid="op-note" title={gs.op.wave === undefined ? gs.op.goal : 'What the next wave brings'} className={`font-display font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded bg-black/70 text-amber-200 ${compact ? 'text-[8px] px-1.5' : 'text-[11px] px-2.5 py-0.5'}`}>{gs.op.note}</div>}
+      {race && <div className={`flex ${compact ? 'gap-1' : 'gap-2'}`}>{[Team.WEST, Team.EAST].map(t => {
+        const { state, back } = race.of[t], foe = t === Team.WEST ? 'East' : 'West';
+        return (
+          <div key={t} data-testid={`banner-chip-${t}`} title={`${t === Team.WEST ? 'West' : 'East'}'s own flag`} className={`font-display font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded border bg-black/70 ${teamText(t, cb)} ${state === 'home' ? 'border-white/20' : state === 'taken' ? 'border-red-500 bar-critical' : 'border-amber-400'} ${compact ? 'text-[8px] px-1.5' : 'text-[11px] px-2.5 py-0.5'}`}>
+            ⚑ {t === Team.WEST ? 'West' : 'East'}: <span className={state === 'home' ? 'text-stone-300' : 'text-amber-300'}>{state === 'home' ? 'at home' : state === 'taken' ? `${foe} has it` : `lies there, ${back}s`}</span>
+          </div>
+        );
+      })}</div>}
       {gs.bosses?.slice(0, 2).map(b => (
         <div key={b.id} data-testid="boss-bar" data-team={b.team} title={BOSSES[b.type].coming} className={`flex flex-col items-center rounded border border-white/20 bg-black/70 ${compact ? 'px-1.5 pb-0.5 w-32' : 'px-2.5 py-1 w-64'}`}>
           <div className={`flex w-full justify-between font-display font-bold uppercase tracking-[0.16em] whitespace-nowrap ${teamText(b.team, cb)} ${compact ? 'text-[8px]' : 'text-[11px]'}`}>
@@ -109,8 +120,8 @@ export const ScoreBoard: React.FC<{ gs: GameState; mode: GameMode; compact: bool
     >
       {side(Team.WEST)}
       <div className="flex flex-col items-center leading-none">
-        <span className={`font-mono score-num text-stone-200 font-bold ${compact ? 'text-[10px]' : 'text-sm'}`}>
-          {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+        <span className={`font-mono score-num font-bold ${race?.overtime ? 'text-red-400 animate-pulse' : race && secs <= 30 ? 'text-amber-300' : 'text-stone-200'} ${compact ? 'text-[10px]' : 'text-sm'}`}>
+          {race?.overtime ? 'NEXT WINS' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`}
           {(gs.pointsMult ?? 1) > 1 && <span data-testid="points-mult" className="ml-1 text-amber-300">×{gs.pointsMult}</span>}
         </span>
         {!compact && (

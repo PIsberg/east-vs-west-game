@@ -134,6 +134,7 @@ export interface Unit {
   foe?: Vector2D;       // where the enemy nearest to him was a moment ago (fieldcraft.ts); for a hull, smoothed
   post?: { id: string; x: number; y: number; at: number }; // the cover he is running to, or shifting round, and since which tick
   escort?: { id: string; n: number; until: number };       // the hull he walks behind, his place there, and the tick he goes on without it
+  banner?: Team;        // whose flag he is carrying (ctf.ts)
   isOnHill?: boolean;
   downUntil?: number; // under an avalanche, or its engine killed by a solar flare: neither moves nor shoots until then (sim ms)
   leap?: Leap;          // in the air over a chasm (lunar.ts)
@@ -317,11 +318,13 @@ export interface GameState {
   // Sim clock of this snapshot in ms (tick × SIM_MS_PER_TICK). Every sim-time
   // field in the state (rally, weatherNext, unit stamps) compares against THIS.
   simNowMs?: number;
-  // Capture the Flag: per-team flag tallies and the match clock (overtime at 0 when tied)
+  // Flags: per-team tallies and the match clock (overtime at 0 when tied)
   flagClock?: { west: number; east: number; timeLeftSec: number; overtime: boolean };
+  // Capture the Flag (ctf.ts): its clock, how many win, and where each side's own flag is ('down' with the seconds until it goes home)
+  banners?: { timeLeftSec: number; overtime: boolean; wins: number; of: Record<Team, { state: 'home' | 'taken' | 'down'; back?: number }> };
 }
 
-export type GameMode = 'points' | 'basehp' | 'flags';
+export type GameMode = 'points' | 'basehp' | 'flags' | 'ctf';
 
 // Team command buffs (sim-clock ms timestamps — compare against GameState.simNowMs)
 export interface RallyState {

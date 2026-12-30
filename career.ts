@@ -1,7 +1,7 @@
 // The service record: what a player keeps between battles. Pure data in, data
 // out, like campaign.ts; App loads, files and saves, the components only draw.
 
-import { MapType, type UnitType } from './types';
+import { MapType, type GameMode, type UnitType } from './types';
 
 export type Foe = 'easy' | 'normal' | 'hard' | 'brutal' | 'human';
 
@@ -9,7 +9,7 @@ export type Foe = 'easy' | 'normal' | 'hard' | 'brutal' | 'human';
 export interface BattleReport {
   won: boolean;
   map: string;
-  mode: 'points' | 'basehp' | 'flags';
+  mode: GameMode;
   durSec: number;
   shutout: boolean;    // the foe never scored (base mode: own base untouched)
   worstDeficit: number; // deepest hole of the match, as a fraction of a win

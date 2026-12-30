@@ -59,7 +59,7 @@
  * up (smoke62), the Iron Mole and the Storm Walker (smoke63), the eight War Cards of
  * "Ground and fire" (smoke64), what is picked in the menu reaching the battle (smoke65),
  * how men on foot move with an enemy near: cover, tanks, corners, elbow room (smoke66),
- * a hand in which every card is bad (smoke67),
+ * a hand in which every card is bad (smoke67), Capture the Flag (smoke68),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

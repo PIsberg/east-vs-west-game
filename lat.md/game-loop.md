@@ -87,6 +87,16 @@ next purchase turns up, for the engine and for the panel alike. The tick keeps
 whether it wants the front, so that is part of the spawn command
 ([[online-play#Lockstep scheduler]]). Drawn by `components/Depots.tsx`. Covered by smoke62.
 
+## Capture the Flag
+
+Each side's banner stands in front of its own edge, and three brought home win.
+
+The rules are in `ctf.ts`. `tendBanners` in the tick asks `tend` what happened
+(taken, dropped, returned, lapsed, scored) and applies it; `errands` names who goes
+where. An errand reverses the river rule of [[movement#Movement model]], because
+the carrier crosses towards his own side. A captured banner launches the loser's
+[[game-loop#Counter-offensives]]. Drawn by `components/Banners.tsx`, covered by smoke68.
+
 ## The bosses
 
 Four units nobody can buy: a land battleship, an airship, a drilling machine and

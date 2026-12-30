@@ -1,7 +1,8 @@
 # Changelog
 
-## Hard choices (December 2026)
+## Capture the Flag and hard choices (December 2026)
 
+- **Capture the Flag.** A fourth way to win, called Capture in the menu. Each side's flag stands in front of its own base; a man on foot takes the enemy's by touching it and has to get it home alive. Three wins. Whoever carries it is slower, turns down every lift and is everybody's favourite target, and whoever loses one strikes back with his reserves. The scoreboard says where both flags are, and so does the map in the corner. It works in hotseat, against the computer, which goes for your flag and has something to say about it, and online.
 - **Hard choices.** Between the good hands of War Cards come two in which all three cards are bad, and you keep one: a fever among your men or worn barrels on your tanks, $300 due now or an enemy with fresh tanks. There are fifteen of them, a hand never holds two that hurt in the same place, and none that would not hurt you at all. You have 15 seconds, then the first one counts. Both sides get theirs at the same moment, and the computer weighs its own.
 - **Men who move like men.** With an enemy within reach, foot soldiers now look for the nearest thing to hide behind and stand on the far side of it, seen from him: a tree, a rock, a wreck, a crater's edge or the corner of a house. When he walks round, they shift round with it. One or two run while the others shoot. With nobody there they march on; they used to stop at every tree in an empty field, on whichever side of it they came from.
 - **Behind the tank.** Riflemen, special forces, paratroopers, flamers, engineers and medics close up behind a tank or an APC that goes their way, four to a tank, and keep it between themselves and the enemy. Nothing is calculated for that: rounds simply hit the hull first. When it burns, they look for something else.

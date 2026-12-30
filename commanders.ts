@@ -8,24 +8,24 @@ import type { Voice } from './services/voice';
 
 export type CommanderId = 'balanced' | 'ivan' | 'anna' | 'kenji' | 'frederick';
 
-export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'double' | 'nature' | 'boss' | 'bossdown' | 'assault' | 'repelled';
+export type CueKey = 'open' | 'counter' | 'match' | 'nuke' | 'train' | 'derail' | 'streak' | 'ace' | 'flag' | 'banner' | 'double' | 'nature' | 'boss' | 'bossdown' | 'assault' | 'repelled';
 /** Something worth a remark. `team` is the side that did it. */
 export interface Cue { id: number; key: CueKey; team?: Team }
 
 // How much a cue matters. A line is cut off only by a weightier one.
-const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, double: 2, nature: 2, boss: 3, bossdown: 3, assault: 3, repelled: 2 };
+const WEIGHT: Record<CueKey, number> = { open: 3, counter: 3, match: 4, nuke: 4, train: 1, derail: 2, streak: 2, ace: 1, flag: 1, banner: 2, double: 2, nature: 2, boss: 3, bossdown: 3, assault: 3, repelled: 2 };
 export const LINE_MS = 6000;
 // Sim ms of silence owed since the last line began, by weight
 const QUIET_MS = [0, 26000, 14000, LINE_MS, 0];
 
-type Moment = 'open' | 'train' | 'double' | 'nature' | 'assault' | 'repelled' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag' | 'boss' | 'bossdown'}${'Mine' | 'Yours'}` | 'won' | 'lost';
+type Moment = 'open' | 'train' | 'double' | 'nature' | 'assault' | 'repelled' | `${'counter' | 'match' | 'nuke' | 'derail' | 'streak' | 'ace' | 'flag' | 'banner' | 'boss' | 'bossdown'}${'Mine' | 'Yours'}` | 'won' | 'lost';
 export type Mood = 'calm' | 'glad' | 'angry';
 const MOOD: Record<Moment, Mood> = {
   open: 'calm', train: 'calm', double: 'calm', nature: 'angry', assault: 'glad', repelled: 'angry', // his own, always
   counterMine: 'angry', counterYours: 'calm', matchMine: 'glad', matchYours: 'angry', nukeMine: 'glad', nukeYours: 'angry',
   derailMine: 'glad', derailYours: 'angry', streakMine: 'glad', streakYours: 'angry', aceMine: 'glad', aceYours: 'angry',
   bossMine: 'glad', bossYours: 'angry', bossdownMine: 'glad', bossdownYours: 'angry',
-  flagMine: 'glad', flagYours: 'calm', won: 'glad', lost: 'angry',
+  flagMine: 'glad', flagYours: 'calm', bannerMine: 'glad', bannerYours: 'angry', won: 'glad', lost: 'angry',
 };
 
 export const COMMANDERS: Record<CommanderId, { name: string; title: string; voice: Voice; lines: Record<Moment, string[]> }> = {
@@ -56,6 +56,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       bossdownYours: ['Nine committees. Nine.'],
       flagMine: ['The middle is ours, as planned.'],
       flagYours: ['You may borrow the flag. Return it.'],
+      bannerMine: ['We have your flag. You will get a receipt.'],
+      bannerYours: ['That flag is signed for. Bring it back!'],
       won: ['As planned. File it under W.', 'A textbook win. We wrote the textbook.'],
       lost: ['The manual will be revised.', 'We were not beaten. We were out of forms.'],
     },
@@ -87,6 +89,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       bossdownYours: ['My beautiful one! You will pay for every rivet.'],
       flagMine: ['I parked on the flag. It is mine now.'],
       flagYours: ['Keep the flag warm for me.'],
+      bannerMine: ['I have your flag. It looks good on a tank.'],
+      bannerYours: ['My flag! After that one! Everything that has wheels!'],
       won: ['You fought well. Your fences did not.', 'Good fight! Now help me find a spare track.'],
       lost: ['Bah. I ran out of road.', 'You stopped Ivan. Tell your grandchildren.'],
     },
@@ -118,6 +122,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       bossdownYours: ['Do you know how long it takes to paint one of those?'],
       flagMine: ['Our flag. It looks good from the air.'],
       flagYours: ['Enjoy the flag. I have the clouds.'],
+      bannerMine: ['Got your flag. Try to keep up.'],
+      bannerYours: ['Who is watching my flag? Nobody? Lovely.'],
       won: ['Clean sweep. Drinks in the hangar.', 'And that is a landing.'],
       lost: ['Engine trouble. Obviously.', 'You win the ground. I am keeping the sky.'],
     },
@@ -149,6 +155,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       bossdownYours: ['Loud things end loudly.'],
       flagMine: ['The flag changed hands. You may not have noticed.'],
       flagYours: ['Stand by the flag, then. Stand very still.'],
+      bannerMine: ['Count your flags again.'],
+      bannerYours: ['Quick hands. Now close the way home.'],
       won: ['You did well. You almost saw us.', 'We were never here.'],
       lost: ['You saw me. Few do.', 'Then I will vanish again.'],
     },
@@ -180,6 +188,8 @@ export const COMMANDERS: Record<CommanderId, { name: string; title: string; voic
       bossdownYours: ['That was my best wall!'],
       flagMine: ['A flag. I shall build around it.'],
       flagYours: ['Take the flag. I have the hill. I have seen you look at it.'],
+      bannerMine: ['Your flag needs a wall around it. I have one.'],
+      bannerYours: ['My flag! Shut the gates! No, the other gates!'],
       won: ['They always break on the wall.', 'Patience. And concrete.'],
       lost: ['Every wall has a door. You found it.', 'I should have dug deeper.'],
     },

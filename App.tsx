@@ -27,6 +27,7 @@ import { SACK_VALUE } from './goldTrain';
 import { abilityOf } from './gunnery';
 import { fileReport, graduate, loadCareer, saveCareer, type BattleReport, type Debriefing } from './career';
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
+import { CTF, flagBattle } from './ctf';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
 import { Package, Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, Map as MapIcon } from 'lucide-react';
 import { soundService } from './services/audio';
@@ -168,8 +169,9 @@ const App: React.FC = () => {
   );
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const fromUrl = URL_PARAMS.get('mode');
-    if (fromUrl === 'basehp' || fromUrl === 'points' || fromUrl === 'flags') return fromUrl;
-    return SAVED_PREFS.gameMode === 'basehp' || SAVED_PREFS.gameMode === 'flags' ? SAVED_PREFS.gameMode : 'points';
+    if (fromUrl === 'basehp' || fromUrl === 'points' || fromUrl === 'flags' || fromUrl === 'ctf') return fromUrl;
+    const saved = SAVED_PREFS.gameMode;
+    return saved === 'basehp' || saved === 'flags' || saved === 'ctf' ? saved : 'points';
   });
   // CPU commander persona. Spectate (the balance harness) pins the by-the-book
   // commander so CPU-vs-CPU efficiency runs stay comparable across sessions.
@@ -1174,6 +1176,7 @@ const App: React.FC = () => {
                   { value: 'points', label: 'Points', title: 'First to 100 points wins' },
                   { value: 'basehp', label: 'Base HP', title: `Breakthroughs damage the enemy base (${BASE_HP} HP)` },
                   { value: 'flags', label: 'Flags', title: 'Nine neutral flags on the field: stand near one to take it at once. Most flags when the four minutes are up wins (a tie goes to overtime)' },
+                  { value: 'ctf', label: 'Capture', title: `Capture the Flag: a man on foot takes the enemy's flag and carries it home. First to ${CTF.wins}, or most when the six minutes are up (a tie goes on until the next one)` },
                 ]} />
                 <Choice label="Armies" compact={compact} testId="doctrine" value={asym ? 'asym' : 'classic'} onPick={v => setAsymPersist(v === 'asym')} options={[
                   { value: 'classic', label: 'Classic', title: 'Both sides field the same army' },
@@ -1640,24 +1643,27 @@ const App: React.FC = () => {
           <ul className="text-stone-400 space-y-1 list-disc pl-3">
             {effGameMode === 'basehp' ? (
               <li><strong className="text-white">Victory:</strong> Break through to damage the enemy base — first base to <span className="text-amber-400">0 HP</span> loses.</li>
-            ) : effGameMode === 'flags' ? (
+            ) : effGameMode === 'ctf' ? <>
+              <li><strong className="text-white">Victory:</strong> Capture the Flag. Bring the enemy's flag to your own stand <span className="text-amber-400">{CTF.wins} times</span>, or more often than they do before the clock runs out. At a tie, the next one wins.</li>
+              <li><strong className="text-white">The flag:</strong> Any man on foot but a mortar crew takes it by <span className="text-amber-400">touching it</span>, and riflemen, flamers, special forces and paras who advance near it go for it by themselves. He turns for home whatever his orders are, a little slower, and into no lift or house; every gun prefers him. If he falls it lies there: his friends can take it on, and <span className="text-amber-400">yours bring it back by touching it</span>; after {CTF.back / 60}s it goes home by itself.</li>
+            </> : effGameMode === 'flags' ? (
               <li><strong className="text-white">Victory:</strong> Stand on a flag, and it is yours. <span className="text-amber-400">Most of the nine</span> when the time is up wins; a tie goes on until somebody leads.</li>
             ) : (
               <li><strong className="text-white">Victory:</strong> First team to <span className="text-amber-400">100 Points</span> wins.</li>
             )}
-            {effGameMode !== 'flags' && <li><strong className="text-white">Scoring:</strong> Units reaching enemy edge {effGameMode === 'basehp' ? 'damage the base' : 'score points'} (Tank: 3, Others: 1).{!activeChallenge && <> Everything counts <span className="text-amber-400">{ESCALATION_TEXT.join(', ')}</span>.</>}</li>}
+            {!flagBattle(effGameMode) && <li><strong className="text-white">Scoring:</strong> Units reaching enemy edge {effGameMode === 'basehp' ? 'damage the base' : 'score points'} (Tank: 3, Others: 1).{!activeChallenge && <> Everything counts <span className="text-amber-400">{ESCALATION_TEXT.join(', ')}</span>.</>}</li>}
             {effCpu !== 'off' && effCpu !== 'easy' && effGameMode !== 'flags' && <li><strong className="text-white">Assaults:</strong> The computer masses its men in one lane and <span className="text-amber-400">tells you which</span>, 8s before they come. Dig in there, or shell the crowd while it gathers.</li>}
-            {!activeChallenge && effGameMode !== 'flags' && <li><strong className="text-white">Counter-offensive:</strong> Every {effGameMode === 'basehp' ? `${COUNTER_STEP} HP your base loses` : `${COUNTER_STEP} points against you`} call up your reserves for free: a <span className="text-amber-400">barrage</span> on whoever stands in your half, then a <span className="text-amber-400">battle group</span> with 12s of rally. Not while you are within {COUNTER_MIN_GAP} of them.</li>}
-            {effGameMode !== 'flags' && <li><strong className="text-white">Match point:</strong> When a side gets {effGameMode === 'basehp' ? 'the enemy base down to 15%' : 'to 85 points'}, the side about to lose makes a <span className="text-amber-400">last stand</span>: a free 12s rally surge.</li>}
+            {!activeChallenge && !flagBattle(effGameMode) && <li><strong className="text-white">Counter-offensive:</strong> Every {effGameMode === 'basehp' ? `${COUNTER_STEP} HP your base loses` : `${COUNTER_STEP} points against you`} call up your reserves for free: a <span className="text-amber-400">barrage</span> on whoever stands in your half, then a <span className="text-amber-400">battle group</span> with 12s of rally. Not while you are within {COUNTER_MIN_GAP} of them.</li>}
+            {!flagBattle(effGameMode) && <li><strong className="text-white">Match point:</strong> When a side gets {effGameMode === 'basehp' ? 'the enemy base down to 15%' : 'to 85 points'}, the side about to lose makes a <span className="text-amber-400">last stand</span>: a free 12s rally surge.</li>}
             <li><strong className="text-white">Resources:</strong> Money generates automatically over time.</li>
             <li><strong className="text-white">Terrain:</strong> Hills provide <span className="text-amber-400">1.3x Range</span> and <span className="text-amber-400">20% Faster Reload</span>.</li>
             <li><strong className="text-white">Cover:</strong> With an enemy near, men on foot get <span className="text-amber-400">behind</span> trees, rocks, wrecks, house corners and your own tanks, on the side away from him.</li>
             {effMapType !== MapType.MOON && <li><strong className="text-white">Fire:</strong> Shells, flamers, napalm and lightning light the woods, and <span className="text-amber-400">the wind carries it on</span> (the arrow at the top says where to). Nobody hides behind a burning tree; rain puts it out, and a tank that rolls through leaves a firebreak.</li>}
-            <li><strong className="text-white">Depots:</strong> Supplies come up to every flag you hold, and your men, jeeps and trucks <span className="text-amber-400">arrive there</span>, one purchase a load, and fight at Rally Horn pace for 10 seconds; the wounded mend there. An enemy beside it shuts it, an enemy flag behind it <span className="text-amber-400">cuts it off</span>, and a hit <span className="text-red-400">blows it up</span> with everybody near it.</li>
+            {!flagBattle(effGameMode) && <li><strong className="text-white">Depots:</strong> Supplies come up to every flag you hold, and your men, jeeps and trucks <span className="text-amber-400">arrive there</span>, one purchase a load, and fight at Rally Horn pace for 10 seconds; the wounded mend there. An enemy beside it shuts it, an enemy flag behind it <span className="text-amber-400">cuts it off</span>, and a hit <span className="text-red-400">blows it up</span> with everybody near it.</li>}
             <li><strong className="text-white">Fuel:</strong> One <span className="text-amber-400">barrel</span> sets off the next. Don't line up beside a dump, unless it is theirs.</li>
             <li><strong className="text-white">Water:</strong> A Tesla bolt and lightning <span className="text-sky-300">run through a river</span> and find everybody who wades in it. In the rain a bolt jumps further as well.</li>
             <li><strong className="text-white">Veterancy:</strong> Kills promote units (3/7/12 kills = ★/★★/★★★): <span className="text-amber-400">+10% dmg, +6% reload, +HP</span> per rank.</li>
-            <li><strong className="text-white">Capture Points:</strong> Hold the center flag uncontested for <span className="text-amber-400">+50% income</span>; the two smaller flank posts add <span className="text-amber-400">+12% each</span>.</li>
+            {!flagBattle(effGameMode) && <li><strong className="text-white">Capture Points:</strong> Hold the center flag uncontested for <span className="text-amber-400">+50% income</span>; the two smaller flank posts add <span className="text-amber-400">+12% each</span>.</li>}
             <li><strong className="text-white">Goldmines:</strong> Two <span className="text-amber-400">gold dig sites</span> on the flanks' mirror diagonal pay <span className="text-amber-400">+25% income each</span> while you hold them — worth a detour, worth a fight.</li>
             <li><strong className="text-white">⚑ Flags mode:</strong> Nine flags replace the income points — <span className="text-amber-400">stand on one to take it</span>. Most flags when the <span className="text-amber-400">4-minute clock</span> runs out wins; a tie goes to overtime, first flag lead ends it.</li>
             <li><strong className="text-white">Gunboat:</strong> Station it on a <span className="text-amber-400">river or channel</span> (click open water when placing) — a tough, long-range gun platform that guards crossings.</li>

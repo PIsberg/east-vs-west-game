@@ -25,6 +25,8 @@ import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
 import { DepotSite } from './Depots';
 import { stateOf, type Depot } from '../depots';
+import { BannerFlag, BannerStand } from './Banners';
+import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
 import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge, helmetGeo } from './Moon';
@@ -76,7 +78,8 @@ interface GameSceneProps {
     capture?: CapturePoint;
     flanks?: CapturePoint[];
     mines?: CapturePoint[]; // goldmines — extra-income capture sites
-    flagGrid?: CapturePoint[]; // Capture the Flag mode's flag grid
+    flagGrid?: CapturePoint[]; // the nine flags of a battle for the flags
+    banners?: Banner[]; // Capture the Flag: the two flags, as far as the viewer can see them (ctf.ts)
     depots?: Depot[]; // the flags as supply depots (depots.ts); empty while they are off
     onUnitClick?: (unit: Unit) => void;
     focusIds?: string[];
@@ -159,6 +162,20 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
         )}
     </>;
 };
+
+// Capture the Flag: the ring round a stand, and the one under a flag that is not on it
+const FlagHome = React.memo(({ x, y, color }: { x: number, y: number, color: string }) => <>
+    <Drape cx={x} cz={y} r0={18} r1={21} y={0.4} segs={40}>
+        <meshBasicMaterial color={color} transparent opacity={0.7} depthWrite={false} toneMapped={false} />
+    </Drape>
+    <BannerStand x={x} y={y} ground={groundAt(x, y)} />
+</>);
+const MARK = new THREE.RingGeometry(8, 10.5, 28).rotateX(-Math.PI / 2);
+const FlagMark = ({ x, y, color }: { x: number, y: number, color: string }) => (
+    <mesh geometry={MARK} position={[x, groundAt(x, y) + 1.2, y]} raycast={() => null}>
+        <meshBasicMaterial color={color} transparent opacity={0.9} depthWrite={false} depthTest={false} toneMapped={false} />
+    </mesh>
+);
 
 const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, y: number, r: number, ownerColor: string, held: boolean, small: boolean }) => {
     const poleH = small ? 40 : 58;
@@ -4311,7 +4328,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -4450,6 +4467,12 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {flagGrid?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
                 {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
                     <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
+
+                {banners?.map(b => <React.Fragment key={`bn${b.team}`}>
+                    <FlagHome x={b.home.x} y={b.home.y} color={teamTint(b.team)} />
+                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={teamTint(b.team)} />
+                    {stateOfBanner(b) !== 'home' && <FlagMark x={b.x} y={b.y} color={teamTint(b.team)} />}
+                </React.Fragment>)}
 
                 <Headquarters team={Team.WEST} stage={hq?.west ?? 0} mapType={mapType} cb={!!cb} />
                 <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />
