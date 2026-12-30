@@ -545,7 +545,6 @@ const MODEL_URL = {
     fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
     gunboat: 'models/gunboat.glb',
-    artillery: 'models/artillery.glb',
     tesla: 'models/tesla.glb',
     bunker: 'models/bunker.glb',
 };
@@ -892,7 +891,7 @@ let WATERS: TerrainObject[] = [], watered: TerrainObject[] | null = null;
 const wadesAt = (x: number, y: number) => WATERS.some(r => Math.abs(y - r.y) < 12 && Math.abs(x - r.x) < (r.width ?? 60) / 2);
 const THROW_MS = 950;     // sim ms a grenade takes him
 // How high up the gun of a man on foot is right now: his rounds leave from there
-const MUZZLE_ALT = new Map<string, number>();
+const MUZZLE_ALT = new Map<string, number>(), MUZZLE_OUT = new Map<string, number>();
 // A sniper gone to ground among the trees: what is left of his side's colour
 const HIDDEN_PAINT = 0.22;
 const REST_MS = 2600;     // stood this long with nothing to do, he takes a knee
@@ -1048,7 +1047,7 @@ const TMP_AT = new THREE.Matrix4();
 const STEEL_COAT = (team: Team): TintRule => ({ materials: ['*'], color: teamTint(team), strength: 0.86, camo: 0.13 });
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
-    useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); }, [m, unit.id]);
+    useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); MUZZLE_OUT.delete(unit.id); }, [m, unit.id]);
     const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
     const fx = getFireFx(unit.type), luck = luckOf(unit.id);
     const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, shot: unit.aimAt, shots: 0 }).current;
@@ -1078,7 +1077,9 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         tip.updateWorldMatrix(true, false);
         flash.matrix.copy(TMP_AT.copy(frame.current.matrixWorld).invert()).multiply(tip.matrixWorld);
         flash.matrixWorldNeedsUpdate = true;
-        MUZZLE_ALT.set(unit.id, tip.matrixWorld.elements[13] - lift(unit.position.x, unit.position.y));
+        const at = tip.matrixWorld.elements;
+        MUZZLE_ALT.set(unit.id, at[13] - lift(unit.position.x, unit.position.y));
+        MUZZLE_OUT.set(unit.id, Math.hypot(at[12] - unit.position.x, at[14] - unit.position.y));
     });
     return (
         <group ref={frame} scale={scale}>
@@ -1303,26 +1304,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                         </group>
                     )
                 }
-                {
-                    unit.type === UnitType.ARTILLERY && (
-                        <group>
-                            {/* Towed gun (GLB), rolled back along its firing line by recoil */}
-                            <group position={[-recoil, 0, 0]}>
-                                <Suspense fallback={null}>
-                                    <StaticModel url={MODEL_URL.artillery} targetLen={42} axis="z" yaw={-Math.PI / 2} tints={emplacementTint(unit.team)} gunNodes={CANNON_GUN} gunYaw={gunYaw} />
-                                </Suspense>
-                            </group>
-                            <GunFrame yaw={gunYaw}>
-                                {firing && (
-                                    <group position={[30, 26, 0]}>
-                                        <MuzzleFlash size={7} />
-                                    </group>
-                                )}
-                            </GunFrame>
-                        </group>
-                    )
-                }
-
                 {
                     unit.type === UnitType.SPECIAL_FORCES && (
                         <Suspense fallback={null}><Trooper unit={unit} role="commando" flash={1.7} /></Suspense>
@@ -2390,6 +2371,8 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
         for (const proj of projectiles) {
             if (proj.isMissile) continue; // rendered as Projectile3D
             if (count >= MAX_PROJECTILE_INSTANCES) break;
+            // The rules start it in the middle of the gun. It is seen from the muzzle on
+            if (proj.sourceUnitId && proj.distanceTraveled < (MUZZLE_OUT.get(proj.sourceUnitId) ?? 0) - 6) continue;
             // Indirect fire LOBS: the shell climbs and falls across its flight,
             // which is the whole reason it out-ranges everything and clears cover.
             // Flat-trajectory rounds keep the old fixed height.
@@ -2532,7 +2515,6 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
 // turret unseated. They used to be two boxes and a tube whatever had died.
 const HULK_PAINT = '#4a4038';
 const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw?: number }>> = {
-    [UnitType.ARTILLERY]: { url: MODEL_URL.artillery, len: 42, axis: 'z', yaw: -Math.PI / 2 },
     [UnitType.APC]: { url: MODEL_URL.apc, len: 42 },
     [UnitType.JEEP]: { url: MODEL_URL.jeep, len: 28 },
     [UnitType.TRANSPORT]: { url: MODEL_URL.truck, len: 40 },

@@ -68,15 +68,18 @@ export const withTeamPaint = (mat: THREE.Material, { color, strength, rim: glow 
                     coat = mix(coat, mix(coat, vec3(dot(coat, vec3(0.34))), 0.45) * 1.35, smoothstep(0.56, 0.6, b) * (1.0 - smoothstep(0.5, 0.54, a)));
                 }
                 #ifdef USE_COLOR_ALPHA
-                    // Tailored (soldier.ts): every vertex says how much of the coat it takes
-                    diffuseColor.rgb = mix(bare, coat, uPaint * vColor.a);
+                    // Tailored (soldier.ts): every vertex says how much
+                    // of the coat it takes. Above 1.5 it is a lamp and takes none (machines.ts)
+                    float lamp = step(1.5, vColor.a);
+                    diffuseColor.rgb = mix(bare, coat, uPaint * vColor.a * (1.0 - lamp));
                 #else
                     diffuseColor.rgb = mix(bare * 1.5, coat, uPaint * (1.0 - 0.8 * rubber));
                 #endif`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);
                 #ifdef USE_COLOR_ALPHA
-                    rim *= 0.3 + 0.7 * vColor.a; // the glow belongs to the coat, not to webbing and rags
+                    totalEmissiveRadiance += bare * lamp * 1.8;
+                    rim *= (0.3 + 0.7 * vColor.a) * (1.0 - lamp); // the glow belongs to the coat, not to webbing and rags
                 #endif
                 totalEmissiveRadiance += mix(uTeam, vec3(1.0), 0.35) * rim * 0.55 * uRim;`);
     };

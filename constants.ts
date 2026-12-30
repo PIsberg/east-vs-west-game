@@ -651,7 +651,7 @@ export interface FireFx {
 
 export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // Heavy bores: the shot is an event
-  [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5 },
+  [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5, out: 30, alt: 30 },
   [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4, out: 31, alt: 13 },
   [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
   [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3 },

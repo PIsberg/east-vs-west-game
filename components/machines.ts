@@ -127,6 +127,20 @@ export class Yard {
         return this;
     }
     tip(joint: string, at: V3) { this.tips.push({ joint, at }); return this; }
+    /** A whole man, small: `hip` is where he sits or what he stands on his legs from, `hands` where they hold on (left, right) */
+    man(joint: string, hip: V3, { look = 'helmet', legs = 'sit', hands, lean = 0 }: { look?: 'helmet' | 'steel' | 'cap'; legs?: 'sit' | 'stand' | 'none'; hands?: [V3, V3]; lean?: number } = {}) {
+        const [x, y, z] = hip, c = Math.cos(lean), s = Math.sin(lean), up = (h: number, f = 0, w = 0): V3 => [x + h * s + f * c, y + h * c - f * s, z + w];
+        this.box(joint, [2.3, 5.4, 3.9], HUE.coat, 1, up(2.9), [0, 0, -lean]).box(joint, [2.6, 1, 4], HUE.web, 0, up(0.7), [0, 0, -lean]).ball(joint, [1.1, 1.3, 1], HUE.skin, 0, up(7.1, 0.2));
+        if (look === 'cap') this.put(joint, new THREE.CylinderGeometry(1.2, 1.25, 0.9, 10), HUE.coat, 1, up(8.2)).box(joint, [1.2, 0.18, 1.7], HUE.coat, 0.8, up(7.9, 1.4));
+        else this.put(joint, new THREE.SphereGeometry(1, 12, 6, 0, PI * 2, 0, PI * 0.55), look === 'helmet' ? HUE.dark : HUE.shade, look === 'helmet' ? 0.2 : 1, up(7.4), [0, 0, -lean - 0.05], [1.5, 1.35, 1.4]);
+        for (const [i, w] of [[0, -1], [1, 1]]) {
+            const hand = hands?.[i] ?? up(1.2, 2.6, w * 1.2), top = up(5, 0, w * 2.3), mid: V3 = [(top[0] + hand[0]) / 2 - 0.3, (top[1] + hand[1]) / 2 - 1.1, (top[2] + hand[2]) / 2 + w * 0.8];
+            this.tube(joint, top, mid, 0.85, 0.7, HUE.coat, 1, 6).tube(joint, mid, hand, 0.7, 0.55, HUE.coat, 1, 6).ball(joint, [0.6, 0.6, 0.6], HUE.skin, 0, hand);
+            const knee: V3 = legs === 'sit' ? [x + 4, y + 0.5, z + w * 1.3] : [x + 0.8, y - 3.8, z + w * 1.2], foot: V3 = legs === 'sit' ? [x + 4.6, y - 3.4, z + w * 1.3] : [x, y - 7.8, z + w * 1.3];
+            if (legs !== 'none') this.tube(joint, [x, y + 0.4, z + w], knee, 1.1, 0.9, HUE.coat, 0.9, 6).tube(joint, knee, foot, 0.9, 0.7, HUE.coat, 0.9, 6).box(joint, [2.2, 0.9, 1.2], HUE.dark, 0, [foot[0] + 0.5, foot[1], foot[2]]);
+        }
+        return this;
+    }
     /** Somebody looking out of a hatch: shoulders, head, helmet. `at` is his collar */
     crew(joint: string, at: V3, look: 'helmet' | 'cap' | 'soft' = 'helmet', k = 1) {
         const [x, y, z] = at, p = (dx: number, dy: number, dz: number): V3 => [x + dx * k, y + dy * k, z + dz * k];
@@ -155,8 +169,10 @@ export interface Duty {
     built: number;              // 0 to 1: a bunker is poured
     charge: number;             // 0 to 1: how far the gun has reloaded
 }
-export interface Sway { spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
-export const atRest = (): Sway => ({ spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+/** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
+export const GLOW = 2;
+export interface Sway { set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
 type Bones = Record<string, THREE.Bone>;
 type Pose = (b: Bones, d: Duty, s: Sway) => void;
 /** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
@@ -192,6 +208,11 @@ export const assemble = (plan: Plan, paint: THREE.Material, depth: THREE.Materia
 /** Wheels, tracks and springs, the same for everything that drives. Then whatever is its own */
 export const run = ({ plan, bones, root }: Machine, d: Duty, s: Sway) => {
     const half = 10;
+    if (bones.SteerL) {
+        // The front wheels show where it wants to go before it gets there
+        s.steer = near(s.steer, THREE.MathUtils.clamp(d.turn / Math.max(d.dt, 0.008) * 0.3 * Math.sign(d.speed || 1), -0.55, 0.55), d.dt * 9);
+        bones.SteerL.rotation.y = bones.SteerR.rotation.y = s.steer;
+    }
     // With a track off it sits on its wheels on that side, and what was the track lies behind it
     root.rotation.x = d.lame && plan.tracks.length ? 0.075 : 0; // to its right
     root.position.y = d.lame && plan.tracks.length ? -0.5 : 0;
@@ -328,9 +349,92 @@ const wreckTank: Wreck = (b, k) => {
     b.Aerial.rotation.set(0.9, 0, 0.7);
 };
 
+// ── Artillery ───────────────────────────────────────────────────────────────
+//
+// Six seconds from one shot to the next, and one sees what they are for: the tube goes
+// up, the shot throws it back half its length, it comes down to be loaded, a shell goes
+// in, up again. A spade digs in behind so that the whole thing stays where it is. The
+// West's crew does all that inside a big box of a turret; the East's stands round a gun
+// that is all barrel.
+
+const howitzer = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat;
+    y.joint('Body', [0, 6, 0]).joint('Spade', [-17.4, 7.5, 0], 'Body').joint('Turret', [W ? -4 : -5, 9.6, 0], 'Body').joint('Gun', [W ? 1.5 : -3, W ? 15.5 : 16, 0], 'Turret').joint('Barrel', [4, W ? 15.5 : 16, 0], 'Gun').joint('Shell', [W ? -2 : -14, W ? 15.5 : 16, 0], 'Gun');
+    const road = W ? [-11.5, -7, -2.5, 2, 6.5, 11] : [-12, -8, -4, 0, 4, 8, 12], r = W ? 2.1 : 1.8, low = r + 1.35;
+    road.forEach((x, i) => y.wheel('Road' + i, [x, low, 9.8], r, 3.2, 'road'));
+    y.wheel('Cog', [15.4, 6.1, 9.8], 2.1, 3, 'cog').wheel('Idler', [-15.6, 5.4, 9.8], 1.9, 3, 'road');
+    for (const s of [1, -1]) y.track(s * 9.8, 4.2, [{ x: -15.6, y: 5.4, r: 2.4 }, { x: 15.4, y: 6.1, r: 2.6 }, { x: road[road.length - 1], y: low, r: r + 0.5 }, { x: road[0], y: low, r: r + 0.5 }]);
+    y.side('Body', [[-17.4, 9.4], [-16, 3.2], [13, 3], [18.4, 7], [W ? 12 : 15, 9.6]], -7.4, 7.4, C, 1).side('Body', [[-17.4, 9.6], [-17.4, 8.7], [15.5, 8.7], [17.6, 8.3], [W ? 11 : 14, 9.8]], -12, 12, C, 1);
+    for (const s of [1, -1]) y.box('Body', [0.5, 1.1, 1.7], HUE.lamp, GLOW, [16.7, 8.9, s * 6.6]).box('Body', [0.7, 0.8, 2.2], HUE.steel, 0, [16.2, 9.4, s * 6.6]).box('Body', [0.4, 0.8, 1.4], HUE.red, 0, [-17.6, 9, s * 10.5]).box('Body', [5, 1.5, 2.6], W ? HUE.olive : C, W ? 0.1 : 0.9, [9, 10.4, s * 10]);
+    y.put('Body', new THREE.CylinderGeometry(1.7, 1.7, 0.5, 12), HUE.shade, 1, [9.5, 9.9, -4]).box('Body', [0.5, 0.7, 2.2], HUE.glass, 0, [11.4, 9.7, -4]);
+    for (const x of [6, 7.4, 8.8]) y.box('Body', [0.8, 0.5, 6], HUE.dark, 0, [x, 9.9, 3.5]);
+    // The spade: folded up behind it on the road
+    y.box('Spade', [1, 7.6, 15], HUE.steel, 0.25, [-18.4, 11, 0]).box('Spade', [2.2, 0.9, 15], HUE.bright, 0, [-18.4, 15, 0]);
+    for (const s of [1, -1]) y.box('Spade', [2.4, 6, 0.8], C, 0.9, [-18, 10, s * 5]);
+    const T = 'Turret', end = W ? 34 : 38, h = W ? 15.5 : 16;
+    if (W) {
+        const out: [number, number][] = [[3.4, 6], [0, 9.6], [-14, 9.6], [-14, -9.6], [0, -9.6], [3.4, -6]];
+        y.put(T, new THREE.CylinderGeometry(7.6, 7.8, 0.9, 20), HUE.dark, 0.2, [-4, 9.9, 0]).slab(T, 10.3, out, 17, out.map(([x, z]) => [x * 0.98 - 0.2, z * 0.98]), C, 1).slab(T, 17, out.map(([x, z]) => [x * 0.98 - 0.2, z * 0.98]), 20.2, out.map(([x, z]) => [x * 0.8 - 2, z * 0.76]), C, 1);
+        // Doors, a stowage box each side, tubes for smoke, the net on the roof
+        y.box(T, [0.4, 7, 6.4], HUE.shade, 1, [-14.2, 14, 0]).box(T, [0.5, 1, 0.5], HUE.steel, 0, [-14.5, 14, 2.2]);
+        for (const s of [1, -1]) { y.box(T, [6, 3.4, 1.2], HUE.shade, 1, [-8.4, 14.4, s * 10]); for (let i = 0; i < 3; i++) y.tube(T, [-0.6 - i * 1.3, 17, s * 8.8], [0.4 - i * 1.3, 18.2, s * 10], 0.5, 0.5, HUE.steel, 0, 7); }
+        y.tube(T, [-12.2, 20.6, -5], [-12.2, 20.6, 5], 1.1, 1.1, HUE.canvas, 0.1, 9);
+        y.box('Gun', [4, 4.6, 5.2], C, 1, [3.6, h, 0]).box('Gun', [2, 3.4, 3.4], HUE.steel, 0.2, [6, h, 0]).tube('Gun', [4, h + 1.9, 0], [13, h + 1.9, 0], 0.75, 0.75, HUE.steel, 0.2, 8);
+        const cx = -5, cz = 3.4, roof = 20.2;
+        y.put(T, new THREE.CylinderGeometry(2.4, 2.6, 0.9, 14, 1, true), HUE.shade, 1, [cx, roof + 0.3, cz]).put(T, new THREE.CylinderGeometry(2, 2, 0.1, 12), '#0a0a0a', 0, [cx, roof + 0.2, cz]);
+        y.joint('Crew', [cx, roof + 3.1, cz], T).crew('Crew', [cx, roof + 3.1, cz]).joint('Lid', [cx - 2.3, roof + 0.8, cz], T).put('Lid', new THREE.CylinderGeometry(2.2, 2.2, 0.4, 12), HUE.shade, 1, [cx, roof + 1, cz]);
+        y.joint('Aerial', [-11, 19.6, -6], T).tube('Aerial', [-11, 19.6, -6], [-11, 32, -6], 0.16, 0.06, HUE.dark, 0, 4);
+    } else {
+        // A turntable, a cradle, a shield, and a gun on it that is longer than all the rest
+        y.put(T, new THREE.CylinderGeometry(9.4, 9.6, 0.8, 22), HUE.shade, 1, [-5, 10, 0]).put(T, new THREE.CylinderGeometry(5, 6, 2.4, 16), HUE.steel, 0.4, [-3, 11.4, 0]);
+        for (const s of [1, -1]) y.side(T, [[-6, 10.4], [0.5, 10.4], [-1.6, 18], [-4.6, 18]], s * 2.6, s * 3.6, C, 1).loft(T, [[3, 11, s * 2.8], [2, 11, s * 8.6], [0.4, 18, s * 7.4], [1.4, 19.6, s * 2.8]], [[2.4, 11, s * 2.8], [1.4, 11, s * 8.6], [-0.2, 18, s * 7.4], [0.8, 19.6, s * 2.8]], C, 1);
+        y.box('Gun', [13, 3.4, 4], C, 1, [-3, h - 0.4, 0]).tube('Gun', [-8, h + 2.2, 0], [9, h + 2.2, 0], 0.9, 0.9, HUE.steel, 0.2, 8).box('Barrel', [3.4, 3.4, 3.4], HUE.steel, 0, [-9.4, h, 0]);
+        // Two at the gun: one lays it, one feeds it
+        y.joint('Crew', [-6, 14.2, -5.4], T).man('Crew', [-6, 14.2, -5.4], { look: 'steel', hands: [[-2.6, 16.6, -4.4], [-2.6, 15, -3.8]] }).box(T, [2.4, 0.6, 2.6], HUE.steel, 0, [-6.4, 13.6, -5.4]).box(T, [0.5, 3.4, 0.5], HUE.steel, 0, [-6.4, 12, -5.4]).tube(T, [-3.4, 16, -4.6], [-1.6, 16, -4.6], 0.5, 0.7, HUE.dark, 0, 7);
+        y.joint('Loader', [-12.4, 18.2, 3.6], T).man('Loader', [-12.4, 18.2, 3.6], { look: 'steel', legs: 'stand', lean: 0.18, hands: [[-10.6, 17.2, 0.9], [-12.6, 17, 1]] });
+        for (let i = 0; i < 4; i++) y.tube(T, [-9 - i * 1.5, 10.6, 7.6 - i * 0.7], [-9 - i * 1.5, 15.2, 7.6 - i * 0.7], 0.65, 0.65, HUE.gold, 0, 8).tube(T, [-9 - i * 1.5, 15.2, 7.6 - i * 0.7], [-9 - i * 1.5, 16.8, 7.6 - i * 0.7], 0.65, 0.12, HUE.steel, 0, 8);
+    }
+    y.tube('Barrel', [4, h, 0], [end - 3, h, 0], 1.45, 1.05, HUE.shade, 0.8, 12).tube('Barrel', [7, h, 0], [W ? 17 : 14, h, 0], 1.8, 1.65, C, 1, 12).tube('Barrel', [W ? 19 : 20, h, 0], [W ? 24 : 21, h, 0], W ? 2.1 : 1.5, W ? 2.1 : 1.5, C, 0.9, 12);
+    y.box('Barrel', [4.4, 2.4, 4], HUE.steel, 0.1, [end - 2.2, h, 0]).box('Barrel', [0.8, 2.8, 4.8], HUE.dark, 0, [end - 1.4, h, 0]).box('Barrel', [0.8, 2.8, 4.8], HUE.dark, 0, [end - 3.4, h, 0]).tube('Barrel', [end, h, 0], [end + 0.2, h, 0], 0.9, 0.9, '#050505', 0, 10);
+    y.tip('Barrel', [end + 0.6, h, 0]);
+    const sx = W ? -2 : -14;
+    y.tube('Shell', [sx - 2.4, h, 0], [sx + 1.6, h, 0], 0.95, 0.95, HUE.gold, 0, 9).tube('Shell', [sx + 1.6, h, 0], [sx + 3.8, h, 0], 0.95, 0.15, HUE.steel, 0, 9);
+};
+const LOADS = [600, 1500, 3300, 4700]; // sim ms after the shot: the tube goes down, is down, goes up, is up
+const poseHowitzer: Pose = (b, d, s) => {
+    if (d.shot < 100) s.set = 1; // whoever fires is set up, however fast that went
+    s.set = near(s.set, d.shot < 9000 && Math.abs(d.speed) < 5 ? 1 : 0, d.dt * 1.6);
+    const down = smooth(LOADS[0], LOADS[1], d.shot) * (1 - smooth(LOADS[2], LOADS[3], d.shot)), k = kick(d.shot, 420);
+    b.Turret.rotation.y = d.yaw;
+    b.Gun.rotation.z = 0.07 + s.set * (0.6 - 0.44 * down);
+    b.Barrel.position.x = (b.Barrel.userData.x ??= b.Barrel.position.x) - 7.5 * k;
+    b.Body.position.x = -1.8 * kick(d.shot, 700) * Math.cos(d.yaw);
+    b.Spade.rotation.z = 2.55 * smooth(0, 1, s.set);
+    // The shell: on the tray while the tube is down, then in with it
+    const feed = smooth(LOADS[1] + 200, LOADS[2] - 300, d.shot), seen = d.shot > LOADS[1] - 200 && d.shot < LOADS[2] - 250;
+    b.Shell.scale.setScalar(seen ? 1 : 1e-3);
+    b.Shell.position.x = (b.Shell.userData.x ??= b.Shell.position.x) + (b.Loader ? 7 : 5) * feed;
+    if (b.Loader) {
+        // He fetches it, shoves it in, and holds his ears while the other one pulls the cord
+        const fetch = smooth(700, 1100, d.shot) * (1 - smooth(LOADS[1] - 300, LOADS[1], d.shot));
+        b.Loader.position.x = (b.Loader.userData.x ??= b.Loader.position.x) + 4 * feed * (1 - smooth(LOADS[2], LOADS[2] + 500, d.shot)) - 0.8 * k;
+        b.Loader.rotation.set(0, -1.9 * fetch, -0.3 * fetch - 0.25 * feed * (1 - smooth(LOADS[2], LOADS[2] + 500, d.shot)));
+        b.Crew.rotation.z = -0.16 * k;
+    } else { d.alert = d.shot < 9000; hatch(b, d, s); } // he does not look out between two shots
+    if (b.Aerial) whip(b.Aerial, d, s, d.luck * 9);
+};
+const wreckHowitzer: Wreck = (b, k) => {
+    b.Turret.rotation.set(-0.12, k * 5 - 2.5, 0.1); b.Turret.position.y += 0.6;
+    b.Gun.rotation.z = -0.22; b.Barrel.position.x -= 3; b.Shell.scale.setScalar(1e-3); b.Spade.rotation.z = 1.4;
+    for (const n of ['Crew', 'Loader']) b[n]?.scale.setScalar(1e-3);
+    if (b.Lid) b.Lid.rotation.z = 2.2;
+    b.Aerial?.rotation.set(0.8, 0, 0.8);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
+    ARTILLERY: { build: howitzer, pose: poseHowitzer, wreck: wreckHowitzer, springs: 1.7 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
