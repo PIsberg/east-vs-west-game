@@ -8,7 +8,7 @@ import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect 
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { SIM_MS_PER_TICK, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
-import { FireLayer, Flame } from './FireFx';
+import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { leanRig } from './rig';
 import { GRIP, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
@@ -924,7 +924,6 @@ const TANK_SCALE = 2.7;
 // Role accents: the soldier model's 'Grey' vest material takes a per-role
 // color so specialists stay readable while 'Swat' (body) carries the team.
 const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
-    [UnitType.FLAMETHROWER]: '#ea580c', // burn orange
     [UnitType.MEDIC]: '#f8fafc',        // white
     [UnitType.ENGINEER]: '#facc15',     // hi-vis yellow
     [UnitType.MORTAR]: '#78350f',       // powder brown
@@ -1033,7 +1032,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer' };
 // The commando stands head and shoulders above the rest
 const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
 const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
@@ -1050,7 +1049,7 @@ const MUZZLE_ALT = new Map<string, number>();
 // A sniper gone to ground among the trees: what is left of his side's colour
 const HIDDEN_PAINT = 0.22;
 const REST_MS = 2600;     // stood this long with nothing to do, he takes a knee
-const Trooper = ({ unit, role, flash, flashColor }: { unit: Unit, role: Role, flash: number, flashColor?: string }) => {
+const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role, flash?: number, flashColor?: string }) => {
     const scale = TROOPER_SCALE(unit.type);
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
     const man = trooper(scene, animations, role, unit.team === Team.WEST ? 'W' : 'E', GROUND);
@@ -1060,6 +1059,17 @@ const Trooper = ({ unit, role, flash, flashColor }: { unit: Unit, role: Role, fl
     const { actions } = useAnimations(man.clips, group);
     const barrels = useMemo(() => man.spins ? obj.getObjectByName('Spin') : undefined, [obj, man]);
     const luck = luckOf(unit.id);
+    // The hose of a flamethrower, and the little flame at its end that never goes out
+    const jet = useRef<Jet | null>(null);
+    useEffect(() => {
+        const gun = man.nozzle && obj.getObjectByName('Gun');
+        if (!gun) return;
+        const tip = new THREE.Object3D();
+        tip.position.set(...man.nozzle!);
+        gun.add(tip);
+        const j = jet.current = openJet(tip), out = burnAt(tip, 1);
+        return () => { out(); closeJet(j); jet.current = null; tip.removeFromParent(); };
+    }, [obj, man]);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
     const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW });
@@ -1098,7 +1108,7 @@ const Trooper = ({ unit, role, flash, flashColor }: { unit: Unit, role: Role, fl
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
         if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
-        if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw') actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + 420; }
+        if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + 420; }
         if (m.bolt && SIM_NOW > m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
         // Gone to ground among the trees, his side's colour drains out of him
         if (unit.camouflaged ? m.paint > HIDDEN_PAINT : m.paint < 1) {
@@ -1130,11 +1140,16 @@ const Trooper = ({ unit, role, flash, flashColor }: { unit: Unit, role: Role, fl
             barrels.rotation.z += Math.min(m.spin * dt, 0.9);
             muzzle.current.visible = pours && (SIM_NOW + luck * 400) % 90 < 62;
         }
+        if (jet.current) {
+            // Open while he hits something. Then the pressure goes, and the last of it falls at his feet
+            const pours = unit.aimAt !== undefined && SIM_NOW - unit.aimAt < 300, far = Math.max(26, unit.aimFar ?? 60);
+            jet.current.reach = pours ? far : jet.current.reach > 12 ? jet.current.reach - dt * 260 : 0;
+        }
     });
     return (
         <group ref={tilt}>
             <group ref={group} rotation={[0, Math.PI / 2, 0]} scale={scale}><primitive object={obj} /></group>
-            <group ref={muzzle} visible={false}><MuzzleFlash size={flash} color={flashColor} /></group>
+            <group ref={muzzle} visible={false}>{!man.nozzle && <MuzzleFlash size={flash} color={flashColor} />}</group>
             {man.glass.Stand && <sprite ref={glint} visible={false} material={glintMaterial()} />}
         </group>
     );
@@ -1231,7 +1246,7 @@ const altitudeOf = (unit: Unit): number => {
 // Units whose looks change only when something happens to them. All the others
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
-    UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
+    UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
     UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC,
 ]);
 let restless = 0;
@@ -1597,26 +1612,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                     )
                 }
 
-                {/* FLAMETHROWER — soldier body with fuel tank and flame nozzle */}
-                {unit.type === UnitType.FLAMETHROWER && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <InfantryModel unit={unit} />
-                        </Suspense>
-                        {/* Fuel tank on the back */}
-                        <mesh position={[-4, 10, 0]} castShadow>
-                            <cylinderGeometry args={[2.5, 2.5, 10]} />
-                            <meshStandardMaterial color="#b45309" />
-                        </mesh>
-                        {/* Pilot flame at the muzzle */}
-                        <mesh position={[10, 12, 1]} scale={1 + 0.3 * Math.sin(Date.now() * 0.03)}>
-                            <sphereGeometry args={[0.8, 6, 6]} />
-                            <meshBasicMaterial color={Math.floor(Date.now() / 120) % 2 === 0 ? '#f97316' : '#fbbf24'} toneMapped={false} />
-                        </mesh>
-                        {/* Flame burst when attacking (emissive, blooms) */}
-                        {firing && <Flame position={[12, 11, 1]} size={7} jet={58} />}
-                    </group>
-                )}
+                {unit.type === UnitType.FLAMETHROWER && <Suspense fallback={null}><Trooper unit={unit} role="flamer" /></Suspense>}
 
                 {/* MEDIC — soldier with green cross on helmet */}
                 {unit.type === UnitType.MEDIC && (

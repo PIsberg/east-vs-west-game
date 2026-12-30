@@ -48,7 +48,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   // A held house, while there are houses: clear() makes the ground a bare plain
   out.house = await p.evaluate(async () => {
     const d = () => __ewDebug, tell = async () => { await new Promise(r => setTimeout(r, 200)); go(1); };
-    d().stance('WEST', 'hold'); d().stance('EAST', 'hold'); await tell();
+    d().stance('WEST', 'hold'); d().stance('EAST', 'hold');
+    for (let i = 0; i < 50 && !d().buildings?.length; i++) await tell(); // the first snapshot, late on a busy machine
     const h = d().buildings[0], at = () => d().buildings.find(b => b.x === h.x && b.y === h.y);
     put('EAST', 'SOLDIER', h.x + 30, h.y); put('EAST', 'SOLDIER', h.x + 32, h.y + 6);
     go(90); await tell();

@@ -11,29 +11,47 @@ import { FIREBALL_LIFE } from '../constants';
 // quads whose fragment shader grows the flame out of scrolling noise, so the
 // whole battlefield's fire costs ONE draw call however much of it is alight.
 //
-// Two ways in:
+// Three ways in:
 //   <Flame/>              an anchor. Mount it anywhere in the scene graph
 //                         (roofline, wreck, treetop) and that spot burns.
+//   openJet(nozzle)       burning fuel out of a hose.
 //   Particle.isFireball   a one-shot blast, spawned by the engine.
 
-interface FlameAnchor { obj: THREE.Object3D; size: number; seed: number; jet: number }
+interface FlameAnchor { obj: THREE.Object3D; size: number; seed: number }
 const ANCHORS = new Set<FlameAnchor>();
 let anchorSeq = 0;
 
-// jet > 0 turns the anchor into a flamethrower stream of that length, blown
-// along the anchor's local +X.
-export const Flame = ({ size = 10, jet = 0, position }: { size?: number, jet?: number, position?: [number, number, number] }) => {
+/** Sets fire to a spot that moves with `obj`. Returns what puts it out. */
+export const burnAt = (obj: THREE.Object3D, size: number) => {
+    const a: FlameAnchor = { obj, size, seed: (anchorSeq++ * 0.618034) % 1 };
+    ANCHORS.add(a);
+    return () => { ANCHORS.delete(a); };
+};
+export const Flame = ({ size = 10, position }: { size?: number, position?: [number, number, number] }) => {
     const ref = useRef<THREE.Group>(null!);
-    useEffect(() => {
-        const a: FlameAnchor = { obj: ref.current, size, jet, seed: (anchorSeq++ * 0.618034) % 1 };
-        ANCHORS.add(a);
-        return () => { ANCHORS.delete(a); };
-    }, [size, jet]);
+    useEffect(() => burnAt(ref.current, size), [size]);
     return <group ref={ref} position={position} />;
 };
 
+// A flamethrower throws burning liquid. Each gush leaves the nozzle where the nozzle
+// is at that moment and flies on by itself, so a lance that sweeps draws a whip, and
+// the last of it still arrives after the valve is shut. It is a streak at first and
+// a rolling ball where it lands.
+interface Gush { at: number; from: THREE.Vector3; way: THREE.Vector3; seed: number }
+export interface Jet {
+    nozzle: THREE.Object3D;     // its +Z is where it points
+    /** How far the fuel gets, in field pixels. 0: shut. Whoever holds the hose writes it every frame */
+    reach: number;
+    gushes: Gush[]; last: number; shut: boolean;
+}
+const JETS = new Set<Jet>();
+const JET_RATE = 34, JET_SPEED = 215, JET_SPLASH = 0.3; // gushes a second, pixels a second, seconds it burns on the ground
+export const openJet = (nozzle: THREE.Object3D): Jet => { const j: Jet = { nozzle, reach: 0, gushes: [], last: 0, shut: false }; JETS.add(j); return j; };
+/** What is in the air still comes down */
+export const closeJet = (j: Jet) => { j.reach = 0; j.shut = true; };
+
 const KIND_FLAME = 0, KIND_BALL = 1, KIND_GLOW = 2;
-const MAX_FIRE = 512;
+const MAX_FIRE = 1024;
 
 const fireMaterial = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 } },
@@ -47,7 +65,7 @@ const fireMaterial = new THREE.ShaderMaterial({
     blendDst: THREE.OneMinusSrcAlphaFactor,
     toneMapped: false,
     vertexShader: /* glsl */`
-        attribute vec4 aData; // kind, progress/intensity, seed, unused
+        attribute vec4 aData; // kind, progress/intensity, seed, width if it is a streak
         varying vec2 vUv;
         varying vec4 vData;
         void main() {
@@ -56,8 +74,17 @@ const fireMaterial = new THREE.ShaderMaterial({
             vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
             float s = length(instanceMatrix[0].xyz);
             vec2 q = position.xy;
-            if (aData.x < 0.5) q.y += 0.40; // a flame stands on its origin
-            mv.xy += q * s;
+            if (aData.w > 0.0) {
+                // Drawn out along its flight, which is the first column. Seen end on it is round
+                vec2 a = (modelViewMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xy;
+                float l = length(a);
+                a = l > 0.001 ? a / l : vec2(1.0, 0.0);
+                mv.xy += a * q.x * max(l, aData.w) + vec2(-a.y, a.x) * q.y * aData.w;
+                s = aData.w;
+            } else {
+                if (aData.x < 0.5) q.y += 0.40; // a flame stands on its origin
+                mv.xy += q * s;
+            }
             vec4 clip = projectionMatrix * mv;
             // Test depth a little nearer than the quad really is, so a flame does
             // not get sliced in half by the roof or hull it is burning on.
@@ -147,6 +174,7 @@ export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x
     }, []);
     useEffect(() => () => geo.dispose(), [geo]);
     const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), x: new THREE.Vector3() }), []);
+    useEffect(() => () => { JETS.clear(); }, []); // the clock of the next battle starts at nought
 
     useFrame(({ clock }) => {
         const mesh = ref.current;
@@ -176,19 +204,45 @@ export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x
             if (flash > 0) put(p.position.x, (p.alt ?? 8) + p.size * 0.3 + lift(p.position.x, p.position.y, p.alt ?? 8), p.position.y, p.size * 6.5, KIND_GLOW, 1.2 * flash * flash, 0);
         }
 
+        const streak = (p: THREE.Vector3, along: THREE.Vector3, long: number, wide: number, progress: number, seed: number) => {
+            if (n >= MAX_FIRE) return;
+            const l = along.length() || 1;
+            tmp.m.identity().setPosition(p);
+            tmp.m.elements[0] = along.x / l * long; tmp.m.elements[1] = along.y / l * long; tmp.m.elements[2] = along.z / l * long;
+            mesh.setMatrixAt(n, tmp.m);
+            data.setXYZW(n, KIND_BALL, progress, seed, wide);
+            n++;
+        };
+        for (const j of JETS) {
+            const e = j.nozzle.matrixWorld.elements;
+            if (j.reach > 0) {
+                // As many as are due since the last picture, each with its own age
+                j.last = Math.max(j.last, time - 0.12);
+                const level = Math.hypot(e[8], e[10]) || 1;
+                for (; j.last < time; j.last += 1 / JET_RATE) {
+                    const far = j.reach * (0.94 + 0.12 * Math.random()), aside = (Math.random() - 0.5) * 0.09;
+                    const dx = (e[8] - e[10] * aside) / level * far, dz = (e[10] + e[8] * aside) / level * far;
+                    const from = new THREE.Vector3(e[12], e[13], e[14]);
+                    j.gushes.push({ at: j.last, from, way: new THREE.Vector3(dx, 5 + lift(from.x + dx, from.z + dz, 5) - from.y, dz), seed: Math.random() });
+                }
+                put(e[12], e[13], e[14], 18, KIND_GLOW, 0.22, 0);
+                put(e[12] + e[8] / level * j.reach * 0.8, e[13], e[14] + e[10] / level * j.reach * 0.8, 70, KIND_GLOW, 0.26 + 0.06 * Math.sin(time * 23), 0);
+            } else j.last = time;
+            j.gushes = j.gushes.filter(g => {
+                const far = Math.hypot(g.way.x, g.way.z), fly = far / JET_SPEED, k = (time - g.at) / fly, burn = (time - g.at - fly) / JET_SPLASH;
+                if (burn >= 1 || k < 0) return burn < 1;
+                const u = Math.min(1, k), sag = far * 0.07;
+                tmp.p.copy(g.from).addScaledVector(g.way, u); tmp.p.y += sag * 4 * u * (1 - u);
+                tmp.x.copy(g.way); tmp.x.y += sag * 4 * (1 - 2 * u);
+                if (burn < 0) { const wide = (3.2 + 12 * Math.pow(u, 1.25)) * (0.75 + 0.5 * g.seed); streak(tmp.p, tmp.x, Math.max(16, wide * 1.45), wide, 0.2 + 0.3 * u + 0.12 * g.seed, g.seed); }
+                else { tmp.p.y += 9 * burn; const wide = (15.2 + 9 * burn) * (0.75 + 0.5 * g.seed); streak(tmp.p, tmp.x, wide * (1.45 - 0.45 * burn), wide, 0.5 + 0.12 * g.seed + 0.36 * burn, g.seed); }
+                return true;
+            });
+            if (j.shut && !j.gushes.length) JETS.delete(j);
+        }
+
         for (const a of ANCHORS) {
             const e = a.obj.matrixWorld.elements;
-            if (a.jet > 0) {
-                // Flamethrower: five overlapping balls blown down the stream
-                tmp.x.set(e[0], e[1], e[2]).normalize();
-                for (let i = 0; i < 5; i++) {
-                    const k = (time * 2.1 + a.seed + i / 5) % 1;
-                    const d = k * a.jet;
-                    put(e[12] + tmp.x.x * d, e[13] + tmp.x.y * d + k * 3, e[14] + tmp.x.z * d,
-                        a.size * (0.5 + k * 2.1), KIND_BALL, 0.12 + k * 0.6, (a.seed + i * 0.37) % 1);
-                }
-                continue;
-            }
             put(e[12], e[13], e[14], a.size * 2.2, KIND_FLAME, 0, a.seed);
             put(e[12] + a.size * 0.32, e[13], e[14] + a.size * 0.2, a.size * 1.5, KIND_FLAME, 0, (a.seed + 0.41) % 1);
         }
@@ -214,5 +268,5 @@ export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x
         data.needsUpdate = true;
     });
 
-    return <instancedMesh ref={ref} args={[geo, fireMaterial, MAX_FIRE]} frustumCulled={false} renderOrder={5} />;
+    return <instancedMesh ref={ref} name="fire" args={[geo, fireMaterial, MAX_FIRE]} frustumCulled={false} renderOrder={5} />;
 };

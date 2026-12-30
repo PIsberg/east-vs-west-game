@@ -6566,7 +6566,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 });
               }
             });
-            if (fired) { pointGun(unit, Math.atan2(jet.y - unit.position.y, jet.x - unit.position.x)); soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
+            if (fired) { pointGun(unit, Math.atan2(jet.y - unit.position.y, jet.x - unit.position.x)); unit.aimFar = Math.hypot(jet.x - unit.position.x, jet.y - unit.position.y); soundService.playFlameSound(unit.position.x); unit.attackCooldown = Math.round(config.attackSpeed * vetReload); }
           } else if (unit.type === UnitType.ENGINEER) {
             // Defuse the nearest enemy mine in detection range (mines don't trigger on engineers)
             const mine = unitsRef.current.find(m =>
@@ -7644,6 +7644,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           velocity: { x: (Math.random() - 0.5) * 0.8, y: (Math.random() - 0.5) * 0.6 }, drag: 0.92,
           life: 30 + Math.random() * 16, color: k % 2 ? '#8a7a58' : '#b9a476', size: 2 + Math.random() * 2, alt: 1.5, altVel: 0.1,
         });
+        // What was left in the tanks on his back. For the eye: it burns nobody
+        if (u.type === UnitType.FLAMETHROWER) { fireball(u.position.x, u.position.y, 9, 9); soundService.playFlameSound(u.position.x); }
       }
 
       // Corpse / wreck left on the battlefield

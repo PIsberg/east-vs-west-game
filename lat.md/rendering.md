@@ -37,6 +37,9 @@ All fire is one instanced layer, `FireLayer` in `components/FireFx.tsx`. A
 `<Flame/>` anchor makes a spot burn; an `isFireball` particle is a one-shot
 blast pushed by the engine's `fireball()` helper.
 
+A flamethrower holds a `Jet` (`openJet`): each gush of fuel flies on from where the nozzle was, drawn as a quad
+stretched along its flight.
+
 `GradeEffect` restores the tone curve that `<EffectComposer>` removes by forcing
 `NoToneMapping`. Glowing materials push colour past 1.0 so bloom and the filmic
 shoulder pick them up.

@@ -15,6 +15,8 @@
  *     rules say he is hidden, or stands up to die.
  *   - A commando whose barrels stand still while he fires, whose rounds
  *     leave one at a time, or who comes to attention before he falls.
+ *   - A flamer whose stream falls short of the man he burns, goes on after the last one is
+ *     dead, or whose hose hangs in the air.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -158,6 +160,28 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const before = new Set(bodies()); // the ones who fell earlier
     __ewDebug.kill('WEST');
     await until(() => { const g = bodies().find(o => !before.has(o)); if (g) r.dip.push(dip(g)); return !!g; }, 4000);
+    await clear();
+
+    // The flamer: a stream as long as it is far to whoever he burns, out of a hose that hangs together
+    __ewDebug.spawn('WEST', 'FLAMETHROWER', 250, 312);
+    const fl = await until(() => men('WEST')[0] && bone(men('WEST')[0].id, 'Gun') && men('WEST')[0].id, 5000);
+    const fire = __ewScene.getObjectByName('fire');
+    // Streaks have a width of their own; how far ahead of him is the farthest?
+    const far = () => { const M = fire.instanceMatrix.array, D = fire.geometry.getAttribute('aData').array, x0 = at(hull(fl))[0]; let most = 0; for (let i = 0; i < fire.count; i++) if (D[i * 4 + 3] > 0) most = Math.max(most, M[i * 16 + 12] - x0); return most; };
+    await until(() => /Stand|Kneel/.test(clip(fl)), 5000);
+    r.stream = [far()];
+    __ewDebug.spawn('EAST', 'TRANSPORT', 338, 312); // 88 away, he reaches 100
+    r.pours = !!await until(() => /Fire$/.test(clip(fl)), 15000);
+    let most = 0;
+    await until(() => { most = Math.max(most, far()); return most > 80; }, 8000);
+    r.stream.push(most);
+    grip(fl, 'Pour');
+    r.hose = +apart(at(bone(fl, 'Link14')), at(bone(fl, 'Gun'))).toFixed(1);
+    __ewDebug.kill('EAST');
+    r.stream.push(await until(() => far() === 0 && 'dry', 12000));
+    const bangs = __ewDebug.fxStats.fireballs;
+    __ewDebug.kill('WEST');
+    r.bang = !!await until(() => __ewDebug.fxStats.fireballs > bangs, 5000);
     return r;
   });
   check(!out.frozen.length, 'slides over the field in a frozen pose: ' + out.frozen.join(' | '));
@@ -176,6 +200,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.hip && out.spin[0] < 0.02 && out.spin[1] > 0.2, 'the barrels do not turn with the shooting: ' + out.spin);
   check(out.string >= 3, 'a minigun that fires single rounds: ' + out.string);
   check(out.dip.length === 2 && out.dip[1] > -0.45, 'comes to attention before he falls: ' + out.dip);
+  check(out.pours && out.stream[0] === 0 && out.stream[1] > 80 && out.stream[1] < 115, 'the flamer\'s stream does not reach the man he burns: ' + out.stream);
+  check(out.stream[2] === 'dry', 'the flamer goes on pouring when nobody is left');
+  check(out.hose < 3.4, 'the hose ends in the air, ' + out.hose + ' from the lance');
+  check(out.bang, 'nothing happens to the tanks on his back');
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   console.log(JSON.stringify(out));

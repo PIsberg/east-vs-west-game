@@ -45,6 +45,8 @@ export interface Trooper extends Rig {
     glass: Record<string, V3>;
     /** Something on his gun spins, and it fires a stream rather than shots */
     spins: boolean;
+    /** What comes out of it is fire: where the nozzle is, in the frame of the bone 'Gun' */
+    nozzle?: V3;
     /** What his hands do after a shot, by the clip he is in: the name of one that is laid over it */
     work: Record<string, string>;
     /** Where the round leaves the gun, per clip */
@@ -141,6 +143,8 @@ export interface Outfit {
     gun: (t: Tailor, side: Side) => void;
     /** Where the round leaves the gun */
     bore: V3;
+    /** It throws fire, not rounds */
+    burns?: boolean;
     /** The front of the scope, if there is one */
     glass?: V3;
     drill: Record<string, Drill>;
@@ -419,7 +423,7 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
         ...(back ? [new THREE.VectorKeyframeTrack('Gun.position', [0, span * 0.2, span], [0, 0, 0, 0, 0, -back / 100, 0, 0, 0])] : []),
     ], THREE.AdditiveAnimationBlendMode);
     out.push(jolt('Kick', 0.17, [-0.075, 0, 0.01], 0.035), jolt('Flinch', 0.34, [0.26, 0.3, -0.12], 0));
-    return { scene, clips: out, muzzle, pace, ease, work, glass, flat, spins: !!outfit.spin, pick: outfit.pick ?? footSoldier };
+    return { scene, clips: out, muzzle, pace, ease, work, glass, flat, spins: !!outfit.spin, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
 };
 
 // ── Who carries what ────────────────────────────────────────────────────────
@@ -734,7 +738,99 @@ const COMMANDO: Outfit = {
     },
 };
 
-export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO } satisfies Record<string, Outfit>;
+// ── The flamer ──────────────────────────────────────────────────────────────
+//
+// He has to get close, so he walks into rifle fire dressed for his own: a heat suit
+// with a pane of glass for the West, a rubber mask under the helmet for the East,
+// leather over all of it. Two tanks on his back, a hose, and a lance he holds low
+// and sweeps like a man who waters a garden.
+
+const BURN = { tank: '#c14d0e', band: '#e8dcc0', leather: '#56381f', rubber: '#242220', glass: '#31404a', valve: '#c22418' };
+const flamer = (t: Tailor, side: Side, ground: Ground) => {
+    const round = (r0: number, r1: number, h: number, seg = 14, open = false) => new THREE.CylinderGeometry(r1, r0, h, seg, 1, open);
+    if (ground === 'vac') helmet(t, side, ground);
+    else if (side === 'W') {
+        // The hood, down over his shoulders, and the pane he looks through
+        t.put('Head', new THREE.SphereGeometry(1, 14, 8, 0, PI * 2, 0, PI * 0.6), HUE.cloth, 0.9, [0, 1.692, -0.008], [0.04, 0, 0], [0.136, 0.166, 0.152])
+            .put('Head', round(0.136, 0.128, 0.12, 14, true), HUE.cloth, 0.9, [0, 1.592, -0.002])
+            .put('Chest', round(0.225, 0.128, 0.1, 14, true), HUE.cloth, 0.75, [0, 1.512, -0.012], [0, 0, 0], [1, 1, 0.78])
+            .box('Head', [0.186, 0.112, 0.05], HUE.bright, 0, [0, 1.69, 0.122]).box('Head', [0.156, 0.084, 0.03], BURN.glass, 0, [0, 1.69, 0.138])
+            .box('Head', [0.05, 0.012, 0.006], '#a9c6d4', 0, [-0.036, 1.712, 0.155], [0, 0, 0.5])
+            .tube('Head', 0.034, 0.034, 0.05, BURN.rubber, 0, [0, 1.597, 0.142], [0.35, 0, 0], 10).tube('Head', 0.024, 0.024, 0.012, HUE.bright, 0, [0, 1.588, 0.169], [0.35, 0, 0], 10);
+    } else {
+        helmet(t, side, ground);
+        // The mask: two round eyes and a tin for a nose
+        t.ball('Head', [0.096, 0.118, 0.1], BURN.rubber, 0, [0, 1.636, 0.026]).put('Neck', round(0.1, 0.085, 0.1, 12, true), HUE.cloth, 0.8, [0, 1.525, -0.005]);
+        for (const s of [1, -1]) t.tube('Head', 0.034, 0.036, 0.034, HUE.bright, 0, [s * 0.042, 1.668, 0.112], [0, s * 0.22, 0], 10).tube('Head', 0.026, 0.026, 0.008, '#d8c890', 0, [s * 0.046, 1.668, 0.131], [0, s * 0.22, 0], 10);
+        t.tube('Head', 0.032, 0.036, 0.07, HUE.olive, 0, [0, 1.583, 0.138], [0.55, 0, 0], 10).tube('Head', 0.038, 0.038, 0.014, HUE.steel, 0, [0, 1.563, 0.17], [0.55, 0, 0], 10);
+    }
+    // The apron: chest, belly, and a flap on each thigh, or it would not let him walk
+    t.box('Chest', [0.21, 0.16, 0.034], BURN.leather, 0, [0, 1.395, 0.118], [-0.08, 0, 0]).box('Torso', [0.27, 0.16, 0.034], BURN.leather, 0, [0, 1.25, 0.13]).box('Abdomen', [0.3, 0.15, 0.036], BURN.leather, 0, [0, 1.1, 0.13], [0.06, 0, 0])
+        .put('Abdomen', round(1, 1, 0.05, 14, true), HUE.web, 0.1, [0, 1.148, -0.005], [0, 0, 0], [0.162, 1, 0.152]).box('Abdomen', [0.055, 0.052, 0.016], HUE.bright, 0, [0, 1.148, 0.152])
+        .box('Abdomen', [0.07, 0.1, 0.06], HUE.canvas, 0.1, [0.168, 1.12, 0.03]).box('Abdomen', [0.06, 0.12, 0.06], HUE.canvas, 0.1, [-0.168, 1.11, 0.03]);
+    for (const s of [1, -1]) {
+        const S = s > 0 ? 'L' : 'R';
+        t.box('UpperLeg.' + S, [0.155, 0.36, 0.03], BURN.leather, 0, [s * 0.092, 0.85, 0.098], [-0.03, 0, 0])
+            .put('LowerLeg.' + S, round(0.07, 0.086, 0.2, 10, true), BURN.leather, 0, [s * 0.095, 0.4, -0.004]).box('LowerLeg.' + S, [0.105, 0.12, 0.05], HUE.dark, 0, [s * 0.095, 0.545, 0.062])
+            // Gauntlets to the elbow, wide at the cuff
+            .put('LowerArm.' + S, round(0.05, 0.07, 0.17, 10).rotateZ(s * PI / 2), BURN.leather, 0, [s * 0.5, 1.436, 0])
+            .box('Chest', [0.036, 0.26, 0.014], HUE.web, 0.1, [s * 0.105, 1.4, 0.128], [-0.08, 0, s * -0.06]);
+    }
+    // Two tanks of fuel, a bottle of pressure between them, and the wheel that lets it out
+    t.box('Chest', [0.3, 0.42, 0.036], HUE.steel, 0, [0, 1.335, -0.152]);
+    for (const s of [1, -1]) {
+        const x = s * 0.096;
+        t.put('Chest', round(0.09, 0.09, 0.34, 14), BURN.tank, 0, [x, 1.33, -0.25]).ball('Chest', [0.09, 0.062, 0.09], BURN.tank, 0, [x, 1.5, -0.25]).ball('Chest', [0.09, 0.062, 0.09], BURN.tank, 0, [x, 1.16, -0.25])
+            .put('Chest', round(0.0925, 0.0925, 0.05, 14, true), BURN.band, 0, [x, 1.415, -0.25]).put('Chest', round(0.0925, 0.0925, 0.022, 14, true), HUE.dark, 0, [x, 1.235, -0.25])
+            .put('Chest', round(0.02, 0.02, 0.05, 8), HUE.bright, 0, [x, 1.572, -0.25]);
+    }
+    t.put('Chest', round(0.042, 0.042, 0.3, 10), HUE.bright, 0, [0, 1.36, -0.335]).ball('Chest', [0.042, 0.03, 0.042], HUE.bright, 0, [0, 1.51, -0.335])
+        .put('Chest', round(0.015, 0.015, 0.21, 8).rotateZ(PI / 2), HUE.steel, 0, [0, 1.59, -0.25]).put('Chest', new THREE.TorusGeometry(0.04, 0.011, 6, 12).rotateX(PI / 2), BURN.valve, 0, [0, 1.625, -0.25]).put('Chest', round(0.009, 0.009, 0.05, 6), HUE.steel, 0, [0, 1.605, -0.25])
+        // Beware: a black flame in a yellow square on each tank would be read by nobody; the square is
+        .box('Chest', [0.062, 0.062, 0.008], HUE.gold, 0, [0.096, 1.32, -0.342], [0, 0, PI / 4]).box('Chest', [0.062, 0.062, 0.008], HUE.gold, 0, [-0.096, 1.32, -0.342], [0, 0, PI / 4]);
+    gloves(t, BURN.leather);
+};
+const lance = (t: Tailor, side: Side) => {
+    const G = 'Gun';
+    // Valve block, trigger, two pipes, a sleeve to hold it by, and the shroud round the hot end
+    t.tube(G, 0.034, 0.034, 0.11, HUE.steel, 0, [0, 0.012, -0.12], [0, 0, 0], 10).box(G, [0.05, 0.075, 0.15], HUE.steel, 0, [0, 0.012, -0.01]).box(G, [0.034, 0.1, 0.044], HUE.dark, 0, [0, -0.062, -0.045], [0.3, 0, 0]).box(G, [0.012, 0.05, 0.012], HUE.bright, 0, [0, -0.045, 0.02], [-0.4, 0, 0])
+        .put(G, new THREE.TorusGeometry(0.03, 0.009, 6, 10), BURN.valve, 0, [0, 0.07, -0.1]).tube(G, 0.019, 0.019, 0.6, HUE.bright, 0, [0, 0.012, 0.36]).tube(G, 0.009, 0.009, 0.56, '#a8622c', 0, [0, -0.02, 0.36], [0, 0, 0], 6)
+        .tube(G, 0.034, 0.034, 0.19, side === 'W' ? HUE.dark : HUE.wood, 0, [0, 0.0, 0.2], [0, 0, 0], 10)
+        .tube(G, 0.036, 0.036, 0.15, HUE.dark, 0, [0, 0.006, 0.62], [0, 0, 0], 12).tube(G, 0.022, 0.042, 0.06, HUE.steel, 0, [0, 0.012, 0.73], [0, 0, 0], 12);
+    for (const z of [0.56, 0.6, 0.64, 0.68]) t.tube(G, 0.041, 0.041, 0.012, HUE.bright, 0, [0, 0.006, z], [0, 0, 0], 12);
+    // The lighter
+    t.tube(G, 0.01, 0.008, 0.13, '#a8622c', 0, [0, -0.045, 0.69], [-0.16, 0, 0], 6);
+};
+/** Low and ahead, the hose over his right hip */
+const pour = (more: Partial<Bearing> = {}): Bearing => ({
+    chest: [0.02, -0.45, 0], bend: 0.05, gun: [-0.16, -0.25, 0.21], aim: [0, 0.02, 1], head: [0.1, -0.04, 0], ...more,
+});
+const FLAMER: Outfit = {
+    broad: 0.014, brawn: 1.7,
+    kit: flamer, gun: lance,
+    bore: [0, 0.012, 0.79], burns: true,
+    hose: {
+        from: [-0.12, 1.17, -0.25], out: [-0.16, -0.16, 0.03], to: [0, 0.0, -0.17], into: [-0.03, -0.06, -0.24], links: 15,
+        link: (t, b) => { t.tube(b, 0.018, 0.018, 0.066, BURN.rubber, 0, [0, 0, 0], [0, 0, 0], 7); if (+b.slice(4) % 5 === 0) t.tube(b, 0.024, 0.024, 0.02, HUE.bright, 0, [0, 0, 0], [0, 0, 0], 8); },
+    },
+    drill: {
+        Stand: { legs: 'Idle_Gun', at: t => pour({ feet: [[0.17, 0, 0.12], [-0.17, 0, -0.08]], crouch: 0.03, chest: [0.05 + 0.012 * wave(t), -0.3, 0], gun: [-0.13, -0.3 + 0.008 * wave(t), 0.21], aim: [0.32, -0.3, 0.9], head: [0.04, 0.4 * sin(2 * PI * t) * Math.abs(sin(PI * t)), 0] }) },
+        Walk: { legs: 'Walk', at: t => pour({ bend: 0.12, chest: [0.14, -0.3 + 0.07 * wave(t), 0.03 * wave(t)], gun: [-0.13, -0.29 + 0.014 * wave(t, 2), 0.21], aim: [0.28, -0.2, 0.93], head: [0.04, 0, 0] }) },
+        // Forty kilos on his back: he leans into it and rolls from side to side
+        Run: { legs: 'Run', at: t => pour({ bend: 0.24, crouch: 0.03, chest: [0.36, -0.3 + 0.1 * wave(t), 0.07 * wave(t)], gun: [-0.13 + 0.014 * wave(t), -0.27 + 0.026 * wave(t, 2), 0.23], aim: [0.3, -0.12 + 0.05 * wave(t, 2), 0.95], head: [0.02, 0, 0] }) },
+        Stoop: { legs: 'Run', at: t => pour({ bend: 0.42, crouch: 0.09, chest: [0.72, -0.28 + 0.08 * wave(t), 0.04 * wave(t)], gun: [-0.12, -0.24 + 0.018 * wave(t, 2), 0.25], aim: [0.26, 0.04, 0.96], head: [0.08, 0, 0] }) },
+        Charge: { legs: 'Run', tempo: 1.25, at: t => pour({ bend: 0.3, crouch: 0.03, chest: [0.44, -0.48 + 0.07 * wave(t), 0.05 * wave(t)], gun: [-0.16, -0.18 + 0.018 * wave(t, 2), 0.29], aim: [0.02, 0.06 + 0.03 * wave(t, 2), 1], head: [-0.05, 0, 0] }) },
+        // Feet dug in, leaning against the pressure, from left to right and back
+        Fire: { legs: 'Idle_Gun', span: 1.8, at: t => pour({ feet: [[0.21, 0, 0.27], [-0.21, 0, -0.22]], crouch: 0.1, bend: 0.12, chest: [0.1 + 0.006 * wave(t, 13), -0.48 + 0.15 * wave(t), 0], gun: [-0.16 + 0.03 * wave(t), -0.23 + 0.004 * wave(t, 16), 0.22], aim: [0.2 * wave(t), 0.05 + 0.03 * wave(t, 2), 1], head: [0.12, -0.02 + 0.12 * wave(t), 0] }) },
+        RunFire: { legs: 'Run_Shoot', at: t => pour({ bend: 0.16, crouch: 0.06, chest: [0.2, -0.46 + 0.08 * wave(t), 0.03 * wave(t)], gun: [-0.16, -0.23 + 0.014 * wave(t, 2) + 0.003 * wave(t, 8), 0.23], aim: [0.14 * wave(t), 0.05, 1] }) },
+        Back: { legs: 'Run_Back', at: t => pour({ chest: [0.02, -0.46, 0], gun: [-0.16, -0.23 + 0.012 * wave(t, 2), 0.22], aim: [0.12 * wave(t), 0.04, 1] }) },
+        Kneel: { legs: 'Idle_Gun', hold: true, at: t => pour({ kneel: 1, chest: [0.18 + 0.01 * wave(t), -0.34, 0], gun: [-0.13, -0.24, 0.24], aim: [0.2, 0.02, 0.96], head: [0.04, 0.35 * wave(t), 0] }) },
+        KneelFire: { legs: 'Idle_Gun', hold: true, span: 1.8, at: t => pour({ kneel: 1, chest: [0.14, -0.46 + 0.13 * wave(t), 0], gun: [-0.15 + 0.02 * wave(t), -0.22 + 0.004 * wave(t, 16), 0.24], aim: [0.18 * wave(t), 0.08 + 0.02 * wave(t, 2), 1], head: [0.08, 0.1 * wave(t), 0] }) },
+        Death: { legs: 'Death' },
+    },
+};
+
+export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER } satisfies Record<string, Outfit>;
 export type Role = keyof typeof OUTFITS;
 
 const READY = new WeakMap<THREE.Object3D, Map<string, Trooper>>();
