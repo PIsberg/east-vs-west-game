@@ -508,10 +508,13 @@ export const UNIT_CONFIG = {
     // foot team that wades rivers a towed gun can't cross, at the cost of short
     // reach and a small blast. Artillery stays the expensive long-range siege
     // piece; the mortar is forward harassment you can spam.
+    // The blast went from 42 to 56 when men began to open out with an enemy near
+    // (fieldcraft.ts): a shell caught one man where it used to catch three, and
+    // over all duels the mortar fell from -0.44 to -0.62. This puts it back.
     cost: 58,
     health: 28,
     damage: 26,
-    explosionRadius: 42,
+    explosionRadius: 56,
     speed: 0.34,
     range: 320,
     attackSpeed: 175,

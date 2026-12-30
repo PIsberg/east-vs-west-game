@@ -19,7 +19,7 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.FLAMETHROWER]: { role: 'Has to get close. Cover is no help against fire, neither is a house, and a wood burns down.', beats: [T.ARTILLERY, T.SOLDIER], fears: [T.TANK, T.SPECIAL_FORCES, T.HELICOPTER] },
   [T.MEDIC]: { role: 'Goes to whoever is hurt worst and patches them up. Unarmed.', fears: [T.SNIPER, T.JEEP] },
   [T.ENGINEER]: { role: 'Repairs bridges, vehicles, thrown tracks and bunkers, clears mines, sets C4.', beats: [T.MINE_PERSONAL, T.MINE_TANK, T.BUNKER], fears: [T.SNIPER, T.SOLDIER] },
-  [T.MORTAR]: { role: 'Lobs shells over whatever stands in between. Keep somebody in front.', beats: [T.SNIPER, T.FLAMETHROWER], fears: [T.TANK, T.JEEP, T.APC] },
+  [T.MORTAR]: { role: 'Lobs shells over whatever stands in between. Keep somebody in front.', beats: [T.SNIPER, T.SOLDIER], fears: [T.TANK, T.JEEP, T.APC] },
   [T.MINE_PERSONAL]: { role: 'Buried where you click. The first boot finds it, or the next train.', beats: [T.SOLDIER, T.SPECIAL_FORCES], fears: [T.ENGINEER] },
   [T.JEEP]: { role: 'A quick machine gun with a seat for one passenger.', beats: [T.ANTI_AIR, T.MORTAR, T.ARTILLERY], fears: [T.HELICOPTER, T.TANK, T.SOLDIER] },
   [T.TRANSPORT]: { role: 'Picks up infantry on the way and drops them at the front.', fears: [T.TANK, T.HELICOPTER] },
