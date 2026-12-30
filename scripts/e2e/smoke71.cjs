@@ -121,6 +121,32 @@ field({
     }
     return out;
   },
+  apc: async ({ until, men, bone, clear, rolls, skip }) => {
+    // Its squad is to be seen until it gets out, and the way out opens for it
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const a = out[team] = {}, west = team === 'WEST', s = west ? 1 : -1, foe = west ? 'EAST' : 'WEST';
+      a.on = await rolls(team, 'APC', 'Road2', west ? 2.4 : 2.2, 25);
+      await clear();
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(team, 'APC', 400 - s * 150, 200);
+      const u = men(team, 'APC')[0];
+      await until(() => bone(u.id, 'Ramp'), 9000);
+      const seen = () => [0, 1, 2].filter(i => bone(u.id, 'Man' + i).scale.x > 0.9).length;
+      const open = () => Math.abs(bone(u.id, 'Ramp').rotation[west ? 'z' : 'y']);
+      await skip(20);
+      a.before = [seen(), +open().toFixed(2), men(team, 'SOLDIER').length];
+      __ewDebug.spawn(foe, 'TRANSPORT', 400 - s * 145, 232);
+      a.drops = !!await until(() => open() > 1.5, 6000);
+      a.after = [seen(), men(team, 'SOLDIER').length];
+      a.swings = !!await until(() => Math.abs(bone(u.id, 'Turret').rotation.y) > 1, 9000);
+      await skip(260);
+      a.shut = !!await until(() => open() < 0.1, 9000);
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -159,6 +185,16 @@ field({
       check(k.empty[0] === 0 && k.empty[1] < 0.1, `${team}'s truck starts with somebody in it or its tailboard down: ${k.empty}`);
       check(k.full[0] === 4 && k.full[1] === 4, `${k.full[1]} men got into ${team}'s truck and ${k.full[0]} seats are taken`);
       check(k.gate > 2 && k.shut, `the tailboard of ${team}'s truck does not drop for them and shut again: ${k.gate}, ${k.shut}`);
+    }
+  },
+  apc: (apc, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const a = apc[team];
+      rolls(a.on, team + "'s APC", check);
+      check(a.before.join() === '3,0,0', `${team}'s APC does not start with three men to be seen and its ramp up: ${a.before}`);
+      check(a.drops && a.shut, `the ramp of ${team}'s APC does not drop for them and close again: ${a.drops}, ${a.shut}`);
+      check(a.after.join() === '0,3', `after they got out, ${a.after[0]} are still on ${team}'s APC and ${a.after[1]} on the ground`);
+      check(a.swings, `the turret of ${team}'s APC does not swing to somebody beside it`);
     }
   },
 });

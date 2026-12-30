@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { assemble, atRest, burnOut, isBuilt, planOf, run, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    apc: 'models/apc.glb',
     antiair: 'models/antiair.glb',
     helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
@@ -772,7 +771,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.BUNKER, UnitType.LEVIATHAN]);
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.BUNKER, UnitType.LEVIATHAN]);
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.TESLA, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -1043,6 +1042,8 @@ const glintMaterial = () => (MAT_GLINT ??= new THREE.SpriteMaterial({ map: puffT
 const CANNON_GUN = ['_Gun_', '_Mid_'];
 const TMP_AT = new THREE.Matrix4();
 const STEEL_COAT = (team: Team): TintRule => ({ materials: ['*'], color: teamTint(team), strength: 0.86, camo: 0.13 });
+/** How many people one should see on or in it */
+const aboard = (u: Unit): number => u.type === UnitType.APC ? (u.deployed ? 0 : APC_SQUAD) : u.type === UnitType.BUNKER ? u.garrison ?? 0 : u.passengers?.length ?? 0;
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
     useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); MUZZLE_OUT.delete(unit.id); }, [m, unit.id]);
@@ -1063,7 +1064,7 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
         run(m, {
             dt, now: SIM_NOW, go, turn, speed: s.speed, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
-            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, load: unit.passengers?.length ?? 0, lame: (unit.lamedUntil ?? 0) > SIM_NOW,
+            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
             built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown,
         }, s.sway);
         if (unit.aimAt !== s.shot) { s.shot = unit.aimAt; s.shots++; }
@@ -1457,20 +1458,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                         </mesh>
                         {firing && (
                             <group position={[0, -1.5, -14]} rotation={[0, Math.PI / 2, 0]}>
-                                <MuzzleFlash size={1.5} />
-                            </group>
-                        )}
-                    </group>
-                )}
-
-                {/* APC — boxy armored carrier */}
-                {unit.type === UnitType.APC && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <StaticModel url={MODEL_URL.apc} targetLen={42} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }]} />
-                        </Suspense>
-                        {firing && (
-                            <group position={[22, 14, 0]}>
                                 <MuzzleFlash size={1.5} />
                             </group>
                         )}
@@ -2476,7 +2463,6 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
 // turret unseated. They used to be two boxes and a tube whatever had died.
 const HULK_PAINT = '#4a4038';
 const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw?: number }>> = {
-    [UnitType.APC]: { url: MODEL_URL.apc, len: 42 },
     [UnitType.ANTI_AIR]: { url: MODEL_URL.antiair, len: 30 },
 };
 const CHARRED: TintRule[] = [{ materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 }];
