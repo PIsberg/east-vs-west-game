@@ -840,7 +840,8 @@ const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: 
         if (!g || (UNIT_CONFIG[unit.type] as any).isFlying) return; // aircraft carry their own heading
         const cls = getMoveClass(unit.type), home = unit.team === Team.WEST ? 0 : Math.PI;
         const pose = POSTURE.get(unit.id);
-        const step = Math.min(0.1, dt) * (pose?.flat ? 0.25 : 1), shooting = isPointing(unit), turret = HAS_TURRET.has(unit.type); // on his belly he shuffles round
+        const busy = unit.type === UnitType.MEDIC && pose?.clip !== 'Treat'; // on the way he throws over his shoulder
+        const step = Math.min(0.1, dt) * (pose?.flat ? 0.25 : 1), shooting = isPointing(unit) && !busy, turret = HAS_TURRET.has(unit.type); // on his belly he shuffles round
         let want = BOLTED_DOWN.has(unit.type) ? home : facingOf(unit);
         // Without a turret the whole man (or gun carriage) turns; a car only when it stands
         if (shooting && !turret && !BOLTED_DOWN.has(unit.type) && (cls === 'foot' || want === home)) want = unit.aim!;
@@ -924,7 +925,6 @@ const TANK_SCALE = 2.7;
 // Role accents: the soldier model's 'Grey' vest material takes a per-role
 // color so specialists stay readable while 'Swat' (body) carries the team.
 const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
-    [UnitType.MEDIC]: '#f8fafc',        // white
     [UnitType.ENGINEER]: '#facc15',     // hi-vis yellow
     [UnitType.MORTAR]: '#78350f',       // powder brown
     [UnitType.AIRBORNE]: '#374151',     // drop-suit slate
@@ -1032,7 +1032,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic' };
 // The commando stands head and shoulders above the rest
 const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
 const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
@@ -1072,9 +1072,14 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     }, [obj, man]);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
-    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW });
+    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
     useFrame((_, dt) => {
-        const m = s.current, c = unit.vel ? Math.hypot(unit.vel.x, unit.vel.y) : 0, was = m.going;
+        const m = s.current, was = m.going, gone = SIM_NOW - m.now;
+        if (gone > 0) { // where he got to in the last third of a second, in px a tick
+            m.now = SIM_NOW;
+            m.on = [unit.position.x - m.x, unit.position.y - m.y].map((d, i) => m.on[i] + (d * SIM_MS_PER_TICK / gone - m.on[i]) * Math.min(1, gone / 350));
+        }
+        const c = man.steady ? Math.hypot(m.on[0], m.on[1]) : unit.vel ? Math.hypot(unit.vel.x, unit.vel.y) : 0;
         m.going = c > (was ? 0.06 : 0.1); // making room for the next man is no walk
         if (was || m.going) m.since = SIM_NOW;
         // How fast he really gets on: at double speed, on ice and uphill his feet keep up
@@ -1108,8 +1113,8 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
         if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
-        if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + 420; }
-        if (m.bolt && SIM_NOW > m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
+        if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
+        if (m.bolt && SIM_NOW >= m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
         // Gone to ground among the trees, his side's colour drains out of him
         if (unit.camouflaged ? m.paint > HIDDEN_PAINT : m.paint < 1) {
             m.paint = THREE.MathUtils.clamp(m.paint + (unit.camouflaged ? -dt : dt * 5), HIDDEN_PAINT, 1);
@@ -1149,7 +1154,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     return (
         <group ref={tilt}>
             <group ref={group} rotation={[0, Math.PI / 2, 0]} scale={scale}><primitive object={obj} /></group>
-            <group ref={muzzle} visible={false}>{!man.nozzle && <MuzzleFlash size={flash} color={flashColor} />}</group>
+            <group ref={muzzle} visible={false}>{!man.nozzle && flash > 0 && <MuzzleFlash size={flash} color={flashColor} />}</group>
             {man.glass.Stand && <sprite ref={glint} visible={false} material={glintMaterial()} />}
         </group>
     );
@@ -1614,21 +1619,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {unit.type === UnitType.FLAMETHROWER && <Suspense fallback={null}><Trooper unit={unit} role="flamer" /></Suspense>}
 
-                {/* MEDIC — soldier with green cross on helmet */}
-                {unit.type === UnitType.MEDIC && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <InfantryModel unit={unit} />
-                        </Suspense>
-                        {/* Healing glow (emissive) */}
-                        {firing && (
-                            <mesh position={[0, 27, 0]}>
-                                <sphereGeometry args={[1.4, 6, 6]} />
-                                <meshBasicMaterial color="#4ade80" toneMapped={false} />
-                            </mesh>
-                        )}
-                    </group>
-                )}
+                {unit.type === UnitType.MEDIC && <Suspense fallback={null}><Trooper unit={unit} role="medic" flash={0} /></Suspense>}
 
                 {/* ENGINEER — soldier with hard hat and mine-detector wand */}
                 {unit.type === UnitType.ENGINEER && (
@@ -1853,13 +1844,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
             </group>
             <group>
-                {/* Cross above the medic's head */}
-                {unit.type === UnitType.MEDIC && (
-                    <group position={[0, 24, 0]}>
-                        <mesh><boxGeometry args={[3, 1, 0.5]} /><meshBasicMaterial color="#16a34a" /></mesh>
-                        <mesh><boxGeometry args={[1, 3, 0.5]} /><meshBasicMaterial color="#16a34a" /></mesh>
-                    </group>
-                )}
                 {/* Hit flash: a brief additive bloom over the hull. This used to
                     be a solid red box at 45% opacity, which swallowed the unit
                     whole every time it was shot. */}
@@ -2173,9 +2157,22 @@ const withBillboard = <T extends THREE.Material>(mat: T): T => {
     mat.customProgramCacheKey = () => 'billboard';
     return mat;
 };
-const INST_PARTICLE_MAT = withBillboard(withInstanceAlpha(new THREE.MeshBasicMaterial({
+// An alpha past 2 says: this one is a cross (what a medic sends). Goes on top of withInstanceAlpha
+const withCrosses = <T extends THREE.Material>(mat: T): T => {
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+        prev?.call(mat, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace('diffuseColor.a *= vAlpha;', `
+            if (vAlpha > 1.5) {
+                vec2 arm = abs(vMapUv - 0.5);
+                diffuseColor.a = min(arm.x, arm.y) < 0.12 && max(arm.x, arm.y) < 0.36 ? vAlpha - 2.0 : 0.0;
+            } else diffuseColor.a *= vAlpha;`);
+    };
+    return mat;
+};
+const INST_PARTICLE_MAT = withBillboard(withCrosses(withInstanceAlpha(new THREE.MeshBasicMaterial({
     color: 'white', map: puffTexture(), transparent: true, depthWrite: false, toneMapped: false,
-})));
+}))));
 
 const MAX_FLATS = 220;
 const GEO_FLAT_DISC = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
@@ -2536,7 +2533,8 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
             if (HOT_COLORS.has(p.color)) colorObj.multiplyScalar(0.25 + 2.6 * fade * fade).lerp(SOOT, (1 - fade) * 0.7);
             mesh.setColorAt(count, colorObj);
             // Ease in over the first few ticks of life so a burst blooms
-            alphaAttr.setX(count, Math.min(1, (1 - fade) * 6) * (0.25 + 0.75 * fade) * 0.95);
+            if (p.isCross) { colorObj.multiplyScalar(1.5); mesh.setColorAt(count, colorObj); }
+            alphaAttr.setX(count, p.isCross ? 2 + Math.min(1, fade * 2) : p.fall ? 1 : Math.min(1, (1 - fade) * 6) * (0.25 + 0.75 * fade) * 0.95); // what is thrown does not fade
             count++;
         }
         mesh.count = count;
@@ -2548,6 +2546,7 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
     return (
         <instancedMesh
             ref={meshRef}
+            name="particles"
             args={[geo, INST_PARTICLE_MAT, MAX_PARTICLE_INSTANCES]}
             frustumCulled={false}
         />

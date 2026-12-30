@@ -17,6 +17,9 @@
  *     leave one at a time, or who comes to attention before he falls.
  *   - A flamer whose stream falls short of the man he burns, goes on after the last one is
  *     dead, or whose hose hangs in the air.
+ *   - A medic who mends somebody without looking at him or moving a hand, whose crosses
+ *     rise over his own head, or who goes on when everybody is well. And one who kneels
+ *     down with every other step on his way: his speed pulses with every fourth tick.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -61,6 +64,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     for (let i = 0; i < 60; i++) { await wait(90); for (const t of FOOT) { const u = men('WEST', t)[0], l = u && bone(u.id, 'LowerLegL'); if (l) (seen[t] ??= []).push(l.quaternion.x); } }
     for (const t of FOOT) { const v = seen[t] ?? [0]; const u = men('WEST', t)[0], went = u ? u.x - from[t] : 0; if (Math.max(...v) - Math.min(...v) < 0.15) r.frozen.push(t + ' went ' + went.toFixed(0) + ' ' + (u && clip(u.id)) + ' ' + v.slice(0, 4).map(n => n.toFixed(3)).join()); }
     r.ids = men('WEST').map(u => u.id.length);
+    { const m = men('WEST', 'MEDIC')[0]; r.case = [clip(m.id), +apart(at(bone(m.id, 'WristL')), at(bone(m.id, 'Gun'))).toFixed(1)]; } // he puts it down to kneel
 
     // One mesh, whatever he carries
     const s = men('WEST', 'SOLDIER')[0]; let meshes = 0;
@@ -182,6 +186,42 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const bangs = __ewDebug.fxStats.fireballs;
     __ewDebug.kill('WEST');
     r.bang = !!await until(() => __ewDebug.fxStats.fireballs > bangs, 5000);
+    await clear();
+
+    // The medic: down on a knee beside the wounded man, eyes on him, and what he throws gets there
+    const heads = id => { const h = hull(id); h.updateWorldMatrix(true, false); const e = h.matrixWorld.elements; return Math.atan2(e[2], e[0]); };
+    const puffs = __ewScene.getObjectByName('particles');
+    const crosses = () => { const M = puffs.instanceMatrix.array, A = puffs.geometry.getAttribute('aAlpha').array, l = []; for (let i = 0; i < puffs.count; i++) if (A[i] > 2) l.push([M[i * 16 + 12], M[i * 16 + 14]]); return l; };
+    __ewDebug.spawn('WEST', 'MEDIC', 250, 312); __ewDebug.spawn('WEST', 'TANK', 236, 341); // behind his back, near enough to stay where he is; a rifleman is well again after two dressings
+    await until(() => men('WEST').length === 2 && bone(men('WEST', 'MEDIC')[0].id, 'Gun'), 5000);
+    const [doc, hurt] = ['MEDIC', 'TANK'].map(t => men('WEST', t)[0]);
+    await until(() => /Stand|Kneel/.test(clip(doc.id)), 5000);
+    __ewDebug.hurt('WEST', 0.4);
+    r.tends = !!await until(() => clip(doc.id) === 'Treat', 8000);
+    const down = Date.now();
+    const spots = [], hand = [];
+    r.eyes = 9;
+    for (const t = Date.now(); Date.now() - t < 5000;) {
+      await wait(20);
+      if (clip(doc.id) !== 'Treat') continue;
+      const want = Math.atan2(hurt.y - doc.y, hurt.x - doc.x), d = heads(doc.id) - want;
+      r.eyes = Math.min(r.eyes, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+      if (Date.now() - down > 900) hand.push(at(bone(doc.id, 'WristR'))[1]); // not on his way down
+      spots.push(...crosses());
+    }
+    r.eyes = +r.eyes.toFixed(2); r.hand = +(Math.max(...hand) - Math.min(...hand)).toFixed(1);
+    r.over = [spots.filter(c => Math.hypot(c[0] - hurt.x, c[1] - hurt.y) < 16).length, spots.filter(c => Math.hypot(c[0] - doc.x, c[1] - doc.y) < 16).length];
+    __ewDebug.hurt('WEST', 1);
+    r.rests = !!await until(() => /Stand|Kneel/.test(clip(doc.id)), 15000);
+    await clear();
+    __ewDebug.spawn('WEST', 'MEDIC', 250, 312); __ewDebug.spawn('WEST', 'TANK', 338, 312); // this one he has to go to
+    await until(() => { const m = men('WEST', 'MEDIC')[0]; return m && bone(m.id, 'Gun'); }, 5000);
+    const nurse = men('WEST', 'MEDIC')[0].id, poses = [];
+    __ewDebug.hurt('WEST', 0.4);
+    await until(() => men('WEST', 'MEDIC')[0].x > 258, 9000);
+    await until(() => { __ewDebug.hurt('WEST', 0.4); poses.push(clip(nurse)); return men('WEST', 'MEDIC')[0].x > 272; }, 12000);
+    r.treads = [poses.filter(c => c !== 'Walk').length, poses.length, +men('WEST', 'MEDIC')[0].x.toFixed(0)];
+    await clear();
     return r;
   });
   check(!out.frozen.length, 'slides over the field in a frozen pose: ' + out.frozen.join(' | '));
@@ -204,6 +244,12 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.stream[2] === 'dry', 'the flamer goes on pouring when nobody is left');
   check(out.hose < 3.4, 'the hose ends in the air, ' + out.hose + ' from the lance');
   check(out.bang, 'nothing happens to the tanks on his back');
+  check(out.case[1] < 1.5, 'the medic\'s case hangs in the air: ' + out.case);
+  check(out.tends && out.eyes < 0.4, 'the medic does not kneel to the wounded: ' + out.tends + ', looks ' + out.eyes + ' past him');
+  check(out.hand > 2, 'the medic mends without moving a hand: ' + out.hand);
+  check(out.over[0] > 0 && !out.over[1], 'the crosses rise in the wrong place: ' + out.over);
+  check(out.rests, 'the medic goes on when everybody is well');
+  check(out.treads[2] > 270 && out.treads[1] > 8 && out.treads[0] / out.treads[1] < 0.1, 'the medic does not simply walk to the wounded: ' + out.treads);
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);
   if (errors.length) fails.push('page errors: ' + errors.join(' | '));
   console.log(JSON.stringify(out));

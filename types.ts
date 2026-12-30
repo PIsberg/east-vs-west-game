@@ -250,6 +250,8 @@ export interface Particle {
   isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
+  fall?: number;   // How much of that it loses per tick: something thrown, not something that drifts
+  isCross?: boolean; // Drawn as a cross, not as a puff
   text?: string; // For floating text (e.g. Dollar Sign)
 }
 

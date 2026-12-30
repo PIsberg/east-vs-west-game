@@ -49,6 +49,9 @@ export interface Trooper extends Rig {
     nozzle?: V3;
     /** What his hands do after a shot, by the clip he is in: the name of one that is laid over it */
     work: Record<string, string>;
+    /** and how long after it, in sim ms */
+    lag: number;
+    steady: boolean;
     /** Where the round leaves the gun, per clip */
     muzzle: Record<string, V3>;
     /** How fast the ground goes by under a clip, in metres a second. 0: he stands */
@@ -147,6 +150,12 @@ export interface Outfit {
     burns?: boolean;
     /** The front of the scope, if there is one */
     glass?: V3;
+    /** He walks when he gets somewhere, not when the engine says so: a medic's speed pulses with every fourth tick */
+    steady?: boolean;
+    /** The hand that keeps what he carries when he falls, if not the right one */
+    keeps?: 'L';
+    /** How long after a shot he starts to work on his gun, in sim ms, if not 420 */
+    lag?: number;
     drill: Record<string, Drill>;
 }
 
@@ -382,11 +391,11 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
                 }
             } else {
                 // The clip's own arms, as in death: the gun stays in his right hand until he hits the ground
-                const wrist = new THREE.Matrix4().makeRotationFromQuaternion(turnOf(by.WristR)), hold = wrist.multiply(HOLD.R.turn.clone().invert());
-                hold.setPosition(spot(by.WristR).sub(HOLD.R.at.clone().applyMatrix4(hold)));
+                const s = outfit.keeps ?? 'R', wrist = new THREE.Matrix4().makeRotationFromQuaternion(turnOf(by['Wrist' + s])), hold = wrist.multiply(HOLD[s].turn.clone().invert());
+                hold.setPosition(spot(by['Wrist' + s]).sub(HOLD[s].at.clone().applyMatrix4(hold)));
                 const fall = smooth(0.35, 0.8, t);
                 const p = new THREE.Vector3().setFromMatrixPosition(hold), q = new THREE.Quaternion().setFromRotationMatrix(hold);
-                moveTo(by.Gun, p.lerp(V([-0.55, 0.04, -0.35]), fall));
+                moveTo(by.Gun, p.lerp(V([s === 'R' ? -0.55 : 0.55, 0.04, -0.35]), fall));
                 turnTo(by.Gun, q.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.9, Math.PI / 2, 'YXZ')), fall));
             }
             layHose();
@@ -423,7 +432,7 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
         ...(back ? [new THREE.VectorKeyframeTrack('Gun.position', [0, span * 0.2, span], [0, 0, 0, 0, 0, -back / 100, 0, 0, 0])] : []),
     ], THREE.AdditiveAnimationBlendMode);
     out.push(jolt('Kick', 0.17, [-0.075, 0, 0.01], 0.035), jolt('Flinch', 0.34, [0.26, 0.3, -0.12], 0));
-    return { scene, clips: out, muzzle, pace, ease, work, glass, flat, spins: !!outfit.spin, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
+    return { scene, clips: out, muzzle, pace, ease, work, lag: outfit.lag ?? 420, steady: !!outfit.steady, glass, flat, spins: !!outfit.spin, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
 };
 
 // ── Who carries what ────────────────────────────────────────────────────────
@@ -433,19 +442,19 @@ const PI = Math.PI, sin = Math.sin, wave = (t: number, n = 1, at = 0) => sin((t 
 const gloves = (t: Tailor, hue: string) => {
     for (const s of [1, -1]) t.ball(s > 0 ? 'Wrist.L' : 'Wrist.R', [0.05, 0.034, 0.042], hue, 0, [s * 0.612, 1.436, 0.002]).ball(s > 0 ? 'Wrist.L' : 'Wrist.R', [0.03, 0.03, 0.04], hue, 0, [s * 0.633, 1.41, 0.004]);
 };
-const helmet = (t: Tailor, side: Side, ground: Ground) => {
+const helmet = (t: Tailor, side: Side, ground: Ground, hue: string = HUE.cloth, coat = 1) => {
     if (ground === 'vac') { t.put('Head', new THREE.SphereGeometry(0.2, 14, 10), '#eceef2', 0, [0, 1.69, -0.01]).put('Head', new THREE.SphereGeometry(0.17, 12, 8), '#d9a02c', 0, [0, 1.695, 0.08], [0, 0, 0], [1, 0.82, 0.72]); return; }
     const at: V3 = [0, 1.692, -0.008];
     if (side === 'W') {
         // A steel pot in its cloth cover, band and all
-        t.put('Head', new THREE.SphereGeometry(1, 14, 6, 0, PI * 2, 0, PI * 0.5), HUE.cloth, 1, at, [0.04, 0, 0], [0.142, 0.152, 0.166])
-            .put('Head', new THREE.CylinderGeometry(1, 1.1, 0.034, 14, 1, true), HUE.cloth, 1, [0, at[1] - 0.014, at[2] + 0.004], [0.04, 0, 0], [0.143, 1, 0.167])
+        t.put('Head', new THREE.SphereGeometry(1, 14, 6, 0, PI * 2, 0, PI * 0.5), hue, coat, at, [0.04, 0, 0], [0.142, 0.152, 0.166])
+            .put('Head', new THREE.CylinderGeometry(1, 1.1, 0.034, 14, 1, true), hue, coat, [0, at[1] - 0.014, at[2] + 0.004], [0.04, 0, 0], [0.143, 1, 0.167])
             .put('Head', new THREE.CylinderGeometry(1.02, 1.03, 0.02, 14, 1, true), HUE.dark, 0, [0, at[1] + 0.022, at[2] + 0.001], [0.04, 0, 0], [0.142, 1, 0.166]);
     } else {
         // Deeper and steeper, a star on the front
-        t.put('Head', new THREE.SphereGeometry(1, 14, 7, 0, PI * 2, 0, PI * 0.5), HUE.cloth, 1, [0, at[1] - 0.005, at[2]], [-0.05, 0, 0], [0.144, 0.172, 0.163])
-            .put('Head', new THREE.CylinderGeometry(1, 1.17, 0.052, 14, 1, true), HUE.cloth, 1, [0, at[1] - 0.03, at[2]], [-0.05, 0, 0], [0.144, 1, 0.163])
-            .put('Head', new THREE.CylinderGeometry(0.03, 0.03, 0.012, 5), HUE.gold, 0, [0, at[1] + 0.058, at[2] + 0.158], [PI / 2 - 0.35, 0, 0]);
+        t.put('Head', new THREE.SphereGeometry(1, 14, 7, 0, PI * 2, 0, PI * 0.5), hue, coat, [0, at[1] - 0.005, at[2]], [-0.05, 0, 0], [0.144, 0.172, 0.163])
+            .put('Head', new THREE.CylinderGeometry(1, 1.17, 0.052, 14, 1, true), hue, coat, [0, at[1] - 0.03, at[2]], [-0.05, 0, 0], [0.144, 1, 0.163]);
+        if (coat) t.put('Head', new THREE.CylinderGeometry(0.03, 0.03, 0.012, 5), HUE.gold, 0, [0, at[1] + 0.058, at[2] + 0.158], [PI / 2 - 0.35, 0, 0]);
     }
     t.box('Head', [0.012, 0.13, 0.014], HUE.web, 0, [0.112, 1.625, 0.02], [0.25, 0, 0]).box('Head', [0.012, 0.13, 0.014], HUE.web, 0, [-0.112, 1.625, 0.02], [0.25, 0, 0]);
 };
@@ -830,7 +839,75 @@ const FLAMER: Outfit = {
     },
 };
 
-export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER } satisfies Record<string, Outfit>;
+// ── The medic ───────────────────────────────────────────────────────────────
+//
+// No gun. White where the others are painted, green crosses (the red one is not ours
+// to use), one of them on top of the helmet, where the player looks from. He trots
+// along behind with his case, goes down on a knee where somebody bleeds, and throws
+// him what he needs: he mends at ninety pixels, so the dressings have to fly.
+
+const LINEN = '#d9dcd3', CROSS = '#1c9a4a';
+const cross = (t: Tailor, bone: string, at: V3, size: number, rot?: V3) => t.box(bone, [size, size * 0.32, 0.01], CROSS, 0, at, rot).box(bone, [size * 0.32, size, 0.01], CROSS, 0, at, rot);
+const medic = (t: Tailor, side: Side, ground: Ground) => {
+    helmet(t, side, ground, LINEN, 0);
+    if (ground !== 'vac') {
+        const y = side === 'W' ? 1.848 : 1.862;
+        cross(t, 'Head', [0, y, -0.012], 0.13, [PI / 2, 0, 0]);
+        cross(t, 'Head', [0, 1.768, 0.137], 0.085, [-0.55, 0, 0]);
+        for (const s of [1, -1]) cross(t, 'Head', [s * 0.136, 1.76, -0.01], 0.085, [0, s * PI / 2, s * 0.32]);
+    }
+    webbing(t);
+    for (const s of [1, -1]) {
+        const S = s > 0 ? 'L' : 'R';
+        // A white band on each arm. With his arms spread the outer side is on top
+        t.put('UpperArm.' + S, new THREE.CylinderGeometry(0.068, 0.068, 0.105, 10, 1, true).rotateZ(PI / 2), LINEN, 0, [s * 0.285, 1.436, 0]);
+        cross(t, 'UpperArm.' + S, [s * 0.285, 1.506, 0], 0.075, [PI / 2, 0, 0]);
+        t.box('Abdomen', [0.12, 0.15, 0.075], LINEN, 0, [s * 0.172, 1.06, 0.03], [0, s * 0.3, 0]);
+        cross(t, 'Abdomen', [s * 0.214, 1.06, 0.044], 0.075, [0, s * (PI / 2 + 0.3), 0]);
+    }
+    // The pack, and a rolled stretcher across it
+    t.box('Chest', [0.3, 0.33, 0.14], LINEN, 0, [0, 1.35, -0.195]).box('Chest', [0.31, 0.07, 0.152], '#c4c6ba', 0, [0, 1.5, -0.196], [0.1, 0, 0]).box('Chest', [0.31, 0.016, 0.148], HUE.web, 0, [0, 1.2, -0.196]);
+    cross(t, 'Chest', [0, 1.345, -0.27], 0.2);
+    const tilt = 0.5, up = (l: number, x: number): V3 => [x * Math.cos(tilt) - l * sin(tilt), 1.43 + l * Math.cos(tilt) + x * sin(tilt), -0.315];
+    for (const x of [0.045, -0.045]) t.put('Chest', new THREE.CylinderGeometry(0.014, 0.014, 1.02, 7), HUE.wood, 0, up(0, x), [0, 0, tilt]);
+    t.put('Chest', new THREE.CylinderGeometry(0.05, 0.05, 0.74, 9), HUE.olive, 0, up(0, 0), [0, 0, tilt], [1.5, 1, 0.8]);
+    for (const l of [0.24, -0.24]) t.put('Chest', new THREE.CylinderGeometry(0.053, 0.053, 0.03, 9), HUE.dark, 0, up(l, 0), [0, 0, tilt], [1.5, 1, 0.82]);
+    gloves(t, LINEN);
+};
+const doctorsCase = (t: Tailor) => {
+    const G = 'Gun';
+    t.tube(G, 0.013, 0.013, 0.12, HUE.dark, 0, [0, 0, 0]).box(G, [0.014, 0.04, 0.014], HUE.dark, 0, [0, -0.02, 0.06]).box(G, [0.014, 0.04, 0.014], HUE.dark, 0, [0, -0.02, -0.06])
+        .box(G, [0.12, 0.2, 0.31], LINEN, 0, [0, -0.14, 0]).box(G, [0.126, 0.014, 0.316], HUE.canvas, 0, [0, -0.09, 0]).box(G, [0.03, 0.03, 0.33], HUE.steel, 0, [0, -0.088, 0]);
+    for (const s of [1, -1]) cross(t, G, [s * 0.062, -0.155, 0], 0.13, [0, PI / 2, 0]);
+};
+/** The case in his left hand, the right one free. Both are given from the middle of the chest */
+const nurse = (more: Partial<Bearing> & { case: V3 }): Bearing => ({ chest: [0.04, -0.08, 0], aim: [0, 0, 1], head: [0.02, 0, 0], ...more, gun: more.case, left: more.left ?? more.case });
+const treating = (t: number, more: Partial<Bearing> = {}): Bearing => nurse({
+    kneel: 1, chest: [0.26 + 0.01 * wave(t), -0.1, 0], head: [0.3, 0.05 * wave(t), 0], case: [0.27, -0.6, 0.33], left: [0.12 + 0.015 * wave(t, 2), -0.24, 0.4 + 0.02 * wave(t, 2, 0.25)], right: [-0.09 + 0.02 * wave(t, 2, 0.5), -0.22 + 0.02 * wave(t, 2, 0.25), 0.4], ...more,
+});
+const MEDIC: Outfit = {
+    kit: medic, gun: doctorsCase, bore: [0, 0, 0], keeps: 'L', lag: 0, steady: true,
+    pick: d => d.going ? (d.ducks ? 'Stoop' : d.slow ? 'Walk' : 'Run') : d.shooting ? 'Treat' : d.low ? 'Kneel' : 'Stand',
+    drill: {
+        Stand: { legs: 'Idle_Gun', work: 'Toss', at: t => nurse({ feet: [[0.12, 0, 0.03], [-0.13, 0, -0.03]], chest: [0.03 + 0.01 * wave(t), -0.1, 0], case: [0.27, -0.44, 0.04], right: [-0.12, -0.12 + 0.006 * wave(t), 0.17], head: [0.05, 0.5 * sin(2 * PI * t) * Math.abs(sin(PI * t)), 0] }) },
+        Walk: { legs: 'Walk', work: 'Toss', at: t => nurse({ chest: [0.08, 0.08 * wave(t), 0], case: [0.28, -0.44, 0.04 - 0.05 * wave(t)], right: [-0.25, -0.4 + 0.03 * wave(t, 2), 0.08 + 0.16 * wave(t)], head: [0.03, 0.3 * wave(t), 0] }) },
+        Run: { legs: 'Run', work: 'Toss', at: t => nurse({ bend: 0.16, chest: [0.28, 0.12 * wave(t), 0], case: [0.31, -0.4 + 0.02 * wave(t, 2), 0.1 - 0.08 * wave(t)], right: [-0.22, -0.2 + 0.08 * wave(t), 0.16 + 0.2 * wave(t)], head: [0.02, 0, 0] }) },
+        // Under fire: bent double, a hand on his helmet
+        Stoop: { legs: 'Run', work: 'Toss', at: t => nurse({ bend: 0.42, crouch: 0.07, chest: [0.78, 0.08 * wave(t), 0], case: [0.29, -0.36 + 0.02 * wave(t, 2), 0.16 - 0.06 * wave(t)], right: [-0.13, 0.27, 0.24], head: [0.3, 0, 0] }) },
+        Kneel: { legs: 'Idle_Gun', hold: true, work: 'Toss', at: t => nurse({ kneel: 1, chest: [0.1 + 0.01 * wave(t), -0.1, 0], case: [0.4, -0.6, 0.12], left: [0.14, -0.31, 0.34], right: [-0.16, -0.4, 0.2], head: [0.06, 0.5 * wave(t), 0] }) },
+        Treat: { legs: 'Idle_Gun', hold: true, work: 'Toss', at: t => treating(t) },
+        // Out of the case and over to him, underhand would not get there
+        Toss: {
+            legs: 'Idle_Gun', hold: true, over: true, span: 0.5, at: t => {
+                const go = smooth(0, 0.3, t), back = smooth(0.45, 1, t), from: V3 = [-0.09, -0.22, 0.4], hand: V3 = [-0.14, 0.02 + 0.22 * sin(PI * 0.75 * go), 0.2 + 0.36 * go];
+                return treating(0, { right: from.map((v, i) => v + (hand[i] - v) * smooth(0, 0.12, t) * (1 - back)) as V3 });
+            },
+        },
+        Death: { legs: 'Death' },
+    },
+};
+
+export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER, medic: MEDIC } satisfies Record<string, Outfit>;
 export type Role = keyof typeof OUTFITS;
 
 const READY = new WeakMap<THREE.Object3D, Map<string, Trooper>>();

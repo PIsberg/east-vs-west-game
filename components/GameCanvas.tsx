@@ -2754,7 +2754,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       if (p.altVel !== undefined) {
         p.alt = (p.alt ?? 0) + p.altVel;
-        p.altVel *= 0.99;
+        p.altVel = p.fall ? p.altVel - p.fall : p.altVel * 0.99;
         if (p.alt < 0) p.alt = 0;
       }
       if (--p.life <= 0) particlesRef.current.splice(i, 1);
@@ -6651,14 +6651,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const healTarget = friends.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
               const healAmount = (config as any).healAmount || 8;
               healTarget.health = Math.min(healTarget.maxHealth, healTarget.health + healAmount);
-              particlesRef.current.push({
-                id: generateId(),
-                position: { x: healTarget.position.x, y: healTarget.position.y - 6 },
-                velocity: { x: (Math.random() - 0.5) * 0.5, y: -0.7 },
-                drag: 0.94,
-                life: 28,
-                color: '#4ade80',
-                size: 6
+              // The dressing flies over to him, and there it does him good
+              const { x: hx, y: hy } = healTarget.position, dx = hx - unit.position.x, dy = hy - unit.position.y, far = Math.hypot(dx, dy), n = Math.max(9, Math.round(far / 2.6));
+              if (!unit.byHand) pointGun(unit, Math.atan2(dy, dx));
+              particlesRef.current.push({ id: generateId(), position: { ...unit.position }, velocity: { x: dx / n, y: dy / n }, life: n, color: '#f4f6f0', size: 0.95, alt: 12, altVel: 0.035 * n, fall: 0.07 });
+              for (let k = 0; k < 2; k++) particlesRef.current.push({
+                id: generateId(), position: { x: hx + (Math.random() - 0.5) * 11, y: hy + (Math.random() - 0.5) * 5 },
+                velocity: { x: (Math.random() - 0.5) * 0.12, y: 0 }, life: 34 + Math.random() * 14, color: '#4ade80', size: 1.6 + Math.random() * 1.1, alt: 13 + k * 4, altVel: 0.24, isCross: true,
               });
               soundService.playHealSound(unit.position.x);
               unit.attackCooldown = config.attackSpeed;
