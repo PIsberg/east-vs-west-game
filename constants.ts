@@ -825,8 +825,10 @@ export const GRENADE_FX: RoundFx = { len: 0.95, girth: 0.8, color: '#fef3c7' };
 export const getRoundFx = (t: UnitType): RoundFx => {
   const w = shotWeight(t);
   return {
-    len: 2.6 + w * 3.2,
-    girth: 0.5 + w * 1.4,
+    // A rifle's is a thread of light, a shell's a slug: at half a man's girth the
+    // small ones hid whoever fired them
+    len: 3 + w * 2.8,
+    girth: 0.26 + w * 1.64,
     color: ROUND_COLOR[t] ?? (w > 0.5 ? '#fdba74' : '#fde68a'),
   };
 };

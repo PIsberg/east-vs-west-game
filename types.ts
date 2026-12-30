@@ -166,6 +166,7 @@ export interface Unit {
   muster?: { x: number; y: number }; // where an assault gathers him (assault.ts)
   sent?: number;          // tick until which he belongs to that assault: no cover, no house, no lift
   grenadeAt?: number;     // tick from which he can throw the next grenade (gunnery.ts)
+  threwAt?: number;       // sim ms of his last throw. Looks only
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)

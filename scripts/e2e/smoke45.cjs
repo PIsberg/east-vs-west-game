@@ -66,7 +66,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       const u = unit('WEST', 'SOLDIER'), h = u && hull(u.id); let clip = null;
       h?.traverse(o => { clip ??= o.userData.clip; });
       if (clip) clips.add(clip);
-      return clip === 'CharacterArmature|Idle_Gun_Shoot' && off(looks(h), u.aim) < 0.3;
+      return /^(Kneel)?Fire$/.test(clip) && off(looks(h), u.aim) < 0.3;
     }, 20000);
     r.clips = [...clips];
     __ewDebug.kill('EAST'); __ewDebug.kill('WEST'); await wait(700);

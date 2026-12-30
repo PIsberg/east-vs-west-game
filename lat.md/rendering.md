@@ -76,6 +76,12 @@ skinned meshes into one each. Their skins differ by a constant matrix hidden in
 the bind matrices, so that is baked into the vertices first; binding them to one
 skeleton as they come tears the model apart.
 
+`components/soldier.ts` dresses that one soldier for his job: helmet, webbing,
+pack and gun become part of his single skinned mesh, and new clips are baked with
+the arms reaching for the gun. `Trooper` in `GameScene.tsx` picks the clip from
+what the man does and keeps his steps in time with his speed. smoke69 watches the
+bones move.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

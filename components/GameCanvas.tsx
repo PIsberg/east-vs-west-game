@@ -3092,17 +3092,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       // Brass: ejected sideways, tumbling down out of the breech
       for (let i = 0; i < fx.brass; i++) {
-        const side = (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2);
+        const side = Math.PI / 2 + (Math.random() - 0.5) * 0.8; // out to the right, like every rifle
         const s = 0.4 + Math.random() * 0.5;
         particlesRef.current.push({
           id: generateId(),
-          position: { x: unit.position.x, y: unit.position.y },
+          position: { x: unit.position.x + cos * 5, y: unit.position.y + sin * 5 },
           velocity: { x: Math.cos(angle + side) * s, y: Math.sin(angle + side) * s },
           drag: 0.93,
           life: 14 + Math.random() * 8,
           color: '#facc15',
-          size: 1 + Math.random(),
-          alt: 11, altVel: -0.55,   // falls
+          size: 0.35 + Math.random() * 0.35, // a case, not a tennis ball
+          alt: 13, altVel: -0.6,   // falls
         });
       }
       // Sparks: burning propellant, straight out of the muzzle and gone
@@ -3544,6 +3544,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
       man.grenadeAt = tickCountRef.current + GRENADE.every * (cardModsRef.current[man.team].grenadiers ? GRENADIERS.every : 1);
       man.attackCooldown = GRENADE.windup;
+      man.threwAt = simNow();
       pointGun(man, a);
       fxStatsRef.current.grenades++;
       soundService.playMortarThunk(man.position.x);
@@ -5632,6 +5633,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Pinned by incoming fire: he crawls until he gets a moment's peace
       const onCharge = charging(unit, tickCountRef.current);
       const suppressed = !byHand && !onCharge && !!unit.suppressedUntil && simNow() < unit.suppressedUntil;
+      // Rounds hitting the dirt around him: without a cue nobody would know why he crawls
+      if (suppressed && Math.random() < 0.13) {
+        const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * 7;
+        particlesRef.current.push({
+          id: generateId(), position: { x: unit.position.x + Math.cos(a) * d, y: unit.position.y + Math.sin(a) * d * 0.8 }, velocity: { x: Math.cos(a) * 0.2, y: Math.sin(a) * 0.2 },
+          drag: 0.95, life: 12 + Math.random() * 8, color: Math.random() < 0.5 ? '#7a6642' : '#a08a5c', size: 0.8 + Math.random() * 1.1, alt: 1, altVel: 0.45 + Math.random() * 0.35,
+        });
+      }
 
       if (unit.type !== UnitType.BUNKER && (unit.state === UnitState.MOVING || (unit.type === UnitType.ARTILLERY && !unit.isInCover)) && !isDescent) {
         const weatherMovePenalty = config.isFlying
@@ -7356,7 +7365,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (p.sourceUnitId === helmRef.current[p.team].id) hitsRef.current++;
             // Blood or Sparks
             if (target.type === UnitType.SOLDIER || target.type === UnitType.SPECIAL_FORCES) {
-              particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 20, color: '#7f1d1d', size: 5 });
+              particlesRef.current.push({ id: generateId(), position: { x: p.position.x, y: p.position.y }, life: 20, color: '#7f1d1d', size: 1.8, alt: 12, altVel: -0.35 });
             }
             // Scaled by the damage that ACTUALLY landed — after cover and after the
             // AA multipliers — so a soaked round visibly lands softer than a clean one.
@@ -7627,15 +7636,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       } else if (u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE ||
                  u.type === UnitType.SNIPER || u.type === UnitType.FLAMETHROWER || u.type === UnitType.MEDIC || u.type === UnitType.ENGINEER ||
                  u.type === UnitType.MORTAR) {
-        // Troops Scream & Blood (flat pool at ground level)
+        // He screams, and the dust flies where he goes down. (The pool of blood meant
+        // to lie here was a puff like all the others, and stood over him as a red dome.)
         soundService.playScreamSound(u.position.x);
-        particlesRef.current.push({
-          id: generateId(),
-          position: { x: u.position.x, y: u.position.y },
-          life: 180, // 3 seconds at 60fps
-          color: '#7f1d1d', // Dark Red Blood
-          size: 12 + Math.random() * 5,
-          alt: 0.5
+        for (let k = 0; k < 4; k++) particlesRef.current.push({
+          id: generateId(), position: { x: u.position.x + (Math.random() - 0.5) * 12, y: u.position.y + (Math.random() - 0.5) * 9 },
+          velocity: { x: (Math.random() - 0.5) * 0.8, y: (Math.random() - 0.5) * 0.6 }, drag: 0.92,
+          life: 30 + Math.random() * 16, color: k % 2 ? '#8a7a58' : '#b9a476', size: 2 + Math.random() * 2, alt: 1.5, altVel: 0.1,
         });
       }
 
@@ -7661,7 +7668,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           size: 14,
           isCorpse: true,
           fallen: { type: u.type, team: u.team },
-          rot: facingOf(u),
+          rot: facingOf(u) + (Math.random() - 0.5) * 1.5, // nobody falls like the man beside him
           ...(blown ? { toss: 10 + Math.random() * 16, velocity: { x: throwX / throwD * 1.3, y: throwY / throwD * 1.3 }, drag: 0.95 } : {}),
         });
       }
@@ -8444,8 +8451,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Read now, not at the last UI tick: for probes that fast-forward
         assault: () => Object.fromEntries([Team.WEST, Team.EAST].map(t => { const a = assaultRef.current[t]; return [t, { phase: a.phase, until: a.until, lane: a.lane, x: a.x, y: a.y, men: a.men.length, left: stillUp(a), ids: a.men.map(u => u.id) }]; })),
         callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
+        order: (t: 'WEST' | 'EAST', ids: string[], order: Stance | null) => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, order }),
         ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, cooldown: u.attackCooldown, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),

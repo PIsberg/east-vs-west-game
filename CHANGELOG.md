@@ -1,5 +1,11 @@
 # Changelog
 
+## Units worth a closer look (December 2026)
+
+- **The rifleman is a rifleman.** Helmet, webbing, pack, grenades and a rifle he holds with both hands: an American pattern for the West, a wooden one with a curved magazine for the East. He carries it across his chest on the run, shoulders it to shoot, takes a knee behind cover, runs bent over under fire or behind a tank, lowers the bayonet when he charges and throws his grenades with his arm. His rounds leave from the muzzle.
+- **Fixed: men who slid.** The first men of every battle had their running animation stuck in one position and glided over the field like chessmen, and medics and mortar crews never moved a leg in any battle, because at their pace they counted as standing. Everybody walks now, and steps as fast as he gets on.
+- **Quieter hits.** The red dome over every fallen soldier and the grey balls circling a pinned one are gone: he goes down in the dust, and dirt jumps up around whoever is under fire. Rifle rounds are thin streaks and no longer as fat as a shell.
+
 ## Capture the Flag and hard choices (December 2026)
 
 - **Capture the Flag.** A fourth way to win, called Capture in the menu. Each side's flag stands in front of its own base; a man on foot takes the enemy's by touching it and has to get it home alive. Three wins. Whoever carries it is slower, turns down every lift and is everybody's favourite target, and whoever loses one strikes back with his reserves. The scoreboard says where both flags are, and so does the map in the corner. It works in hotseat, against the computer, which goes for your flag and has something to say about it, and online.

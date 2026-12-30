@@ -43,12 +43,8 @@ const SHEET = [...src.match(/UNIT_SHEET = \[([\s\S]*?)\]/)[1].matchAll(/UnitType
       if (type === 'BUNKER') __ewDebug.fastForward(900); // the concrete has to set
       await wait(2000); // he comes to a halt
       const units = __ewDebug.unitList.filter(u => u.type === type && u.team === team).slice(-spots.length);
-      // The group drawn nearest to where the engine has the unit; it may be a tick behind
-      const groups = units.map(u => {
-        let best = null, near = 6;
-        __ewScene.traverse(o => { const away = o.isGroup ? Math.hypot(o.position.x - u.position.x, o.position.z - u.position.y) : 99; if (away < near) { near = away; best = o; } });
-        return best;
-      }).filter(Boolean);
+      // By name, not by place: a drone is long gone from where the last snapshot had it
+      const groups = units.map(u => __ewScene.getObjectByName('hull:' + u.id)?.parent).filter(Boolean);
       if (!groups.length) throw new Error('cannot find ' + team + ' ' + type);
       const homes = groups.map(o => o.parent);
       groups.forEach(o => stage.add(o));
