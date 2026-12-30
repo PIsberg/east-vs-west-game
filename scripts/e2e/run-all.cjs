@@ -62,7 +62,7 @@
  * a hand in which every card is bad (smoke67), Capture the Flag (smoke68),
  * men on foot who move their legs and hold their guns (smoke69), the medic, the
  * engineer, the mortar crew and the paratroopers at their work (smoke70), what wheels,
- * tracks, guns and crews of the machines do (smoke71), a gunboat that rides the river
+ * tracks, guns and crews of the machines do and a mine that is dug in (smoke71), a gunboat that rides the river
  * and goes under, aircraft that lean where they go, never stand in the air and fall when they are hit, a drone that drops what hits (smoke72),
  * and the victory-screen battle timeline (timeline-test).
  *

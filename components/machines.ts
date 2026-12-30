@@ -170,6 +170,7 @@ export interface Duty {
     lame: boolean;              // a track or a wheel is off
     built: number;              // 0 to 1: a bunker is poured
     charge: number;             // 0 to 1: how far the gun has reloaded
+    age: number;                // sim ms since it came
 }
 /** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
 export const GLOW = 2;
@@ -1095,6 +1096,56 @@ const poseQuad: Pose = (b, d, s) => {
 };
 const wreckQuad: Wreck = b => { b.Lamp.scale.setScalar(1e-3); };
 
+// Mines. They fall where they are laid, settle, and the earth closes round them until only
+// what has to be stepped on looks out. The lamp says they are live.
+const mound = (y: Yard, r: number) => {
+    const E = '#6d5535', L = '#8a6d47';
+    y.joint('Earth', [0, 0, 0]).tube('Earth', [0, -0.6, 0], [0, 0.75, 0], r * 1.75, r * 1.12, E, 0, 13);
+    for (let i = 0; i < 11; i++) { const a = i * 2.4, d = r * (1.35 + 0.55 * ((i * 7) % 5) / 5), k = 0.45 + 0.4 * ((i * 3) % 4) / 4; y.box('Earth', [k * 1.3, k, k], i % 2 ? L : E, 0, [Math.cos(a) * d, 0.35, Math.sin(a) * d], [i, i * 2, 0]); }
+};
+const minePersonal = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, M = 'Mine';
+    mound(y, 3.2); y.joint(M, [0, 0, 0]).joint('Lamp', [0, 0, 0], M);
+    if (W) {
+        // A tin with a star of rubber on it
+        y.tube(M, [0, -0.6, 0], [0, 1.5, 0], 3.2, 3.2, C, 1, 14).tube(M, [0, 1.5, 0], [0, 1.9, 0], 3.2, 2.5, C, 1, 14).tube(M, [0, 0.5, 0], [0, 0.9, 0], 3.35, 3.35, HUE.dark, 0, 14).tube(M, [0, 1.9, 0], [0, 2.4, 0], 1.7, 1.5, HUE.rubber, 0, 10);
+        for (let i = 0; i < 4; i++) y.box(M, [2, 0.4, 0.6], HUE.rubber, 0, [Math.cos(i * PI / 2) * 1.5, 2.05, Math.sin(i * PI / 2) * 1.5], [0, -i * PI / 2, 0]);
+        y.ball('Lamp', [0.6, 0.6, 0.6], '#ff3a2a', GLOW, [0, 2.6, 0]);
+    } else {
+        // A pot with three feelers
+        y.tube(M, [0, -0.6, 0], [0, 1.9, 0], 2.7, 2.7, C, 1, 8).tube(M, [0, 1.9, 0], [0, 2.4, 0], 2.7, 1.6, C, 1, 8).tube(M, [0, 2.4, 0], [0, 3.1, 0], 0.8, 0.7, HUE.steel, 0, 8);
+        for (let i = 0; i < 3; i++) { const a = i * PI * 2 / 3; y.tube(M, [0, 3, 0], [Math.cos(a) * 1.9, 4.7, Math.sin(a) * 1.9], 0.2, 0.14, HUE.bright, 0, 5); }
+        y.ball('Lamp', [0.55, 0.55, 0.55], '#ff3a2a', GLOW, [0, 3.4, 0]);
+    }
+};
+const mineTank = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, M = 'Mine';
+    mound(y, W ? 5.4 : 5.2); y.joint(M, [0, 0, 0]).joint('Lamp', [0, 0, 0], M);
+    if (W) {
+        // A plate as wide as a track, and a handle to carry it by
+        y.tube(M, [0, -0.8, 0], [0, 1.7, 0], 5.4, 5.4, C, 1, 18).tube(M, [0, 1.7, 0], [0, 2.2, 0], 5.4, 4.7, C, 1, 18).tube(M, [0, 2.2, 0], [0, 2.9, 0], 3.3, 3.1, C, 1, 16).tube(M, [0, 2.2, 0], [0, 2.45, 0], 3.7, 3.7, HUE.dark, 0, 16).tube(M, [0, 2.9, 0], [0, 3.2, 0], 1.2, 1.1, HUE.steel, 0, 10);
+        for (let i = 0; i < 8; i++) y.box(M, [1.3, 0.3, 0.5], HUE.dark, 0, [Math.cos(i * PI / 4) * 4.4, 2.15, Math.sin(i * PI / 4) * 4.4], [0, -i * PI / 4, 0]);
+        y.tube(M, [-1.4, 1.2, 5.3], [-1.2, 1.4, 6.7], 0.25, 0.25, HUE.steel, 0, 5).tube(M, [1.4, 1.2, 5.3], [1.2, 1.4, 6.7], 0.25, 0.25, HUE.steel, 0, 5).tube(M, [-1.3, 1.4, 6.7], [1.3, 1.4, 6.7], 0.32, 0.32, HUE.canvas, 0, 6);
+        y.ball('Lamp', [0.75, 0.75, 0.75], '#ff3a2a', GLOW, [0, 3.4, 0]);
+    } else {
+        // A crate with a plank on it, and the plank is what one drives over
+        y.box(M, [9, 2.8, 7.4], C, 1, [0, 0.7, 0]).box(M, [9.3, 0.5, 1], HUE.wood, 0, [0, 1.6, 3.3]).box(M, [9.3, 0.5, 1], HUE.wood, 0, [0, 1.6, -3.3]);
+        for (const x of [-3.1, 0, 3.1]) y.box(M, [2.7, 0.55, 7.8], C, 1, [x, 2.4, 0]);
+        for (const x of [-4.3, 4.3]) y.box(M, [0.5, 3, 7.6], HUE.steel, 0, [x, 0.8, 0]);
+        y.tube(M, [0, 2.6, 0], [0, 3.2, 0], 1.3, 1.2, HUE.steel, 0, 9).ball('Lamp', [0.75, 0.75, 0.75], '#ff3a2a', GLOW, [0, 3.5, 0]);
+    }
+};
+/** Sim ms from the hand to the ground, and until it is dug in */
+const DROP = 260, DUG = 1100;
+const poseMine = (deep: number): Pose => (b, d) => {
+    const fall = Math.min(1, d.age / DROP), in_ = smooth(DROP, DUG, d.age);
+    b.Mine.position.y = 9 * (1 - fall * fall) + 1.1 * (1 - in_) - deep * in_;
+    b.Mine.rotation.set(0.5 * (1 - fall) + 0.05 * (d.luck - 0.5), d.luck * 6.3 + (1 - fall) * 1.4, 0.06 * (d.luck - 0.3));
+    b.Earth.scale.setScalar(Math.max(1e-3, in_)); b.Earth.rotation.y = d.luck * 9;
+    // Dark while it is being laid, then a blink every 1.4 seconds, never two mines at once
+    b.Lamp.scale.setScalar(d.age > DUG && (d.now + d.luck * 1400) % 1400 < 170 ? 1 : 1e-3);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -1109,6 +1160,8 @@ const DESIGNS = {
     HELICOPTER: { build: heli, pose: poseHeli, wreck: wreckHeli, springs: 0 },
     FIGHTER: { build: jet, pose: poseJet, wreck: wreckJet, springs: 0 },
     DRONE: { build: quad, pose: poseQuad, wreck: wreckQuad, springs: 0 },
+    MINE_PERSONAL: { build: minePersonal, pose: poseMine(0.5), wreck: () => {}, springs: 0 },
+    MINE_TANK: { build: mineTank, pose: poseMine(0.6), wreck: () => {}, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;

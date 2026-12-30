@@ -2753,6 +2753,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ...(sinks ? {} : { alt: ALTITUDE[u.type], altVel: 0.12, fall: 0.014, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v }, drag: 0.994 }),
     });
   };
+  // The small one jumps to the height of a belt and throws splinters round about; the big one
+  // stays where it is and throws the ground up
+  const mineBlast = (x: number, y: number, big: boolean, radius: number) => {
+    const push = (p: Omit<Particle, 'id'>) => particlesRef.current.push({ id: generateId(), ...p });
+    push({ position: { x, y }, life: 18, color: big ? '#fdba74' : '#fde8c0', size: radius * 1.8, isShockwave: true });
+    fireball(x, y, big ? 25 : 12, big ? 5 : 11);
+    const round = (n: number, f: (cos: number, sin: number, k: number) => void) => { for (let k = 0; k < n; k++) { const a = (k + Math.random()) / n * Math.PI * 2; f(Math.cos(a), Math.sin(a), k); } };
+    if (!big) round(14, (c, s) => push({ position: { x: x + c * 4, y: y + s * 4 }, velocity: { x: c * 3.2, y: s * 3.2 }, drag: 0.97, life: 9 + Math.random() * 5, color: '#ffe2a0', size: 0.9, alt: 10, altVel: -0.35 }));
+    // Clods, and the dust they leave hanging
+    round(big ? 24 : 9, (c, s, k) => { const v = 0.25 + Math.random() * (big ? 1.1 : 0.8); push({ position: { x: x + c * 3, y: y + s * 3 }, velocity: { x: c * v, y: s * v }, drag: 0.985, life: 46 + Math.random() * 26, color: ['#4a3823', '#7a5f3e', '#2f2519'][k % 3], size: (big ? 1.4 : 0.9) + Math.random() * (big ? 2.6 : 1.3), alt: 2, altVel: (big ? 1.3 : 0.8) + Math.random() * (big ? 1.5 : 0.8), fall: 0.055 }); });
+    round(big ? 9 : 5, (c, s) => push({ position: { x: x + c * 6, y: y + s * 6 }, velocity: { x: c * 0.7, y: s * 0.5 }, drag: 0.94, life: 48 + Math.random() * 24, color: Math.random() < 0.5 ? '#8f7d5e' : '#6f6048', size: (big ? 5 : 3) + Math.random() * 3, alt: 3, altVel: 0.12 }));
+  };
   // What a drone lets go of over its target. The hit is the round's, this is what one sees of it
   const dropBomb = (u: Unit, on: Unit) => {
     const t = 14, from = ALTITUDE[u.type]! - 4;
@@ -5489,16 +5501,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           soundService.playMineExplosion(unit.position.x);
           shakeRef.current = Math.max(shakeRef.current, unit.type === UnitType.MINE_TANK ? 6 : 4);
           // Explosion Effect
-          particlesRef.current.push({ id: generateId(), position: { ...unit.position }, life: 18, color: '#fdba74', size: radius * 1.8, isShockwave: true });
-          fireball(unit.position.x, unit.position.y, radius * 0.6);
-          for (let k = 0; k < 12; k++) {
-            particlesRef.current.push({
-              id: generateId(),
-              position: { x: unit.position.x + (Math.random() - 0.5) * 20, y: unit.position.y + (Math.random() - 0.5) * 20 },
-              life: 30, color: '#f97316', size: 5 + Math.random() * 8,
-              alt: 3 + Math.random() * 10, altVel: 0.6 + Math.random() * 0.6
-            });
-          }
+          mineBlast(unit.position.x, unit.position.y, unit.type === UnitType.MINE_TANK, radius);
           // Deal Damage
           unitsRef.current.forEach(v => {
             const d = Math.sqrt((v.position.x - unit.position.x) ** 2 + (v.position.y - unit.position.y) ** 2);

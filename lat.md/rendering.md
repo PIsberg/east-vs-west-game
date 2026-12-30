@@ -97,7 +97,8 @@ one skinned mesh in which wheels, track links, turret, barrel and hatch all move
 `run()` puts it into the joints; React has no part in it. Each side has its own
 design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
 sinks or falls out of the sky is shown a moment longer than the rules know it
-(`Downed`); smoke72 has a river for that.
+(`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
+draws a fighter in passes over the spot where the rules hold it (`STRAYS` says how far off).
 
 ## Drawn on demand
 

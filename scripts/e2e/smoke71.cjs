@@ -244,6 +244,31 @@ field({
     }
     return out;
   },
+  mines: async ({ until, men, hull, bone, at, clear, skip }) => {
+    // Laid, dug in, live. And then somebody comes
+    __ewDebug.flatten(); __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
+    const out = {};
+    for (const type of ['MINE_PERSONAL', 'MINE_TANK']) for (const team of ['WEST', 'EAST']) {
+      const m = out[team + ' ' + type] = {}, foe = team === 'WEST' ? 'EAST' : 'WEST';
+      __ewDebug.spawn(team, type, 400, 300);
+      const u = await until(() => men(team)[0], 4000), b = n => bone(u.id, n);
+      await until(() => b('Mine'), 9000);
+      await skip(1); // before its first picture it lies as it was built
+      m.falls = b('Mine').position.y; m.early = b('Lamp').scale.x > 0.5; m.bare = b('Earth').scale.x;
+      await skip(110);
+      m.lies = b('Mine').position.y; m.earth = b('Earth').scale.x; m.meshes = 0; m.corners = 0;
+      hull(u.id).traverse(o => { if (o.isMesh) { m.meshes++; m.corners = o.geometry.getAttribute('position').count; } });
+      let on = 0; for (let i = 0; i < 80; i++) { await skip(3); if (b('Lamp').scale.x > 0.5) on++; }
+      m.on = on;
+      const bangs = __ewDebug.fxStats.fireballs, had = __ewDebug.particles;
+      __ewDebug.spawn(foe, type === 'MINE_TANK' ? 'TANK' : 'SOLDIER', 412, 300);
+      m.gone = !!await until(() => { __ewDebug.fastForward(1); return !men(team).length; }, 6000);
+      await skip(2);
+      m.bangs = __ewDebug.fxStats.fireballs - bangs; m.flies = __ewDebug.particles - had;
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -324,5 +349,15 @@ field({
       check(k.swings, `the gun on ${team}'s bunker does not turn`);
       check(k.meshes < 10, `${team}'s bunker is ${k.meshes} meshes`);
     }
+  },
+  mines: (mines, check) => {
+    for (const [who, m] of Object.entries(mines)) {
+      check(m.falls > 0.3 && m.lies < 0 && m.falls - m.lies > 1, `${who} is not dug in: from ${m.falls} to ${m.lies}`);
+      check(m.bare < 0.3 && m.earth > 0.95, `the earth does not close round ${who}: ${m.bare} to ${m.earth}`);
+      check(!m.early && m.on > 3 && m.on < 24, `the lamp of ${who} was on while it was laid (${m.early}) or does not blink: ${m.on} of 80`);
+      check(m.meshes === 1, `${who} is ${m.meshes} meshes`);
+      check(m.gone && m.bangs >= 1 && m.flies > 28, `${who} goes up (${m.gone}) with ${m.bangs} blasts and ${m.flies} things in the air`);
+    }
+    for (const t of ['MINE_PERSONAL', 'MINE_TANK']) check(mines['WEST ' + t].corners !== mines['EAST ' + t].corners, `both sides lay the same ${t}`);
   },
 });

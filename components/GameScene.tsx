@@ -788,7 +788,7 @@ const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: 
         if (pose) pose.face = s.hull;
         gunYaw.current = s.hull - s.gun; // map angles run clockwise seen from above, yaw the other way
         // The slope is in map space; East's units stand in a frame turned about
-        if (MOVE_CLASS_LEANS.has(cls)) g.quaternion.copy(seat(unit.position.x, unit.position.y)); else g.quaternion.identity();
+        if (MOVE_CLASS_LEANS.has(cls) || unit.type === UnitType.MINE_PERSONAL || unit.type === UnitType.MINE_TANK) g.quaternion.copy(seat(unit.position.x, unit.position.y)); else g.quaternion.identity();
         g.quaternion.multiply(TMP_FACE.setFromAxisAngle(UP, -s.hull));
         if (home) g.quaternion.premultiply(HALF_TURN);
     });
@@ -1059,7 +1059,7 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         run(m, {
             dt, now: SIM_NOW, go, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
             alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
-            built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown,
+            built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown, age: SIM_NOW - (unit.spawnTime ?? -1e9),
         }, s.sway);
         if (unit.aimAt !== s.shot) { s.shot = unit.aimAt; s.shots++; }
         const flash = muzzle.current, from = unit.aimUp && m.air.length ? m.air : m.tips, tip = from[s.shots % from.length];
@@ -1134,7 +1134,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1236,32 +1236,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {/* His canopy is drawn with all the others (Canopies) */}
                 {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
-
-                {
-                    unit.type === UnitType.MINE_PERSONAL && (
-                        <mesh position={[0, 1, 0]}>
-                            <cylinderGeometry args={[3, 3, 2]} />
-                            <meshStandardMaterial color="black" />
-                            {/* Armed indicator LED */}
-                            <mesh position={[0, 1.3, 0]}>
-                                <sphereGeometry args={[0.6, 6, 6]} />
-                                <meshBasicMaterial color={Date.now() % 1400 < 140 ? '#ef4444' : '#450a0a'} toneMapped={Date.now() % 1400 >= 140} />
-                            </mesh>
-                        </mesh>
-                    )
-                }
-                {
-                    unit.type === UnitType.MINE_TANK && (
-                        <mesh position={[0, 1, 0]}>
-                            <cylinderGeometry args={[5, 5, 3]} />
-                            <meshStandardMaterial color="#222" />
-                            <mesh position={[0, 1.8, 0]}>
-                                <sphereGeometry args={[0.8, 6, 6]} />
-                                <meshBasicMaterial color={Date.now() % 1400 < 140 ? '#ef4444' : '#450a0a'} toneMapped={Date.now() % 1400 >= 140} />
-                            </mesh>
-                        </mesh>
-                    )
-                }
 
                 {
                     unit.type === UnitType.SNIPER && (
@@ -2278,7 +2252,7 @@ const Downed = React.memo(({ p }: { p: Particle }) => {
             // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve, a drone tumbles
             g.rotation.set((luck < 0.5 ? 1 : -1) * age * (type === UnitType.DRONE ? 0.16 : plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
         }
-        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1 }, sway);
+        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1, age: 1e9 }, sway);
         // The foam stays on the water, and nothing burns below it
         if (p.alt === undefined) { m.bones.Foam?.scale.setScalar(1e-3); if (age > SINK_TICKS * 0.5) quench.current?.(); }
     });
