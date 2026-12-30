@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, SINK_TICKS, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
-import { assemble, atRest, burnOut, isBuilt, planOf, rocket, run, smooth, STEEL, type Design } from './machines';
+import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    drone: 'models/drone.glb',
 };
 Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
 
@@ -586,15 +585,6 @@ const Drape = ({ cx, cz, r0, r1, y, segs = 48, start = 0, sweep = Math.PI * 2, c
 };
 const eastColor = (normal: string, cbAlt = '#f59e0b') => CB_MODE ? cbAlt : normal;
 const teamTint = (team: Team) => team === Team.WEST ? TEAM_TINT_WEST : eastColor(TEAM_TINT_EAST, '#fbbf24');
-
-// The turret pack (artillery/tesla/bunker) is the one set of models that ships
-// two named materials instead of a single atlas: 'Light' takes the team color,
-// 'Dark' is tinted far less so the shadowed plating stays readable as depth.
-const emplacementTint = (team: Team): TintRule[] => [
-    { materials: ['Light'], color: teamTint(team), strength: 0.55 },
-    { materials: ['Dark'], color: teamTint(team), strength: 0.22 },
-];
-
 
 // The renderer walks every visible object looking for something to draw, and most
 // of what a unit is made of is bones. A bone nothing hangs on need not be asked;
@@ -806,59 +796,11 @@ const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: 
 };
 /** A number from 0 to 1 that is this unit's own. Every character counts: the first ids of a battle have one or two, and asking for the third made the clip's time NaN, so those men slid over the field in a frozen pose. */
 const luckOf = (id: string) => { let h = 7; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i) * 17) % 997; return h / 997; };
-const ORIGIN: [number, number, number] = [0, 0, 0];
-/** Hangs the named top-level nodes of a cloned model on a pivot, so they traverse with `yaw` while the hull stays put. */
-const useTurret = (obj: THREE.Object3D, names: string[] | undefined, pivot: [number, number, number], yaw?: { current: number }) => {
-    const head = useMemo(() => {
-        const had = obj.getObjectByName('TurretPivot');
-        if (had || !names) return had;
-        const parts = obj.children.filter(c => names.some(n => c.name.includes(n)));
-        const p = new THREE.Group(), inner = new THREE.Group();
-        p.name = 'TurretPivot';
-        p.position.set(...pivot);
-        inner.position.set(-pivot[0], -pivot[1], -pivot[2]);
-        p.add(inner);
-        obj.add(p);
-        inner.add(...parts);
-        return p;
-    }, [obj]); // eslint-disable-line react-hooks/exhaustive-deps
-    useFrame(() => { if (head && yaw) head.rotation.y = yaw.current; });
-    return head;
-};
 /** A frame that turns with the gun: muzzle flashes live in here. */
 const GunFrame = ({ yaw, x = 0, children }: { yaw: { current: number }, x?: number, children: React.ReactNode }) => {
     const g = useRef<THREE.Group>(null!);
     useFrame(() => { if (g.current) g.current.rotation.y = yaw.current; });
     return <group ref={g} position={[x, 0, 0]}>{children}</group>;
-};
-
-// Static (unskinned) model: runtime bounding-box auto-fit IS reliable here
-// (unlike the armature-driven soldier/tank), plus optional spinning rotor
-// nodes and a yaw to map the model's native forward onto the game's +X.
-const StaticModel = ({ url, tints, targetLen, axis = 'z', yaw = Math.PI / 2, spinNodes, gunNodes, gunYaw }: {
-    url: string, tints: TintRule[], targetLen: number, axis?: 'x' | 'y' | 'z', yaw?: number, spinNodes?: string[],
-    gunNodes?: string[], gunYaw?: { current: number },
-}) => {
-    const obj = useTintedClone(url, tints);
-    useTurret(obj, gunNodes, ORIGIN, gunYaw);
-    const fit = useMemo(() => {
-        const box = new THREE.Box3().setFromObject(obj);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const s = targetLen / (size[axis] || 1);
-        return { s, groundY: -box.min.y * s };
-    }, [obj, targetLen, axis]);
-    const spinners = useMemo(() => {
-        const found: THREE.Object3D[] = [];
-        if (spinNodes) obj.traverse((o: any) => { if (spinNodes.some(n => o.name.includes(n))) found.push(o); });
-        return found;
-    }, [obj, spinNodes]); // eslint-disable-line react-hooks/exhaustive-deps
-    useFrame((_, dt) => { for (const r of spinners) r.rotation.y += dt * 30; });
-    return (
-        <group position={[0, fit.groundY, 0]} rotation={[0, yaw, 0]} scale={fit.s}>
-            <primitive object={obj} />
-        </group>
-    );
 };
 
 // Empirical model scales: skinned bind-pose bounding boxes are useless here
@@ -1033,16 +975,20 @@ const glintMaterial = () => (MAT_GLINT ??= new THREE.SpriteMaterial({ map: puffT
 
 // The machines out of machines.ts: one skinned mesh each, whose wheels, tracks, turret
 // and hatch run in useFrame. React has nothing to do with them.
-const CANNON_GUN = ['_Gun_', '_Mid_'];
 const TMP_AT = new THREE.Matrix4();
 const STEEL_COAT = (team: Team): TintRule => ({ materials: ['*'], color: teamTint(team), strength: 0.86, camo: 0.13 });
 /** How many people one should see on or in it */
 const aboard = (u: Unit): number => u.type === UnitType.APC ? (u.deployed ? 0 : APC_SQUAD) : u.type === UnitType.BUNKER ? u.garrison ?? 0 : u.passengers?.length ?? 0;
 // The blades go round too fast for the eye: what one sees is a disc, and a hint of blades in it
-let DISC: { geo: THREE.CircleGeometry; mat: THREE.MeshBasicMaterial } | null = null;
-const rotorDisc = () => {
-    DISC ??= { geo: new THREE.CircleGeometry(19, 28).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.1, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }) };
-    const disc = new THREE.Mesh(DISC.geo, DISC.mat);
+let MAT_DISC: THREE.MeshBasicMaterial | null = null;
+const DISCS: Record<string, THREE.BufferGeometry> = {};
+const rotorDisc = (type: UnitType, side: 'W' | 'E') => {
+    const drone = type === UnitType.DRONE;
+    MAT_DISC ??= new THREE.MeshBasicMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.1, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
+    // All of a drone's in one mesh, over its body
+    const disc = new THREE.Mesh(DISCS[drone ? side : 'heli'] ??= drone
+        ? mergeBufferGeometries(PROPS[side].map(deg => new THREE.CircleGeometry(PROPS.r[side], 16).rotateX(-Math.PI / 2).translate(Math.cos(deg * Math.PI / 180) * PROPS.reach[side], PROPS.h, Math.sin(deg * Math.PI / 180) * PROPS.reach[side])))!
+        : new THREE.CircleGeometry(19, 28).rotateX(-Math.PI / 2), MAT_DISC);
     disc.name = 'disc';
     return disc;
 };
@@ -1051,11 +997,12 @@ const rotorDisc = () => {
 const SWING: Partial<Record<UnitType, number>> = { [UnitType.HELICOPTER]: 2.6, [UnitType.FIGHTER]: 4, [UnitType.DRONE]: 7 };
 // A jet cannot stand in the air. The rules fly it to its target and hold it there, turning
 // about with every tick; what one sees is how it dives over that spot, pulls up, comes
-// round and dives again, an eight on its side. Where it is drawn meanwhile: STRAYS.
+// round and dives again, an eight on its side. A drone can, but the air never quite holds it.
+// Where they are drawn meanwhile: STRAYS.
 const STRAYS = new Map<string, { x: number; y: number }>();
-const EIGHT = { r: 34, dive: 11, rate: 3.4 };
+const EIGHT: Partial<Record<UnitType, { r: number; dive: number; rate: number }>> = { [UnitType.FIGHTER]: { r: 34, dive: 11, rate: 3.4 }, [UnitType.DRONE]: { r: 5, dive: 2, rate: 1.5 } };
 const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode }) => {
-    const ref = useRef<THREE.Group>(null!);
+    const ref = useRef<THREE.Group>(null!), eight = EIGHT[unit.type];
     const f = useRef({ yaw: NaN, now: SIM_NOW, x: unit.position.x, y: unit.position.y, vx: 0, vy: 0, stay: 0, t: 0, along: 0, ox: 0, oy: 0, dip: 0, pitch: 0 }).current;
     useEffect(() => () => { STRAYS.delete(unit.id); }, [unit.id]);
     useFrame((_, dt) => {
@@ -1063,18 +1010,21 @@ const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode })
         let to = (unit.rotation ?? east) - east, swing = SWING[unit.type] ?? 3;
         if (f.yaw !== f.yaw) f.yaw = to;
         const gone = Math.min(0.2, (SIM_NOW - f.now) / 1000);
-        if (unit.type === UnitType.FIGHTER && gone > 0) {
+        if (eight && gone > 0) {
             const k = Math.min(1, gone * 5);
             f.vx += ((unit.position.x - f.x) / gone - f.vx) * k; f.vy += ((unit.position.y - f.y) / gone - f.vy) * k;
             const stands = !unit.byHand && Math.hypot(f.vx, f.vy) < 60;
             if (f.stay < 0.02) { f.t = 0; f.along = -f.yaw - east; } // the way it came in
             f.stay += ((stands ? 1 : 0) - f.stay) * Math.min(1, gone * (stands ? 2.4 : 4));
-            f.t += EIGHT.rate * gone;
-            const a = Math.sin(f.t) * EIGHT.r * f.stay, b = Math.sin(2 * f.t) * 0.5 * EIGHT.r * f.stay, cos = Math.cos(f.along), sin = Math.sin(f.along);
-            const ox = a * cos - b * sin, oy = a * sin + b * cos, dip = -EIGHT.dive * f.stay * Math.cos(f.t) ** 2;
+            f.t += eight.rate * gone;
+            const a = Math.sin(f.t) * eight.r * f.stay, b = Math.sin(2 * f.t) * 0.5 * eight.r * f.stay, cos = Math.cos(f.along), sin = Math.sin(f.along);
+            const ox = a * cos - b * sin, oy = a * sin + b * cos, dip = -eight.dive * f.stay * Math.cos(f.t) ** 2;
             const wx = f.vx + (ox - f.ox) / gone, wy = f.vy + (oy - f.oy) / gone, w = Math.hypot(wx, wy);
-            if (f.stay > 0.05 && w > 20) { to = -Math.atan2(wy, wx) - east; swing = 9; }
-            f.pitch += (Math.atan2((dip - f.dip) / gone, Math.max(60, w)) - f.pitch) * Math.min(1, gone * 9);
+            if (unit.type === UnitType.DRONE) to = !stands ? -Math.atan2(f.vy, f.vx) - east : f.yaw; // the rules do not say where it looks
+            else {
+                if (f.stay > 0.05 && w > 20) { to = -Math.atan2(wy, wx) - east; swing = 9; }
+                f.pitch += (Math.atan2((dip - f.dip) / gone, Math.max(60, w)) - f.pitch) * Math.min(1, gone * 9);
+            }
             f.ox = ox; f.oy = oy; f.dip = dip;
             STRAYS.set(unit.id, { x: ox, y: oy });
             const m = east ? -1 : 1;
@@ -1088,7 +1038,7 @@ const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode })
 };
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
-    useMemo(() => m.bones.Rotor?.add(rotorDisc()), [m]);
+    useMemo(() => (m.bones.Rotor ?? (m.bones.Prop0 && m.bones.Body))?.add(rotorDisc(unit.type, unit.team === Team.WEST ? 'W' : 'E')), [m]);
     useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); MUZZLE_OUT.delete(unit.id); }, [m, unit.id]);
     const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
     const fx = getFireFx(unit.type), luck = luckOf(unit.id);
@@ -1184,7 +1134,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1232,10 +1182,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
     const color = unit.team === Team.WEST ? config.colorWest : config.colorEast;
     const isWest = unit.team === Team.WEST;
-    // An aircraft's heading is a direction on the map, but East's units already
-    // stand in a frame turned about. Their models have the nose at -Z.
-    const heading = (unit.rotation ?? (isWest ? 0 : Math.PI)) - Math.PI / 2 - (isWest ? 0 : Math.PI);
-
     // Everything in this group turns with the unit and climbs with its nose up
     // (foot soldiers stay upright). What must not turn stands outside it.
     const hull = useRef<THREE.Group>(null!);
@@ -1290,21 +1236,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {/* His canopy is drawn with all the others (Canopies) */}
                 {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
-
-                {
-                    unit.type === UnitType.DRONE && (
-                        <group>
-                            <Suspense fallback={null}>
-                                <StaticModel url={MODEL_URL.drone} targetLen={18} tints={[{ materials: ['ColourPalette'], color: teamTint(unit.team), strength: 0.35 }]} spinNodes={['Rotor']} />
-                            </Suspense>
-                            {/* Blinking status LED */}
-                            <mesh position={[0, 6, 0]}>
-                                <sphereGeometry args={[1, 8, 8]} />
-                                <meshBasicMaterial color={Math.floor(Date.now() / 400) % 2 === 0 ? '#ef4444' : '#450a0a'} toneMapped={false} />
-                            </mesh>
-                        </group>
-                    )
-                }
 
                 {
                     unit.type === UnitType.MINE_PERSONAL && (
@@ -2332,7 +2263,7 @@ const Hulk = ({ of = UnitType.TANK, team, seed }: { of?: UnitType, team?: Team, 
 const Downed = React.memo(({ p }: { p: Particle }) => {
     const { type, team, id } = p.downed!, luck = luckOf(id), ref = useRef<THREE.Group>(null!), fire = useRef<THREE.Group>(null!), quench = useRef<() => void>(null), sway = useRef(atRest()).current;
     const [life] = useState(p.life), sinks = p.alt === undefined;
-    useEffect(() => { const out = quench.current = burnAt(fire.current, sinks ? 13 : 9); return out; }, [sinks]);
+    useEffect(() => { const out = quench.current = burnAt(fire.current, sinks ? 13 : type === UnitType.DRONE ? 4 : 9); return out; }, [sinks]);
     const m = useMemo(() => assemble(planOf(type as Design, team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(team), true), DEPTH.skinned), [type, team]);
     useEffect(() => () => m.mesh.skeleton.dispose(), [m]);
     useFrame((_, dt) => {
@@ -2344,8 +2275,8 @@ const Downed = React.memo(({ p }: { p: Particle }) => {
         } else {
             const way = Math.atan2(p.altVel ?? 0, Math.hypot(p.velocity?.x ?? 0, p.velocity?.y ?? 0) || 1), plane = type === UnitType.FIGHTER;
             g.position.set(p.position.x, ground + p.alt, p.position.y);
-            // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve
-            g.rotation.set((luck < 0.5 ? 1 : -1) * age * (plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
+            // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve, a drone tumbles
+            g.rotation.set((luck < 0.5 ? 1 : -1) * age * (type === UnitType.DRONE ? 0.16 : plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
         }
         run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1 }, sway);
         // The foam stays on the water, and nothing burns below it

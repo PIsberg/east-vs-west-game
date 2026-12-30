@@ -650,6 +650,8 @@ export interface FireFx {
 }
 
 export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
+  // It lets go of a bomb: no muzzle, no brass
+  [UnitType.DRONE]:     { flash: 0, smoke: 0, dust: 0, brass: 0, sparks: 0, shake: 0, recoil: 0, alt: 25 },
   // Heavy bores: the shot is an event
   [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5, out: 30, alt: 30 },
   [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4, out: 31, alt: 13 },
@@ -861,7 +863,7 @@ export const IMPACT_SHAKE_MIN_DAMAGE = 40;   // below this a hit does not move t
 // price by the stick size) or paratrooper efficiency reads wrong.
 export const AIRBORNE_STICK = 4;
 /** How high a unit that flies is drawn. The airship is ZEPPELIN_ALT in bosses.ts */
-export const ALTITUDE: Partial<Record<UnitType, number>> = { [UnitType.DRONE]: 25, [UnitType.HELICOPTER]: 36, [UnitType.FIGHTER]: 44 };
+export const ALTITUDE: Partial<Record<UnitType, number>> = { [UnitType.DRONE]: 30, [UnitType.HELICOPTER]: 36, [UnitType.FIGHTER]: 44 };
 /** To and from the sky: how far above the usual 15 a round is by now */
 export const climbOf = (p: Projectile) => p.flightDist && (p.altFrom || p.altTo) ? (p.altFrom ?? 15) - 15 + ((p.altTo ?? 15) - (p.altFrom ?? 15)) * Math.min(1, p.distanceTraveled / p.flightDist) : 0;
 /** How high a plane that carries out a strike is drawn. Paratroopers leave from there */

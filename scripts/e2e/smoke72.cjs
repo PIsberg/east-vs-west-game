@@ -5,6 +5,8 @@
  *     was simply gone when it was lost.
  *   - Helicopters flew level whatever they did, and a fighter over its target stood in
  *     the air and shook. Shot down, both were gone in the same tick.
+ *   - The drone, sold as a flying bomb, slid sideways to its target and hung there firing
+ *     rifle rounds until it was dead.
  */
 const field = require('./field.cjs');
 
@@ -98,6 +100,43 @@ field({
     }
     return out;
   },
+  drone: async ({ until, men, bone, at, clear, skip }) => {
+    // It flies to its target, hangs over it and lets go of one bomb after another
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const f = out[team] = {}, s = team === 'WEST' ? 1 : -1, foe = team === 'WEST' ? 'EAST' : 'WEST', x = 400 - s * 150;
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(foe, 'TANK', x + s * 170, 360);
+      __ewDebug.spawn(team, 'DRONE', x, 240);
+      const u = men(team)[0], b = n => bone(u.id, n);
+      await until(() => b('Body'), 9000);
+      f.tips = 0; f.ahead = 1; let was = null; const blades = new Set();
+      for (let i = 0; i < 12; i++) {
+        await skip(3);
+        const p = at(b('Body')), e = at(b('Eye')), l = at(b('Lamp'));
+        f.tips = Math.min(f.tips, b('Body').rotation.z); blades.add(b('Prop0').rotation.y.toFixed(2));
+        if (was && i > 6) { const d = [p[0] - was[0], p[2] - was[2]], n = [e[0] - l[0], e[2] - l[2]]; f.ahead = Math.min(f.ahead, (d[0] * n[0] + d[1] * n[1]) / Math.hypot(...d) / Math.hypot(...n)); }
+        was = p;
+      }
+      f.blades = blades.size;
+      await until(() => { __ewDebug.fastForward(4); const t = men(foe)[0], m = men(team)[0]; return t && m && Math.hypot(t.x - m.x, t.y - m.y) < 6; }, 9000);
+      await skip(20);
+      const bangs = __ewDebug.fxStats.fireballs, high = []; let away = 0, back = 0, looks = 0;
+      for (let i = 0; i < 40; i++) {
+        await skip(3);
+        const k = b('Bomb').scale.x; if (k < 0.05) away++; if (k > 0.9) back++;
+        looks = Math.min(looks, b('Eye').rotation.z); high.push(at(b('Body'))[1]);
+      }
+      f.bangs = __ewDebug.fxStats.fireballs - bangs; f.away = away; f.back = back; f.looks = looks; f.hop = Math.max(...high) - Math.min(...high);
+      __ewDebug.kill(team);
+      const wreck = await until(() => __ewScene.getObjectByName('downed:' + u.id), 6000);
+      await skip(1); f.falls = [];
+      if (wreck) for (let i = 0; i < 24 && wreck.parent; i++) { f.falls.push(Math.round(wreck.position.y)); await skip(4); }
+      await clear();
+    }
+    return out;
+  },
 }, {
   boat: (boat, check) => {
     for (const team of ['WEST', 'EAST']) {
@@ -126,6 +165,18 @@ field({
       check(f.bank > 0.5 && f.dive > 6, `${team}'s fighter comes round without leaning (${f.bank}) or diving (${f.dive})`);
       check(!f.rockets && f.atAir, `${team}'s fighter has ${f.rockets} missiles for an APC and ${f.atAir} for a drone`);
       check(f.falls.length > 5 && f.falls[0] > 30 && f.falls.at(-1) < 14, `${team}'s fighter is shot down and does not come down: ${f.falls}`);
+    }
+  },
+  drone: (drone, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const f = drone[team];
+      check(f.tips < -0.2, `${team}'s drone flies level: ${f.tips}`);
+      check(f.ahead > 0.7, `${team}'s drone does not look where it flies: ${f.ahead}`);
+      check(f.blades > 6, `${team}'s drone hangs from blades that stand still`);
+      check(f.bangs >= 2 && f.away > 2 && f.back > 2, `${team}'s drone has let go of ${f.bangs} bombs in 120 ticks, its rack was empty ${f.away} and full ${f.back} times out of 40`);
+      check(f.looks < -0.9, `${team}'s drone does not look down at its target: ${f.looks}`);
+      check(f.hop > 1.5, `${team}'s drone does not feel a bomb go: ${f.hop}`);
+      check(f.falls.length > 4 && f.falls[0] > 20 && f.falls.at(-1) < 14, `${team}'s drone is shot down and does not come down: ${f.falls}`);
     }
   },
 }, { map: 'ARCHIPELAGO' });

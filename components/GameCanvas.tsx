@@ -2753,6 +2753,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ...(sinks ? {} : { alt: ALTITUDE[u.type], altVel: 0.12, fall: 0.014, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v }, drag: 0.994 }),
     });
   };
+  // What a drone lets go of over its target. The hit is the round's, this is what one sees of it
+  const dropBomb = (u: Unit, on: Unit) => {
+    const t = 14, from = ALTITUDE[u.type]! - 4;
+    particlesRef.current.push({
+      id: generateId(), position: { ...u.position }, velocity: { x: (on.position.x - u.position.x) / t, y: (on.position.y - u.position.y) / t }, life: 40, color: '#1f2116', size: 1.5,
+      alt: from, altVel: -0.7, fall: 0.12, bursts: 6,
+    });
+  };
   const stepDowned = (p: Particle) => {
     const near = (n: number) => (Math.random() - 0.5) * n;
     if (p.alt === undefined) { // a boat: it burns while there is something of it left to burn, then come the bubbles
@@ -2796,6 +2804,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (p.alt < 0) p.alt = 0;
       }
       if (p.downed) stepDowned(p);
+      else if (p.bursts && (p.alt ?? 0) <= 7) { fireball(p.position.x, p.position.y, p.bursts, 7); p.life = 0; }
       if (--p.life <= 0) particlesRef.current.splice(i, 1);
     }
   };
@@ -5867,7 +5876,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 moveY = Math.sin(strafeAngle) * config.speed * strafeFactor;
               }
             } else {
-              // Drone / Other: Kamikaze
+              // Fighter and drone: straight at it, and then over it
               moveX = Math.cos(a) * config.speed;
               moveY = Math.sin(a) * config.speed;
             }
@@ -6980,6 +6989,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const up = heightOf(target), from = heightOf(unit);
               if (unit.type === UnitType.FIGHTER) unit.aimUp = up || undefined; // from under the wing, or from the nose
               if (up || from) climb(shotDist, from || 15, up || 10);
+              if (unit.type === UnitType.DRONE && !up) dropBomb(unit, target);
             }
           }
         }
@@ -7703,13 +7713,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             life: 45, color: k % 2 === 0 ? '#ef4444' : '#f97316', size: 8 + Math.random() * 10
           });
         }
-      } else if ((UNIT_CONFIG[u.type] as any).isFlying && u.type !== UnitType.DRONE) {
+      } else if ((UNIT_CONFIG[u.type] as any).isFlying) {
         // Aircraft used to blink out of the sky without a sound. Pieces fly, and what is
         // left of it comes down on its own account and blows up where it lands (bringDown).
         soundService.playExplosionSound(u.position.x);
         bringDown(u);
-        fireball(u.position.x, u.position.y, 13, ALTITUDE[u.type]);
-        for (let k = 0; k < 10; k++) {
+        fireball(u.position.x, u.position.y, u.type === UnitType.DRONE ? 6 : 13, ALTITUDE[u.type]);
+        for (let k = 0; k < (u.type === UnitType.DRONE ? 4 : 10); k++) {
           particlesRef.current.push({
             id: generateId(),
             position: { x: u.position.x + (Math.random() - 0.5) * 18, y: u.position.y + (Math.random() - 0.5) * 12 },

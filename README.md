@@ -204,7 +204,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | :--- | :--- | :--- |
 | **Helicopter** | **Flying Gunship**. Hovers at range. Attacks Ground & Air. | Anti-Air (AA), Fighters. |
 | **Fighter** | **Air superiority jet**. Hunts enemy aircraft, strafes ground. | Anti-Air (AA), massed rifles, Snipers. |
-| **Drone** | **Kamikaze**. Flying bomb. Targets specific units. | Fighters, Anti-Air (AA), Helicopters. |
+| **Drone** | **Bomber**. Finds a target by itself, hangs over it and drops one bomb after another. | Fighters, Anti-Air (AA), Helicopters. |
 | **Airstrike** | **Napalm Run**. Burns a wide area over time. | Cooldown/Money. |
 | **Paratroopers** | **Deep Strike**. Drop squad behind enemy lines. | Vulnerable while falling. |
 | **Missile** | **Precision Strike**. High damage to single point. | - |
@@ -240,10 +240,9 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 
 ## 🙏 Asset Credits
 
-3D unit models, mostly via [Poly Pizza](https://poly.pizza/) — thank you to these artists for the free packs:
+- **Soldier** (all infantry) by [Quaternius](https://quaternius.com/), via [Poly Pizza](https://poly.pizza/) — [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Thank you!
 
-- **Soldier** (all infantry) by [Quaternius](https://quaternius.com/) — [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
-- **Drone** by [NateGazzard](https://poly.pizza/m/DNbUoMtG3H) — [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+Everything else that moves is built in code.
 
 ---
 

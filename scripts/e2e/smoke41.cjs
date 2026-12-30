@@ -39,6 +39,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       const joint = n => __ewScene.getObjectByName('hull:' + u.id)?.getObjectByName(n);
       for (let i = 0; i < 40 && !joint('Body'); i++) await wait(100);
       const at = n => { const o = joint(n), w = __ewCamObj.position.clone(); if (!o) throw new Error('no ' + n); return o.getWorldPosition(w); };
+      // Only once it has been drawn on its way: before its first picture it points wherever it was built
+      for (let i = 0, x = at('Body').x; i < 60 && Math.abs(at('Body').x - x) < 12; i++) await wait(100);
       const [nose, tail] = (type === 'HELICOPTER' ? ['Chin', 'Tail'] : ['Body', 'Burner']).map(at);
       out[type + team] = { nose: Math.round((nose.x - tail.x) * dir), aside: Math.round(Math.abs(nose.z - tail.z)) };
       if (type === 'HELICOPTER') out[type + team].rotor = +(at('disc').y - at('Rotor').y).toFixed(1);

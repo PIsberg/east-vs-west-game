@@ -256,6 +256,7 @@ export interface Particle {
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
   fall?: number;   // How much of that it loses per tick: something thrown, not something that drifts
+  bursts?: number; // goes up with that radius when it is down
   isSatchel?: boolean; // an engineer's charge: flies from `from` to `position` and lies there until it goes up
   from?: Vector2D;
   isCross?: boolean; // Drawn as a cross, not as a puff

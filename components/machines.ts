@@ -1041,6 +1041,60 @@ const poseJet: Pose = (b, d, s) => {
 };
 const wreckJet: Wreck = b => { b.Burner.scale.setScalar(1e-3); };
 
+// The drone hangs over its target and lets go of one bomblet after another. It weighs
+// nothing: it tips over to go anywhere, trembles where it hovers, and hops when a bomb is off.
+export const PROPS = { W: [45, 135, 225, 315], E: [0, 60, 120, 180, 240, 300], reach: { W: 10.2, E: 10.6 }, r: { W: 5, E: 4.5 }, h: 4.3 };
+const quad = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, B = 'Body', R = PROPS.reach[side], blade = PROPS.r[side];
+    y.joint(B, [0, 0, 0]).joint('Eye', [W ? 5.6 : 5, -1.1, 0], B).joint('Bomb', [-0.4, -2.2, 0], B).joint('Lamp', [W ? -5.4 : -4.6, 1.7, 0], B);
+    PROPS[side].forEach((deg, i) => {
+        const a = deg * PI / 180, x = Math.cos(a) * R, z = Math.sin(a) * R;
+        y.tube(B, [x * 0.2, 0.6, z * 0.2], [x, 1.1, z], W ? 0.85 : 0.6, W ? 0.55 : 0.6, W ? C : HUE.steel, W ? 0.8 : 0, 7);
+        y.tube(B, [x, 0.2, z], [x, 3.4, z], 1.15, 1, HUE.dark, 0, 9).tube(B, [x, 1, z], [x, 2, z], 1.35, 1.35, C, 1, 9);
+        // Blades with a painted tip, or nobody would see them go round
+        y.joint('Prop' + i, [x, PROPS.h, z], B).tube('Prop' + i, [x, 3.3, z], [x, 4.7, z], 0.4, 0.3, HUE.bright, 0, 6);
+        for (const s of [1, -1]) y.box('Prop' + i, [blade * 0.8, 0.14, 0.95], HUE.dark, 0, [x + s * blade * 0.45, PROPS.h, z], [s * 0.2, 0, 0]).box('Prop' + i, [blade * 0.2, 0.16, 1], C, 1, [x + s * blade * 0.92, PROPS.h, z], [s * 0.2, 0, 0]);
+    });
+    // Fins up, nose down
+    const bomb = (joint: string, x: number, z: number, k: number) => {
+        y.tube(joint, [x, -2 - 0.6 * k, z], [x, -2 - 3.2 * k, z], 0.95 * k, 0.8 * k, HUE.olive, 0, 8).tube(joint, [x, -2 - 3.2 * k, z], [x, -2 - 4.3 * k, z], 0.8 * k, 0.15 * k, HUE.gold, 0, 8);
+        for (const r of [0, PI / 2]) y.box(joint, [1.9 * k, 1.1 * k, 0.16], HUE.bright, 0, [x, -2 - 0.35 * k, z], [0, r, 0]);
+    };
+    if (W) {
+        shell(y, B, [[7, 0.2, 0.5, 0.7], [4.6, 0.6, 1.5, 1.9], [-1, 0.8, 1.7, 2.5], [-5.4, 0.8, 1.1, 1.5]], C, 1);
+        y.box(B, [5, 1.5, 2.7], HUE.dark, 0, [-1.4, 3, 0]).box(B, [0.7, 1.7, 3], HUE.canvas, 0, [-2.4, 3.05, 0]).box(B, [0.7, 1.7, 3], HUE.canvas, 0, [0, 3.05, 0]);
+        for (const s of [1, -1]) {
+            y.tube(B, [2.6, -0.4, s * 1.8], [3.2, -6.4, s * 4], 0.28, 0.28, HUE.steel, 0, 5).tube(B, [-3.4, -0.4, s * 1.8], [-4, -6.4, s * 4], 0.28, 0.28, HUE.steel, 0, 5).tube(B, [5.2, -6.4, s * 4], [-6, -6.4, s * 4], 0.36, 0.36, HUE.rubber, 0, 6);
+            y.tube(B, [-4.6, 1.4, s * 0.9], [-7.2, 5.4, s * 1.7], 0.14, 0.1, HUE.dark, 0, 4);
+        }
+        y.box(B, [5.6, 0.5, 4.2], HUE.steel, 0, [-0.4, -1.5, 0]);
+        for (const [x, z] of [[2, 1.5], [2, -1.5], [-2.8, 1.5], [-2.8, -1.5]]) bomb(B, x, z, 0.72);
+        bomb('Bomb', -0.4, 0, 0.86);
+    } else {
+        // A pot with a lid on six arms, and what it carries hangs from a hook
+        y.tube(B, [0, -1.2, 0], [0, 1.6, 0], 4, 4.4, C, 1, 12).tube(B, [0, 1.6, 0], [0, 3.1, 0], 4.4, 2.6, C, 1, 12).tube(B, [0, 3, 0], [0, 4.2, 0], 1.5, 1.1, HUE.dark, 0, 9).tube(B, [0, 4.2, 0], [0, 7, 0], 0.16, 0.1, HUE.dark, 0, 4);
+        y.box(B, [4.4, 1.7, 3.2], HUE.wood, 0, [-1.6, -2, 0]).box(B, [0.5, 1.9, 3.4], HUE.dark, 0, [-1.6, -2, 0]);
+        for (const deg of [30, 150, 210, 330]) { const x = Math.cos(deg * PI / 180), z = Math.sin(deg * PI / 180); y.tube(B, [x * 3.6, -1, z * 3.6], [x * 5.8, -7, z * 5.8], 0.32, 0.32, HUE.steel, 0, 5).tube(B, [x * 5.2, -7, z * 5.2], [x * 6.6, -7, z * 6.6], 0.5, 0.5, HUE.rubber, 0, 6); }
+        bomb('Bomb', -0.4, 0, 1.25);
+    }
+    y.ball('Eye', [1.25, 1.25, 1.25], HUE.dark, 0, [W ? 5.6 : 5, -1.1, 0]).tube('Eye', [W ? 6.2 : 5.6, -1.1, 0], [W ? 7.3 : 6.7, -1.1, 0], 0.75, 0.85, HUE.steel, 0, 8).ball('Eye', [0.3, 0.6, 0.6], '#ff5a3c', GLOW, [W ? 7.3 : 6.7, -1.1, 0]);
+    y.ball('Lamp', [0.75, 0.75, 0.75], '#ff3a2a', GLOW, [W ? -5.4 : -4.6, 1.7, 0]);
+};
+const poseQuad: Pose = (b, d, s) => {
+    const t = d.now * 0.001 + d.luck * 50, still = 1 - Math.min(1, Math.abs(d.speed) / 90), hop = kick(d.shot, 110);
+    s.pitch = ease(s.pitch, THREE.MathUtils.clamp(-d.speed * 0.0034, -0.52, 0.3), d.dt, 6);
+    s.roll = ease(s.roll, THREE.MathUtils.clamp(d.slip * 0.004, -0.45, 0.45), d.dt, 6);
+    b.Body.rotation.set(s.roll + still * 0.07 * Math.sin(t * 5.3), 0, s.pitch + still * 0.06 * Math.sin(t * 4.1 + 1));
+    b.Body.position.y = 0.6 * Math.sin(t * 2.7) + 2.6 * hop;
+    for (let i = 0; b['Prop' + i]; i++) b['Prop' + i].rotation.y = (i % 2 ? 1 : -1) * ((d.now * 0.041 + i) % (PI * 2));
+    // The eye on what is under it. The next bomb moves up once the last one is away
+    s.tilt = ease(s.tilt, d.alert && d.far < 45 ? -1.35 : -0.25, d.dt, 7);
+    b.Eye.rotation.z = s.tilt - b.Body.rotation.z;
+    b.Bomb.scale.setScalar(Math.max(1e-3, smooth(0.35, 0.8, d.charge)));
+    b.Lamp.scale.setScalar((d.now + d.luck * 700) % 700 < 260 ? 1 : 1e-3);
+};
+const wreckQuad: Wreck = b => { b.Lamp.scale.setScalar(1e-3); };
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -1054,6 +1108,7 @@ const DESIGNS = {
     GUNBOAT: { build: boat, pose: poseBoat, wreck: wreckBoat, springs: 0 },
     HELICOPTER: { build: heli, pose: poseHeli, wreck: wreckHeli, springs: 0 },
     FIGHTER: { build: jet, pose: poseJet, wreck: wreckJet, springs: 0 },
+    DRONE: { build: quad, pose: poseQuad, wreck: wreckQuad, springs: 0 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
