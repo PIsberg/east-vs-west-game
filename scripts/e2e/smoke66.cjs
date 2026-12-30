@@ -24,34 +24,39 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [], fails = [], out = {};
   const check = (ok, what) => { if (!ok) fails.push(what); };
-  const p = await b.newPage();
-  p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
-  await p.setViewport({ width: 1100, height: 700 });
-  await p.setRequestInterception(true);
-  p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
-  await p.evaluateOnNewDocument(() => { for (const [k, v] of Object.entries({ 'ewv-hint-troopctl': '1', 'ewv-music': '0', 'ewv-fx': 'low', 'ewv-cards': '0', 'ewv-forces': '0', 'ewv-prefs': JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'DESERT' }) })) localStorage.setItem(k, v); });
-  await p.goto(BASE + '?seed=7', { waitUntil: 'load', timeout: 60000 });
-  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
-  await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
-  await p.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
-  await p.evaluate(() => {
-    window.requestAnimationFrame = () => 0; // the scenes run in these loops, not in frames
-    window.go = n => __ewDebug.fastForward(n);
-    window.put = (team, type, x, y) => { const had = new Set(__ewDebug.roster().map(u => u.id)); __ewDebug.spawn(team, type, x, y); return __ewDebug.roster().find(u => !had.has(u.id))?.id; };
-    window.who = id => __ewDebug.roster().find(u => u.id === id);
-    window.bare = () => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(400); __ewDebug.flatten(); __ewDebug.setWeather('clear', 600); __ewDebug.wind(0, 0); __ewDebug.setScore('WEST', 0); __ewDebug.setScore('EAST', 0); };
-    // A scene as the side `me` sees it: dx is how far up the field from the middle
-    window.side = me => {
-      const s = me === 'WEST' ? 1 : -1, foe = me === 'WEST' ? 'EAST' : 'WEST';
-      bare(); __ewDebug.stance(me, 'advance'); __ewDebug.stance(foe, 'hold');
-      return { s, foe, mine: (type, dx, y) => put(me, type, 400 + s * dx, y), his: (type, dx, y) => put(foe, type, 400 + s * dx, y), plant: (type, dx, y) => { __ewDebug.plant(type, 400 + s * dx, y); return { x: 400 + s * dx, y }; } };
-    };
-    // How squarely `o` stands between the man and the enemy: 1 is on one line, behind it
-    window.shade = (man, o, foe) => { const ax = o.x - foe.x, ay = o.y - foe.y, bx = man.x - o.x, by = man.y - o.y; return (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1); };
-    window.until = (n, f) => { for (let i = 0; i < n; i += 5) { go(5); if (f()) return i + 5; } return null; };
-  });
+  // A battle of its own for each side: later on the gold train comes through the scenes
+  const open = async () => {
+    const p = await b.newPage();
+    p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
+    await p.setViewport({ width: 1100, height: 700 });
+    await p.setRequestInterception(true);
+    p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
+    await p.evaluateOnNewDocument(() => { for (const [k, v] of Object.entries({ 'ewv-hint-troopctl': '1', 'ewv-music': '0', 'ewv-fx': 'low', 'ewv-cards': '0', 'ewv-forces': '0', 'ewv-prefs': JSON.stringify({ playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: 'DESERT' }) })) localStorage.setItem(k, v); });
+    await p.goto(BASE + '?seed=7', { waitUntil: 'load', timeout: 60000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
+    await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
+    await p.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
+    await p.evaluate(() => {
+      window.requestAnimationFrame = () => 0; // the scenes run in these loops, not in frames
+      window.go = n => __ewDebug.fastForward(n);
+      window.put = (team, type, x, y) => { const had = new Set(__ewDebug.roster().map(u => u.id)); __ewDebug.spawn(team, type, x, y); return __ewDebug.roster().find(u => !had.has(u.id))?.id; };
+      window.who = id => __ewDebug.roster().find(u => u.id === id);
+      window.bare = () => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(400); __ewDebug.flatten(); __ewDebug.setWeather('clear', 600); __ewDebug.wind(0, 0); __ewDebug.setScore('WEST', 0); __ewDebug.setScore('EAST', 0); };
+      // A scene as the side `me` sees it: dx is how far up the field from the middle
+      window.side = me => {
+        const s = me === 'WEST' ? 1 : -1, foe = me === 'WEST' ? 'EAST' : 'WEST';
+        bare(); __ewDebug.stance(me, 'advance'); __ewDebug.stance(foe, 'hold');
+        return { s, foe, mine: (type, dx, y) => put(me, type, 400 + s * dx, y), his: (type, dx, y) => put(foe, type, 400 + s * dx, y), plant: (type, dx, y) => { __ewDebug.plant(type, 400 + s * dx, y); return { x: 400 + s * dx, y }; } };
+      };
+      // How squarely `o` stands between the man and the enemy: 1 is on one line, behind it
+      window.shade = (man, o, foe) => { const ax = o.x - foe.x, ay = o.y - foe.y, bx = man.x - o.x, by = man.y - o.y; return (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1); };
+      window.until = (n, f) => { for (let i = 0; i < n; i += 5) { go(5); if (f()) return i + 5; } return null; };
+    });
+    return p;
+  };
 
   for (const me of ['WEST', 'EAST']) {
+    const p = await open();
     const r = out[me] = await p.evaluate(me => {
       const res = {};
       { // Behind a tree, the near one, and round it as the enemy moves
@@ -99,7 +104,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       }
       { // What the tank is worth to them: four riflemen in front, who shoot at whoever comes
         const lost = tank => { const f = side(me), men = [0, 1, 2, 3].map(i => 0), ids = []; if (tank) f.mine('TANK', -60, 380); for (const i of [0, 1, 2, 3]) ids.push(f.mine('SOLDIER', -98 - (i >> 1) * 17, 372 + (i % 2) * 16)); for (const i of [0, 1, 2]) f.his('SOLDIER', 80, 360 + i * 20); let hp = 0; go(100); for (const id of ids) hp += who(id)?.health ?? 0; return 80 - hp; };
-        res.shield = { without: [lost(false), lost(false)].reduce((a, b) => a + b), with: [lost(true), lost(true)].reduce((a, b) => a + b) };
+        const eight = tank => Array.from({ length: 8 }, () => lost(tank)).reduce((a, b) => a + b); // two rounds can both miss
+        res.shield = { without: eight(false), with: eight(true) };
       }
       { // Heaps of six open out: the mean of four, because they sway as they go
         const n = 4; res.heap = { near: 0, width: 0, depth: 0, fastest: 0 };
@@ -131,7 +137,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     check(r.round.past === 4 && !r.round.inside && r.round.wide < 42 && r.round.detour < 1.12, say('round', 'close round a house'));
     check(r.tank.behind === 4 && r.tank.worst > 0.85 && r.tank.far < 70, say('tank', 'four men behind the tank'));
     check(r.tank.rolled > 20 && r.tank.kept === 4 && r.tank.orphans === 0, say('tank', 'they keep up with it, and do not follow a wreck'));
-    check(r.shield.without > 20 && r.shield.with < r.shield.without * 0.5, say('shield', 'health lost without the tank and with it'));
+    check(r.shield.without > 70 && r.shield.with < r.shield.without * 0.5, say('shield', 'health lost without the tank and with it'));
     check(r.heap.near > 22 && r.heap.width > r.heap.depth * 1.25 && r.heap.width > 90 && r.heap.fastest < 1.3, say('heap', 'six men in a heap open out into a line'));
     check(r.hold.far < 25 && r.hold.near < 60 && r.hold.covered, say('hold', 'told to hold'));
   }
