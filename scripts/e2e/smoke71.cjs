@@ -184,6 +184,37 @@ field({
     }
     return out;
   },
+  coil: async ({ until, wait, men, bone, clear, rolls, skip }) => {
+    // It fills ring by ring, and with the bolt it goes dark. The bolt comes from its crown
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const c = out[team] = {}, west = team === 'WEST', s = west ? 1 : -1, foe = west ? 'EAST' : 'WEST', x = 400 - s * 150;
+      c.on = await rolls(team, 'TESLA', 'Road2', west ? 2.5 : 2.1, 15);
+      await clear();
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(team, 'TESLA', x, 300);
+      const u = men(team)[0];
+      await until(() => bone(u.id, 'Core'), 9000);
+      const lit = () => [0, 1, 2, 3, 4].filter(i => bone(u.id, 'Ring' + i).scale.x > 0.5).length;
+      await skip(10);
+      c.full = lit();
+      const crown = new Set(); let high = 0;
+      c.sparks = !!await until(() => { for (const i of [0, 1, 2]) if (bone(u.id, 'Arc' + i).scale.x > 0.5) crown.add(i); return crown.size > 1; }, 9000);
+      __ewDebug.spawn(foe, 'SOLDIER', x + s * 90, 300);
+      const arc = () => { let a = null; __ewScene.traverse(o => { if (o.name === 'arc') a = o; }); return a; };
+      const bolt = await until(() => arc() && lit() < 2 && { dark: lit(), arc: arc() }, 9000);
+      c.dark = bolt ? bolt.dark : lit();
+      if (bolt) { bolt.arc.geometry.computeBoundingBox(); const b = bolt.arc.geometry.boundingBox; high = b.max.y - b.min.y; c.long = b.max.x - b.min.x; }
+      c.high = high;
+      __ewDebug.kill(foe);
+      const steps = [];
+      for (let i = 0; i < 40 && lit() < 5; i++) { await skip(6); steps.push(lit()); }
+      c.steps = steps.filter((n, i) => n !== steps[i - 1]).join('');
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -242,6 +273,16 @@ field({
       check(a.down && a.kick > 0.5, `${team}'s anti-air does not lower its guns to men on the ground and fire them: ${a.down}, ${a.kick}`);
       check(a.up > 0.3, `${team}'s anti-air does not raise its arms to a bomber: ${a.up}`);
       check(a.climbs > 70, `its missiles pass under the bomber, which flies at 120: ${a.climbs}`);
+    }
+  },
+  coil: (coil, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const c = coil[team];
+      rolls(c.on, team + "'s coil", check);
+      check(c.full === 5 && c.sparks, `${team}'s coil stands there full with ${c.full} of 5 rings lit, sparks: ${c.sparks}`);
+      check(c.dark < 2, `${team}'s coil has struck and ${c.dark} rings are still lit`);
+      check(c.long > 60 && c.high > 15, `the bolt does not come down from the crown to the man: ${c.long} long, ${c.high} high`);
+      check(/2.*3.*4.*5$/.test(c.steps), `the rings of ${team}'s coil do not light one after the other: ${c.steps}`);
     }
   },
 });

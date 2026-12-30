@@ -6723,7 +6723,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (primary) {
               soundService.playZapSound(unit.position.x);
               const zapped = new Set<string>([primary.id]);
-              let from = { x: unit.position.x, y: unit.position.y - 10 };
+              let from = { ...unit.position }, high = 30; // from the crown of the coil, then from man to man
+              pointGun(unit, Math.atan2(primary.position.y - unit.position.y, primary.position.x - unit.position.x));
               let link: Unit | undefined = primary;
               let dmg = config.damage * vetMult;   // primary bolt; each jump falls off
               const rain = weatherRef.current === 'rain' || (weatherRef.current === 'storm' && flammable);
@@ -6741,13 +6742,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   id: generateId(),
                   position: { ...from },
                   velocity: { x: 0, y: 0 },
-                  life: 5,
+                  life: 12,
                   color: '#7dd3fc',
-                  size: 2,
+                  size: hop ? 1 : 1.7,
                   targetPos: { x: link.position.x, y: link.position.y },
+                  alt: high, altTo: 8,
                 });
+                high = 8;
                 // Sparks where it strikes
-                particlesRef.current.push({ id: generateId(), position: { ...link.position }, life: 10, color: '#bae6fd', size: 6 });
+                for (let k = 0; k < 6; k++) particlesRef.current.push({
+                  id: generateId(), position: { ...link.position }, velocity: { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2 }, life: 12 + Math.random() * 12,
+                  color: k % 2 ? '#e0f2fe' : '#7dd3fc', size: 0.4 + Math.random() * 0.5, alt: 5 + Math.random() * 7, altVel: 0.4 + Math.random() * 0.5, fall: 0.05,
+                });
 
                 // Fork to the nearest un-zapped man within arc reach — the chain
                 // can walk clear of the coil's own range as it hops the crowd.

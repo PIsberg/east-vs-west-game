@@ -536,13 +536,12 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // Relative paths resolve against the page URL, which works both on the Vite
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
+    bunker: 'models/bunker.glb',
     soldier: 'models/soldier.glb',
     helicopter: 'models/helicopter.glb',
     fighter: 'models/fighter.glb',
     drone: 'models/drone.glb',
     gunboat: 'models/gunboat.glb',
-    tesla: 'models/tesla.glb',
-    bunker: 'models/bunker.glb',
 };
 Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
 
@@ -770,8 +769,8 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.BUNKER, UnitType.LEVIATHAN]);
-const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.TESLA, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.LEVIATHAN]); // the coil strikes any way it likes
+const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
     return Math.abs(d) <= step ? to : from + Math.sign(d) * step;
@@ -1139,7 +1138,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR,
+    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1262,42 +1261,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                             <mesh position={[0, -2.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                                 <ringGeometry args={[16, 19, 20]} />
                                 <meshBasicMaterial color="#e0f2fe" transparent opacity={0.18 + 0.08 * Math.sin(Date.now() * 0.003)} depthWrite={false} />
-                            </mesh>
-                        </group>
-                    )
-                }
-                {
-                    unit.type === UnitType.TESLA && (
-                        <group>
-                            {/* Emitter crown (GLB); the arc FX below sit above its spikes */}
-                            <Suspense fallback={null}>
-                                <StaticModel url={MODEL_URL.tesla} targetLen={34} axis="x" yaw={0} tints={emplacementTint(unit.team)} />
-                            </Suspense>
-                            {/* Charge core sitting in the crown */}
-                            <mesh position={[0, 30, 0]} castShadow>
-                                <sphereGeometry args={[5, 16, 16]} />
-                                <meshStandardMaterial color="#e0f2fe" emissive="#7dd3fc" emissiveIntensity={2.6} />
-                            </mesh>
-                            {/* Orbiting charge sparks */}
-                            <group position={[0, 30, 0]} rotation={[0, Date.now() * 0.008, 0]}>
-                                {[0, Math.PI].map((a, i) => (
-                                    <mesh key={i} position={[Math.cos(a) * 7.5, Math.sin(Date.now() * 0.01 + a) * 2, Math.sin(a) * 7.5]}>
-                                        <sphereGeometry args={[0.9, 6, 6]} />
-                                        <meshBasicMaterial color="#7dd3fc" toneMapped={false} />
-                                    </mesh>
-                                ))}
-                            </group>
-                            {/* Stray arc crackling down the coil, flickers in and out */}
-                            {Math.sin(Date.now() * 0.017) > 0.55 && (
-                                <mesh position={[3.5, 23, 3.5]} rotation={[0.5, Date.now() * 0.02 % (Math.PI * 2), 0.9]}>
-                                    <cylinderGeometry args={[0.25, 0.25, 14]} />
-                                    <meshBasicMaterial color="#bae6fd" toneMapped={false} transparent opacity={0.85} />
-                                </mesh>
-                            )}
-                            {/* Pulsing charge glow on the ground */}
-                            <mesh position={[0, 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={1 + 0.12 * Math.sin(Date.now() * 0.005)}>
-                                <ringGeometry args={[16, 19, 28]} />
-                                <meshBasicMaterial color="#0ea5e9" transparent opacity={0.16 + 0.1 * Math.sin(Date.now() * 0.005)} toneMapped={false} depthWrite={false} />
                             </mesh>
                         </group>
                     )
@@ -1724,6 +1687,43 @@ const GroundGlow = ({ radius, color, opacity }: { radius: number, color: string,
         <meshBasicMaterial map={puffTexture()} color={color} transparent opacity={opacity} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} />
     </mesh>
 );
+
+// A bolt that jumps from one thing to another: crooked, forked, and never the same
+// for longer than three ticks. One mesh, however many crooks it has.
+const ARC_INK = new Map<string, THREE.Material>();
+const arcInk = (hex: string) => {
+    let m = ARC_INK.get(hex);
+    if (!m) ARC_INK.set(hex, m = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(2.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    return m;
+};
+const Arc = ({ p }: { p: Particle }) => {
+    const beat = Math.floor(p.life / 3), to = p.targetPos!;
+    const geo = useMemo(() => {
+        const a = new THREE.Vector3(p.position.x, (p.alt ?? 20) + lift(p.position.x, p.position.y), p.position.y), b = new THREE.Vector3(to.x, (p.altTo ?? p.alt ?? 20) + lift(to.x, to.y), to.y);
+        const far = a.distanceTo(b), n = Math.max(3, Math.min(12, Math.round(far / 11))), wild = Math.min(6, far * 0.09), parts: THREE.BufferGeometry[] = [];
+        const shy = (v: THREE.Vector3, r: number) => v.add(new THREE.Vector3((Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r));
+        const UP = new THREE.Vector3(0, 1, 0);
+        const line = (u: THREE.Vector3, v: THREE.Vector3, r: number) => {
+            const way = v.clone().sub(u), len = way.length();
+            parts.push(new THREE.CylinderGeometry(r, r, len, 4, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, way.divideScalar(len || 1))).translate((u.x + v.x) / 2, (u.y + v.y) / 2, (u.z + v.z) / 2));
+        };
+        let was = a;
+        for (let i = 1; i <= n; i++) {
+            const at = i === n ? b : shy(a.clone().lerp(b, i / n), wild);
+            line(was, at, p.size * 0.26);
+            if (i < n && Math.random() < 0.4) { // a fork that finds nothing
+                const u = shy(at.clone(), 7), v = shy(u.clone(), 6);
+                line(at, u, p.size * 0.13); line(u, v, p.size * 0.09);
+            }
+            was = at;
+        }
+        const g = mergeBufferGeometries(parts, false)!;
+        parts.forEach(q => q.dispose());
+        return g;
+    }, [beat]);
+    useEffect(() => () => geo.dispose(), [geo]);
+    return <mesh name="arc" geometry={geo} material={arcInk(p.color)} frustumCulled={false} />;
+};
 
 // Jagged vertical lightning bolt from the sky to a strike point
 const LightningBolt = ({ p }: { p: Particle }) => {
@@ -2469,22 +2469,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
 
     if (p.isCorpse) return <Suspense fallback={null}><Fallen p={p} /></Suspense>;
 
-    // Lightning / Beam Logic
-    if (p.targetPos) {
-        const dx = p.targetPos.x - p.position.x;
-        const dy = p.targetPos.y - p.position.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const angle = -Math.atan2(dy, dx);
-        const midX = (p.position.x + p.targetPos.x) / 2;
-        const midY = (p.position.y + p.targetPos.y) / 2;
-
-        return (
-            <mesh position={[midX, 20 + (lift(p.position.x, p.position.y) + lift(p.targetPos.x, p.targetPos.y)) / 2, midY]} rotation={[0, angle, Math.atan2(lift(p.targetPos.x, p.targetPos.y) - lift(p.position.x, p.position.y), Math.max(1, dist))]}>
-                <boxGeometry args={[dist, p.size, p.size]} />
-                <meshBasicMaterial color={p.color} toneMapped={false} />
-            </mesh>
-        );
-    }
+    if (p.targetPos) return <Arc p={p} />;
 
     // Floating bounty text ("+$110"). Drawn as a cached canvas-texture sprite
     // rather than drei's <Text>: troika allocates a geometry and a texture per

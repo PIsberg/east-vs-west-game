@@ -172,8 +172,8 @@ export interface Duty {
 }
 /** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
 export const GLOW = 2;
-export interface Sway { door: number; tilt: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
-export const atRest = (): Sway => ({ door: 0, tilt: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+export interface Sway { fan: number; door: number; tilt: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ fan: 0, door: 0, tilt: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
 type Bones = Record<string, THREE.Bone>;
 type Pose = (b: Bones, d: Duty, s: Sway) => void;
 /** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
@@ -703,6 +703,71 @@ const wreckFlak: Wreck = (b, k) => {
     b.Radar.rotation.set(0.9, k * 6, 0.5); b.Radar.position.y -= 1.6; b.FL.scale.setScalar(1e-3); b.Body.rotation.set(-0.11, 0, -0.06);
 };
 
+// ── The Tesla coil ──────────────────────────────────────────────────────────
+//
+// It takes two seconds to fill, and one sees it fill: the rings up its neck light one
+// after the other, sparks crawl over it when it is full, and with the bolt all of it
+// goes dark.
+
+const BOLT = '#4ab8ff', COPPER = '#b5642e';
+const coil = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, cx = W ? 1.6 : 2.4, deck = 9.4;
+    y.joint('Body', [0, 6, 0]);
+    const road = W ? [-10.4, -5.2, 0, 5.2, 10.4] : [-11, -6.6, -2.2, 2.2, 6.6, 11], r = W ? 2.5 : 2.1, low = r + 1.35;
+    road.forEach((x, i) => y.wheel('Road' + i, [x, low, 8.8], r, 3, 'road'));
+    y.wheel('Cog', [-15, 6, 8.8], 2.1, 2.8, 'cog').wheel('Idler', [15, 5.8, 8.8], 1.9, 2.8, 'road');
+    for (const s of [1, -1]) y.track(s * 8.8, 4.2, [{ x: -15, y: 6, r: 2.6 }, { x: 15, y: 5.8, r: 2.4 }, { x: road[road.length - 1], y: low, r: r + 0.5 }, { x: road[0], y: low, r: r + 0.5 }]);
+    y.side('Body', [[-16.8, 8.4], [-15.6, 3], [12.4, 3], [17.4, 6.6], [16.6, 8.4]], -6.4, 6.4, C, 1).side('Body', [[-17, deck], [-17, 8.1], [15.8, 8.1], [17.4, 8.3], [11.4, deck]], -11, 11, C, 1);
+    for (const s of [1, -1]) y.box('Body', [0.5, 1.1, 1.8], HUE.lamp, GLOW, [16.6, 7.6, s * 5]).box('Body', [0.3, 0.8, 1.4], HUE.red, 0, [-17.2, 8.7, s * 9]).box('Body', [6, 1.6, 2.6], C, 0.9, [9.4, deck + 0.7, s * 8.6]);
+    y.box('Body', [0.4, 1.2, 5], HUE.glass, 0, [12.8, 9.1, 0], [0, 0, 0.9]);
+    // The generator behind it, its fan, and what carries the current forward
+    y.box('Body', [8, W ? 6.4 : 5.4, W ? 13 : 15], C, 1, [-12, deck + (W ? 3.2 : 2.7), 0]);
+    for (let i = 0; i < 5; i++) y.box('Body', [0.3, 3.6, 1.2], HUE.dark, 0, [-16.1, deck + 3, -4.4 + i * 2.2]);
+    const top = deck + (W ? 6.5 : 5.5);
+    y.put('Body', new THREE.CylinderGeometry(3, 3.2, 0.7, 16, 1, true), HUE.shade, 1, [-12, top + 0.2, 0]).put('Body', new THREE.CylinderGeometry(2.8, 2.8, 0.1, 14), '#0a0a0a', 0, [-12, top + 0.05, 0]).joint('Fan', [-12, top + 0.3, 0], 'Body');
+    for (let i = 0; i < 4; i++) y.box('Fan', [2.7, 0.12, 0.9], HUE.bright, 0, [-12 + Math.cos(i * PI / 2) * 1.4, top + 0.3, Math.sin(i * PI / 2) * 1.4], [0.3, -i * PI / 2, 0]);
+    for (const s of [1, -1]) y.tube('Body', [-8.4, deck + 4, s * 4], [cx - 6.4, deck + 4.6, s * 3.6], 0.7, 0.7, HUE.rubber, 0, 7).tube('Body', [cx - 6.4, deck + 4.6, s * 3.6], [cx - 3.6, deck + 1.6, s * 2.6], 0.7, 0.7, HUE.rubber, 0, 7);
+    const ring = (joint: string, h: number, R: number, thick: number, hue: string, coat: number) => y.put(joint, new THREE.TorusGeometry(R, thick, 7, 20).rotateX(PI / 2), hue, coat, [cx, h, 0]);
+    const crown = W ? 31 : 30;
+    if (W) {
+        // Copper wound round a pole, a ring of bright steel on top
+        y.put('Body', new THREE.CylinderGeometry(5.4, 6.4, 2, 18), HUE.steel, 0.3, [cx, deck + 1, 0]).tube('Body', [cx, deck + 2, 0], [cx, crown - 1.4, 0], 2.1, 1.5, COPPER, 0, 12);
+        for (let i = 0; i < 9; i++) ring('Body', deck + 3 + i * 1.9, 2.3 - i * 0.05, 0.4, '#8e4a20', 0);
+        ring('Body', crown, 5, 1.7, HUE.bright, 0.35).put('Body', new THREE.CylinderGeometry(5, 5, 0.5, 18), HUE.bright, 0.35, [cx, crown, 0]);
+        for (let i = 0; i < 4; i++) { const a = PI / 4 + i * PI / 2; y.tube('Body', [cx + Math.cos(a) * 6, deck, Math.sin(a) * 6], [cx + Math.cos(a) * 3.4, deck + 9, Math.sin(a) * 3.4], 0.4, 0.3, C, 0.9, 6); }
+    } else {
+        // Three bells of brown china, one on the other, a ball on top and claws round it
+        for (let i = 0; i < 3; i++) { const h = deck + 1 + i * 5.4; for (let k = 0; k < 3; k++) y.put('Body', new THREE.CylinderGeometry(3 - i * 0.4 - k * 0.3, 4.6 - i * 0.5 - k * 0.4, 1.5, 16), '#7a3b22', 0, [cx, h + 0.75 + k * 1.5, 0]); }
+        y.tube('Body', [cx, deck + 16, 0], [cx, crown - 2, 0], 1.2, 1, HUE.bright, 0, 10).ball('Body', [3.4, 3.4, 3.4], HUE.bright, 0.35, [cx, crown, 0]);
+        for (let i = 0; i < 4; i++) { const a = PI / 4 + i * PI / 2, at = (R: number, h: number): V3 => [cx + Math.cos(a) * R, h, Math.sin(a) * R]; y.tube('Body', at(6, deck), at(8, deck + 9), 0.8, 0.6, C, 1, 8).tube('Body', at(8, deck + 9), at(6.4, deck + 17), 0.6, 0.35, C, 1, 8).ball('Body', [0.9, 0.9, 0.9], HUE.bright, 0, at(6.3, deck + 17.4)); }
+    }
+    for (let i = 0; i < 5; i++) { const h = W ? deck + 4 + i * 3.5 : deck + 3.4 + i * 3; y.joint('Ring' + i, [cx, h, 0], 'Body'); ring('Ring' + i, h, W ? 3.3 - i * 0.1 : 5 - i * 0.45, 0.42, BOLT, GLOW); }
+    y.joint('Core', [cx, crown, 0], 'Body').ball('Core', W ? [2.4, 1.6, 2.4] : [3.9, 3.9, 3.9], BOLT, GLOW, [cx, crown + (W ? 1 : 0), 0]);
+    // Sparks from the top, each a crooked line. They come and go on joints of their own
+    const crooked: [number, number][][] = [[[4, 0], [7.4, 1.6], [8, -3], [10.6, -5], [8.8, -10], [10, -19]], [[4, 1], [6, 4.4], [9.4, 3.4], [11, 6.6], [13.6, 5.2]], [[3.6, -1], [6.6, -3.4], [5.4, -7], [8.4, -10.6], [6.6, -13]]];
+    crooked.forEach((line, i) => {
+        y.joint('Arc' + i, [cx, crown, 0], 'Body');
+        for (let k = 0; k + 1 < line.length; k++) y.tube('Arc' + i, [cx + line[k][0], crown + line[k][1], (k % 2) * 1.2], [cx + line[k + 1][0], crown + line[k + 1][1], ((k + 1) % 2) * 1.2], 0.26, 0.2, '#dff5ff', GLOW, 4);
+    });
+};
+const poseCoil: Pose = (b, d, s) => {
+    const c = d.charge, full = c > 0.97;
+    for (let i = 0; i < 5; i++) { const k = smooth(i / 5, i / 5 + 0.14, c); b['Ring' + i].scale.setScalar(k > 0.02 ? 0.8 + 0.2 * k + (full ? 0.05 * Math.sin(d.now * 0.02 - i) : 0) : 1e-3); }
+    b.Core.scale.setScalar(0.3 + 0.7 * c + (full ? 0.08 * Math.sin(d.now * 0.031 + d.luck * 7) : 0));
+    // Now this one, now that one, and most of the time none
+    const beat = Math.floor(d.now / 70);
+    for (let i = 0; i < 3; i++) {
+        const n = Math.abs(Math.sin((beat * 3 + i) * 12.9898 + d.luck * 78) * 43758.5) % 1, on = n < (full ? 0.34 : 0.1 * c);
+        b['Arc' + i].scale.setScalar(on ? 1 : 1e-3);
+        if (on) b['Arc' + i].rotation.y = n * 97;
+    }
+    b.Fan.rotation.y = s.fan += d.dt * (4 + 22 * (1 - c)); // it works hardest right after the bolt
+};
+const wreckCoil: Wreck = (b, k) => {
+    for (const n of ['Core', 'Ring0', 'Ring1', 'Ring2', 'Ring3', 'Ring4', 'Arc0', 'Arc1', 'Arc2']) b[n].scale.setScalar(1e-3);
+    b.Body.rotation.set(0.14, 0, -0.09 - k * 0.05);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
@@ -711,6 +776,7 @@ const DESIGNS = {
     TRANSPORT: { build: truck, pose: poseTruck, wreck: wreckTruck, springs: 0.1 },
     APC: { build: carrier, pose: poseCarrier, wreck: wreckCarrier, springs: 0.07 },
     ANTI_AIR: { build: flak, pose: poseFlak, wreck: wreckFlak, springs: 0.16 },
+    TESLA: { build: coil, pose: poseCoil, wreck: wreckCoil, springs: 0.2 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
