@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
 import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
-import { leanRig } from './rig';
+import { assemble, atRest, burnOut, isBuilt, planOf, run, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    tank: 'models/tank.glb',
     jeep: 'models/jeep.glb',
     truck: 'models/truck.glb',
     apc: 'models/apc.glb',
@@ -875,10 +874,8 @@ const StaticModel = ({ url, tints, targetLen, axis = 'z', yaw = Math.PI / 2, spi
 // Empirical model scales: skinned bind-pose bounding boxes are useless here
 // (the Quaternius armatures carry large transforms), so these were calibrated
 // visually against the world's tree/rock/unit sizes.
-// (probe-measured: soldier is human-scale 1.8 units tall; the tank armature
-// bakes a large scale; it faces -X, so TankModel yaws it by PI)
+// (probe-measured: soldier is human-scale 1.8 units tall)
 const SOLDIER_SCALE = 11;
-const TANK_SCALE = 2.7;
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
@@ -1044,32 +1041,49 @@ const arcMaterial = () => {
 let MAT_GLINT: THREE.SpriteMaterial | null = null;
 const glintMaterial = () => (MAT_GLINT ??= new THREE.SpriteMaterial({ map: puffTexture(), color: new THREE.Color('#dff1ff').multiplyScalar(2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
 
-// Tank with animated tracks while rolling.
-const TANK_GUN = ['Tank_Gun'], CANNON_GUN = ['_Gun_', '_Mid_'];
-const TANK_PIVOT: [number, number, number] = [1.45, 0, -0.043]; // the turret ring, in the model's own units
-const TankModel = ({ unit, gunYaw }: { unit: Unit, gunYaw?: { current: number } }) => {
-    const { scene, animations } = useGLTF(MODEL_URL.tank);
-    const lean = leanRig(scene, animations);
-    const obj = useTintedClone(MODEL_URL.tank, [{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }], lean.scene);
-    useTurret(obj, TANK_GUN, TANK_PIVOT, gunYaw);
-    const rolling = !!unit.vel && Math.hypot(unit.vel.x, unit.vel.y) > 0.1;
-    const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(lean.clips, group);
-    useEffect(() => {
-        const a = actions['TankArmature|Tank_Forward'];
-        if (!a) return;
-        // Keep the clip PLAYING even when stationary (paused) — a stopped
-        // action reverts the skinned tracks to their coiled bind pose.
-        a.play();
-        a.paused = !rolling;
-    }, [actions, rolling]);
-    // The tank GLB faces -X, not +X: its barrel sits on the model's -X side.
-    // Unit3D only rotates East by PI, so with no yaw of its own the tank drove
-    // gun-backwards on both sides (measured: barrel +5.1 on x from the hull
-    // centre while the unit advanced -x). Yaw by PI to put the gun up front.
+// The machines out of machines.ts: one skinned mesh each, whose wheels, tracks, turret
+// and hatch run in useFrame. React has nothing to do with them.
+const CANNON_GUN = ['_Gun_', '_Mid_'];
+const TMP_AT = new THREE.Matrix4();
+const STEEL_COAT = (team: Team): TintRule => ({ materials: ['*'], color: teamTint(team), strength: 0.86, camo: 0.13 });
+const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
+    const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
+    useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); }, [m, unit.id]);
+    const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
+    const fx = getFireFx(unit.type), luck = luckOf(unit.id);
+    const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, shot: unit.aimAt, shots: 0 }).current;
+    useFrame((_, dt) => {
+        const e = frame.current.matrixWorld.elements, face = Math.atan2(e[2], e[0]), tick = SIM_NOW - s.now;
+        // How far it got, along the way it points. A ferry, a respawn or a first look is no drive
+        let go = 0, turn = 0;
+        if (s.face === s.face) {
+            go = ((unit.position.x - s.x) * Math.cos(face) + (unit.position.y - s.y) * Math.sin(face)) / scale;
+            turn = Math.atan2(Math.sin(s.face - face), Math.cos(s.face - face));
+            if (Math.abs(go) > 25) go = 0;
+        }
+        if (tick > 0) { s.speed += (go * 1000 / tick - s.speed) * Math.min(1, tick / 130); s.now = SIM_NOW; }
+        s.x = unit.position.x; s.y = unit.position.y; s.face = face;
+        const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
+        run(m, {
+            dt, now: SIM_NOW, go, turn, speed: s.speed, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
+            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, load: unit.passengers?.length ?? 0, lame: (unit.lamedUntil ?? 0) > SIM_NOW,
+            built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown,
+        }, s.sway);
+        if (unit.aimAt !== s.shot) { s.shot = unit.aimAt; s.shots++; }
+        const flash = muzzle.current, tip = m.tips[s.shots % m.tips.length];
+        if (!flash || !tip) return;
+        flash.visible = unit.attackCooldown > cooldown - flashTicks(unit.type);
+        if (!flash.visible && MUZZLE_ALT.has(unit.id)) return;
+        // Where the muzzle is right now, recoil, traverse and sway included. Rounds leave from that height
+        tip.updateWorldMatrix(true, false);
+        flash.matrix.copy(TMP_AT.copy(frame.current.matrixWorld).invert()).multiply(tip.matrixWorld);
+        flash.matrixWorldNeedsUpdate = true;
+        MUZZLE_ALT.set(unit.id, tip.matrixWorld.elements[13] - lift(unit.position.x, unit.position.y));
+    });
     return (
-        <group ref={group} scale={TANK_SCALE} rotation={[0, Math.PI, 0]}>
-            <primitive object={obj} />
+        <group ref={frame} scale={scale}>
+            <primitive object={m.root} />
+            {m.tips.length > 0 && <group ref={muzzle} visible={false} matrixAutoUpdate={false}><MuzzleFlash size={fx.flash} color={fx.flashColor} /></group>}
         </group>
     );
 };
@@ -1135,7 +1149,7 @@ let restless = 0;
 // Read another field of the unit in there, and it has to be named here.
 const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
     if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined) return 'r' + restless++;
-    if (ROLE_OF[u.type]) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.width, u.height].join(); // the rest runs in Trooper
+    if (ROLE_OF[u.type] || isBuilt(u.type)) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0, u.width, u.height].join(); // the rest runs in Trooper and MachineModel
     const pace = u.vel ? Math.hypot(u.vel.x, u.vel.y) : 0;
     const firing = u.attackCooldown > ((UNIT_CONFIG[u.type] as any).attackSpeed - flashTicks(u.type));
     return [
@@ -1153,7 +1167,7 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
     // Gone over the edge of a chasm: smaller and smaller, end over end
     const fall = unit.falling !== undefined ? Math.min(1, unit.falling / FALL_TICKS) : 0;
     const turn = unit.team === Team.WEST ? 0 : Math.PI;
-    const list = (unit.lamedUntil ?? 0) > SIM_NOW ? 0.16 : 0; // a track off: it leans on that side
+    const list = (unit.lamedUntil ?? 0) > SIM_NOW && !isBuilt(unit.type) ? 0.16 : 0; // a track off: it leans on that side
     return (
         <ClickableGroup
             position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y + (unit.type === UnitType.AIRBORNE ? drift(SIM_NOW - (unit.spawnTime || 0), unit.position.y) : 0)]}
@@ -1209,25 +1223,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                         <Suspense fallback={null}><Trooper unit={unit} role="rifleman" flash={0.8} /></Suspense>
                     )
                 }
-                {
-                    unit.type === UnitType.TANK && (
-                        <group scale={unit.colossus ? COLOSSUS.scale : 1}>
-                            <group position={[-recoil, 0, 0]}>
-                                <Suspense fallback={null}>
-                                    <TankModel unit={unit} gunYaw={gunYaw} />
-                                </Suspense>
-                            </group>
-                            {/* Muzzle Flash at the barrel tip */}
-                            <GunFrame yaw={gunYaw} x={-3.9}>
-                                {firing && (
-                                    <group position={[37.9, 15, 0]}>
-                                        <MuzzleFlash size={4} />
-                                    </group>
-                                )}
-                            </GunFrame>
-                        </group>
-                    )
-                }
+                {isBuilt(unit.type) && <MachineModel unit={unit} design={unit.type} gunYaw={gunYaw} scale={unit.colossus ? COLOSSUS.scale : 1} />}
                 {
                     unit.type === UnitType.LEVIATHAN && (
                         <group>
@@ -2543,29 +2539,24 @@ const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw
     [UnitType.ANTI_AIR]: { url: MODEL_URL.antiair, len: 30 },
 };
 const CHARRED: TintRule[] = [{ materials: ['*'], color: HULK_PAINT, strength: 0.9, rim: 0.12 }];
-const HulkTank = ({ seed }: { seed: number }) => {
-    const { scene, animations } = useGLTF(MODEL_URL.tank);
-    const lean = leanRig(scene, animations);
-    const obj = useTintedClone(MODEL_URL.tank, CHARRED, lean.scene);
-    const head = useTurret(obj, TANK_GUN, TANK_PIVOT);
-    const group = useRef<THREE.Group>(null!);
-    const { actions } = useAnimations(lean.clips, group);
-    useEffect(() => {
-        const a = actions['TankArmature|Tank_Forward']; // the tracks need a pose
-        if (a) { a.play(); a.paused = true; }
-        // The ammunition went up: the turret sits crooked, half off its ring
-        head?.rotation.set(0.16, (seed % 40) / 10 - 2, -0.14);
-        if (head) head.position.y = 0.55;
-    }, [actions, head, seed]);
-    return <group ref={group} scale={TANK_SCALE} rotation={[0, Math.PI, 0]}><primitive object={obj} /></group>;
+const BURNT = STEEL.clone();
+BURNT.color.set('#5d534a');
+const BuiltHulk = ({ design, team, seed }: { design: Design, team?: Team, seed: number }) => {
+    const m = useMemo(() => {
+        const it = assemble(planOf(design, team === Team.EAST ? 'E' : 'W'), tintedMaterial(BURNT, CHARRED[0], true), DEPTH.skinned);
+        burnOut(it, (seed % 40) / 40);
+        return it;
+    }, [design, team, seed]);
+    useEffect(() => () => m.mesh.skeleton.dispose(), [m]);
+    return <primitive object={m.root} />;
 };
-const Hulk = ({ of, seed }: { of?: UnitType, seed: number }) => {
-    const m = of && HULK[of];
+const Hulk = ({ of = UnitType.TANK, team, seed }: { of?: UnitType, team?: Team, seed: number }) => {
+    const m = HULK[of];
     const roll = ((seed % 7) - 3) * 0.035;
     return (
         <group position={[0, -1.6, 0]} rotation={[roll, 0, 0.05 + (seed % 3) * 0.03]}>
             <Suspense fallback={null}>
-                {m ? <StaticModel url={m.url} targetLen={m.len} axis={m.axis} yaw={m.yaw} tints={CHARRED} /> : <HulkTank seed={seed} />}
+                {m ? <StaticModel url={m.url} targetLen={m.len} axis={m.axis} yaw={m.yaw} tints={CHARRED} /> : isBuilt(of) && <BuiltHulk design={of} team={team} seed={seed} />}
             </Suspense>
         </group>
     );
@@ -2884,7 +2875,7 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
         const boss = item.wreckOf && isBoss(item.wreckOf) ? item.wreckOf : null;
         return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, item.rot === undefined ? yaw : -item.rot, 0]} scale={[1, fade, 1]}>
-                {boss ? <BossWreck of={boss} /> : <Hulk of={item.wreckOf as UnitType | undefined} seed={seed} />}
+                {boss ? <BossWreck of={boss} /> : <Hulk of={item.wreckOf as UnitType | undefined} team={item.wreckTeam} seed={seed} />}
                 {boss && burning && <><Flame position={[s * 0.9, s * 0.5, -s * 0.2]} size={s * 0.7} /><Flame position={[-s * 1.2, s * 0.4, 0]} size={s * 0.6} /></>}
                 {/* Fire glowing out of the burnt-open core while it burns —
                     crowns above the hull so the blaze reads from any angle */}

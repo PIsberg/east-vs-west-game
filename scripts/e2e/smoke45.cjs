@@ -52,10 +52,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
     __ewDebug.spawn('WEST', 'TANK', 300, 200); __ewDebug.spawn('EAST', 'BUNKER', 322, 262); // sideways distance counts double for reach
     r.turret = await until(() => {
-      const u = unit('WEST', 'TANK'), h = u && hull(u.id), t = h?.getObjectByName('TurretPivot');
+      const u = unit('WEST', 'TANK'), h = u && hull(u.id), t = h?.getObjectByName('Turret');
       if (!t || u.aim === undefined) return null;
-      const gun = looks(t) + Math.PI; // the model's barrel points along its -X
-      return off(gun, u.aim) < 0.25 && off(looks(h), 0) < 0.3 && off(u.aim, 0) > 1 ? { aim: +u.aim.toFixed(2) } : null;
+      return off(looks(t), u.aim) < 0.25 && off(looks(h), 0) < 0.3 && off(u.aim, 0) > 1 ? { aim: +u.aim.toFixed(2) } : null;
     }, 30000);
     __ewDebug.kill('EAST'); __ewDebug.kill('WEST'); await wait(400);
 

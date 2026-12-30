@@ -90,6 +90,7 @@ export interface TerrainObject {
   thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
   landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
+  wreckTeam?: Team;       // and whose it was: the two sides drive different ones
   rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
   // Occupiable buildings — infantry strongpoints. A house with `occupiable` set

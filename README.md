@@ -190,7 +190,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | :--- | :--- | :--- |
 | **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Helicopters, Tanks, Mines. |
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
-| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. | Helicopters, Drones, Anti-Tank Mines. |
+| **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. Each side builds its own. | Helicopters, Drones, Anti-Tank Mines. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
 | **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
@@ -242,7 +242,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 
 3D unit models, mostly via [Poly Pizza](https://poly.pizza/) — thank you to these artists for the free packs:
 
-- **Soldier** (all infantry) and **Tank** by [Quaternius](https://quaternius.com/) — [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Soldier** (all infantry) by [Quaternius](https://quaternius.com/) — [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
 - **Artillery, Tesla and Bunker** from the Turret Pack by [Quaternius](https://quaternius.com/) — CC0 (converted from OBJ to glTF)
 - **Jeep, Truck, Light Tank (APC) and Helicopter** from the [Low Poly Military Vehicles](https://poly.pizza/bundle/Low-Poly-Military-Vehicles-lSgBuYh48X) bundle, **Missile Turret** (Anti-Air) and **[Military Boat](https://poly.pizza/m/wouBxOe3CD)** (Gunboat) by [Zsky](https://poly.pizza/u/Zsky) — [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 - **Low poly Fighter** by [Stephen Graybill](https://poly.pizza/m/1fi8ZIDdFCP) — CC-BY 3.0

@@ -1,0 +1,360 @@
+import { mergeBufferGeometries } from 'three-stdlib';
+import * as THREE from 'three';
+import type { V3 } from './kit';
+
+// The machines, built out of plates and tubes. What soldier.ts is for a man.
+//
+// A machine is one skinned mesh over a handful of stiff joints: a turret, a barrel, a
+// hatch, every wheel, every straight and every bend of its tracks. So all of them move,
+// and it is still one draw call and one shader with the men (paint.ts reads the alpha of
+// the vertex colours as how much of the team's coat a part takes).
+//
+// Measures are pixels of the field: +X ahead, +Y up, +Z to its right. Every piece is
+// placed where it is on a machine at rest, whatever joint it hangs on.
+
+export type Side = 'W' | 'E';
+
+export const HUE = {
+    coat: '#8f8f8f', pale: '#b4b4b0', shade: '#6e6e6c', steel: '#3a3e44', dark: '#1b1c1f', bright: '#a9adb2', rubber: '#1d1c1b', track: '#4b4740', pad: '#2c2a27',
+    canvas: '#75694a', olive: '#4c5433', wood: '#7a522c', glass: '#24384a', lamp: '#fff2c4', red: '#c02a20', skin: '#d8a67c', web: '#5a5238', gold: '#d8b03c', white: '#e8e8e4',
+} as const;
+const PI = Math.PI;
+export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+interface Joint { on?: string; at: V3 }
+/** One run of a track: a straight that slides along `way`, or a bend that turns by `turn`, for every link that passes */
+interface Run { joint: string; way?: [number, number]; turn?: number }
+interface Track { side: 1 | -1; pitch: number; runs: Run[] }
+
+/** Puts a machine together: joints first, then pieces on them */
+export class Yard {
+    parts: THREE.BufferGeometry[] = [];
+    names: string[] = [];
+    joints: Record<string, Joint> = {};
+    wheels: { joint: string; r: number; side: number }[] = [];
+    tracks: Track[] = [];
+    /** Where rounds leave it, and what glows there */
+    tips: { joint: string; at: V3 }[] = [];
+    constructor() { this.joint('Frame', [0, 0, 0]); }
+    joint(name: string, at: V3, on?: string) { this.names.push(name); this.joints[name] = { on: on ?? (name === 'Frame' ? undefined : 'Frame'), at }; return this; }
+    put(joint: string, g: THREE.BufferGeometry, hue: string, coat: number, at: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], size: V3 = [1, 1, 1]) {
+        const slot = this.names.indexOf(joint);
+        if (slot < 0) throw new Error('no such joint: ' + joint);
+        const flat = g.index ? g.toNonIndexed() : g;
+        for (const k of Object.keys(flat.attributes)) if (k !== 'position' && k !== 'normal') flat.deleteAttribute(k);
+        flat.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...size)));
+        const n = flat.getAttribute('position').count, c = new THREE.Color(hue), col = new Float32Array(n * 4), I = new Uint16Array(n * 4), W = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) { col.set([c.r, c.g, c.b, coat], i * 4); I[i * 4] = slot; W[i * 4] = 1; }
+        flat.setAttribute('color', new THREE.BufferAttribute(col, 4));
+        flat.setAttribute('skinIndex', new THREE.BufferAttribute(I, 4));
+        flat.setAttribute('skinWeight', new THREE.BufferAttribute(W, 4));
+        this.parts.push(flat);
+        return this;
+    }
+    box(joint: string, size: V3, hue: string, coat: number, at: V3, rot?: V3) { return this.put(joint, new THREE.BoxGeometry(...size), hue, coat, at, rot); }
+    ball(joint: string, size: V3, hue: string, coat: number, at: V3, rot?: V3) { return this.put(joint, new THREE.SphereGeometry(1, 12, 8), hue, coat, at, rot, size); }
+    /** A tube between two points, `r0` at the first and `r1` at the second */
+    tube(joint: string, a: V3, b: V3, r0: number, r1: number, hue: string, coat: number, seg = 10) {
+        const A = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(A), turn = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
+        return this.put(joint, new THREE.CylinderGeometry(r1, r0, way.length(), seg), hue, coat, A.addScaledVector(way, 0.5).toArray() as V3, [turn.x, turn.y, turn.z]);
+    }
+    /** Plates from one convex outline to another with as many corners: hulls, turrets, wedges */
+    loft(joint: string, a: V3[], b: V3[], hue: string, coat: number) {
+        const mid = [...a, ...b].reduce((s, p) => s.add(new THREE.Vector3(...p)), new THREE.Vector3()).divideScalar(a.length * 2), pos: number[] = [];
+        const tri = (...p: V3[]) => {
+            const [u, v, w] = p.map(q => new THREE.Vector3(...q)), n = v.clone().sub(u).cross(w.clone().sub(u));
+            const out = n.dot(u.clone().add(v).add(w).divideScalar(3).sub(mid)) >= 0 ? [u, v, w] : [u, w, v];
+            if (n.lengthSq() > 1e-9) for (const q of out) pos.push(q.x, q.y, q.z);
+        };
+        a.forEach((p, i) => { const j = (i + 1) % a.length; tri(p, a[j], b[j]); tri(p, b[j], b[i]); });
+        for (let i = 1; i < a.length - 1; i++) { tri(a[0], a[i], a[i + 1]); tri(b[0], b[i], b[i + 1]); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.computeVertexNormals();
+        return this.put(joint, g, hue, coat);
+    }
+    /** An outline seen from above at the height `y0`, and what it has become at `y1` */
+    slab(joint: string, y0: number, low: [number, number][], y1: number, top: [number, number][], hue: string, coat: number) { return this.loft(joint, low.map(([x, z]) => [x, y0, z]), top.map(([x, z]) => [x, y1, z]), hue, coat); }
+    /** An outline seen from the side, from `z0` to `z1` */
+    side(joint: string, outline: [number, number][], z0: number, z1: number, hue: string, coat: number) { return this.loft(joint, outline.map(([x, y]) => [x, y, z0]), outline.map(([x, y]) => [x, y, z1]), hue, coat); }
+    /** A joint of its own that turns with the way it goes. Bolts, or nobody would see it turn */
+    wheel(name: string, at: V3, r: number, wide: number, look: 'tyre' | 'road' | 'cog', on = 'Frame', twin = true) {
+        const steers = on !== 'Frame';
+        this.joint(name, [at[0], at[1], steers ? at[2] : 0], on);
+        this.wheels.push({ joint: name, r, side: steers || !twin ? Math.sign(at[2]) : 0 });
+        for (const s of twin ? [1, -1] : [Math.sign(at[2]) || 1]) {
+            const z = twin ? s * Math.abs(at[2]) : at[2], disc = (R: number, w: number, hue: string, coat: number, out = 0, seg = 14) => this.put(name, new THREE.CylinderGeometry(R, R, w, seg).rotateX(PI / 2), hue, coat, [at[0], at[1], z + s * out]);
+            if (look === 'tyre') { disc(r, wide, HUE.rubber, 0, 0, 16); disc(r * 0.58, wide * 0.5, HUE.coat, 0.8, wide * 0.28); disc(r * 0.22, wide * 0.3, HUE.steel, 0, wide * 0.5, 8); }
+            else { disc(r, wide, look === 'cog' ? HUE.steel : HUE.rubber, 0); disc(r * 0.78, wide * 0.5, HUE.coat, 0.75, wide * 0.3); disc(r * 0.3, wide * 0.4, HUE.steel, 0, wide * 0.48, 8); }
+            for (let i = 0; i < (look === 'cog' ? 9 : 5); i++) {
+                const a = i / (look === 'cog' ? 9 : 5) * PI * 2, d = look === 'cog' ? r * 1.02 : r * 0.42;
+                this.box(name, look === 'cog' ? [r * 0.3, r * 0.3, wide * 0.5] : [r * 0.16, r * 0.16, wide * 0.3], look === 'cog' ? HUE.bright : HUE.dark, 0, [at[0] + Math.cos(a) * d, at[1] + Math.sin(a) * d, z + (look === 'cog' ? 0 : s * wide * 0.5)], [0, 0, a]);
+            }
+        }
+        return this;
+    }
+    /** A track round these circles, given clockwise as seen from its right, starting with the hindmost upper one */
+    track(z: number, wide: number, round: { x: number; y: number; r: number }[], pitch = 2.2, thick = 0.9) {
+        const side = Math.sign(z) as 1 | -1, S = side > 0 ? 'R' : 'L', runs: Run[] = [], N = round.length;
+        // Where the straights touch the circles: all of them are left on the outside
+        const line = round.map((c, i) => {
+            const d = round[(i + 1) % N], dx = d.x - c.x, dy = d.y - c.y, l = Math.hypot(dx, dy), a = Math.atan2(dy, dx) + Math.acos((c.r - d.r) / l);
+            return { n: a, from: [c.x + Math.cos(a) * c.r, c.y + Math.sin(a) * c.r], to: [d.x + Math.cos(a) * d.r, d.y + Math.sin(a) * d.r] };
+        });
+        const link = (joint: string, x: number, y: number, a: number, len: number) => {
+            this.box(joint, [len * 0.84, thick, wide], HUE.track, 0, [x, y, z], [0, 0, a]).box(joint, [len * 0.4, thick * 0.55, wide * 0.92], HUE.pad, 0, [x - Math.sin(a) * thick * 0.6, y + Math.cos(a) * thick * 0.6, z], [0, 0, a]);
+        };
+        round.forEach((c, i) => {
+            // Round the circle, from where the last straight ends to where the next begins
+            const a0 = line[(i + N - 1) % N].n, a1 = line[i].n;
+            let sweep = (a0 - a1) % (PI * 2); if (sweep < 0) sweep += PI * 2;
+            const bends = Math.max(1, Math.round(sweep * c.r / pitch)), bend = `Bend${S}${i}`;
+            this.joint(bend, [c.x, c.y, z]);
+            for (let k = 0; k < bends; k++) { const a = a0 - (k + 0.5) * sweep / bends; link(bend, c.x + Math.cos(a) * c.r, c.y + Math.sin(a) * c.r, a - PI / 2, sweep * c.r / bends); }
+            runs.push({ joint: bend, turn: -sweep / bends });
+            const { from, to, n } = line[i], len = Math.hypot(to[0] - from[0], to[1] - from[1]), count = Math.max(1, Math.round(len / pitch)), way: [number, number] = [(to[0] - from[0]) / count, (to[1] - from[1]) / count], run = `Run${S}${i}`;
+            this.joint(run, [0, 0, 0]);
+            for (let k = 0; k < count; k++) link(run, from[0] + way[0] * (k + 0.5), from[1] + way[1] * (k + 0.5), n - PI / 2, len / count);
+            runs.push({ joint: run, way });
+        });
+        if (side > 0) {
+            // Thrown: it ran off its wheels and lies in the grass, crooked
+            const last = round[N - 1], from = last.x + 5;
+            this.joint('Shed', [0, 0, 0]);
+            for (let k = 0; k < 13; k++) { const bend = Math.max(0, k - 6) * 0.5; link('Shed', from - k * pitch, 0.6, -PI, pitch); this.parts.slice(-2).forEach(g => g.translate(0, 0, 3.4 + bend * bend * 0.5)); }
+        }
+        this.tracks.push({ side, pitch, runs });
+        return this;
+    }
+    tip(joint: string, at: V3) { this.tips.push({ joint, at }); return this; }
+    /** Somebody looking out of a hatch: shoulders, head, helmet. `at` is his collar */
+    crew(joint: string, at: V3, look: 'helmet' | 'cap' | 'soft' = 'helmet', k = 1) {
+        const [x, y, z] = at, p = (dx: number, dy: number, dz: number): V3 => [x + dx * k, y + dy * k, z + dz * k];
+        this.box(joint, [2.3 * k, 4 * k, 4.3 * k], HUE.coat, 1, p(0, -2, 0)).box(joint, [1.5 * k, 2.6 * k, 1.3 * k], HUE.coat, 1, p(0.5, -2, 2.5)).box(joint, [1.5 * k, 2.6 * k, 1.3 * k], HUE.coat, 1, p(0.5, -2, -2.5));
+        this.ball(joint, [1.15 * k, 1.35 * k, 1.05 * k], HUE.skin, 0, p(0.15, 1.2, 0));
+        if (look === 'helmet') this.put(joint, new THREE.SphereGeometry(1, 12, 6, 0, PI * 2, 0, PI * 0.55), HUE.dark, 0.2, p(0, 1.45, 0), [0, 0, -0.08], [1.45 * k, 1.35 * k, 1.4 * k]).box(joint, [0.5 * k, 0.9 * k, 3 * k], HUE.dark, 0, p(0, 1.2, 0)).box(joint, [0.3 * k, 0.5 * k, 2 * k], HUE.glass, 0, p(1.2, 1.75, 0));
+        else if (look === 'cap') this.put(joint, new THREE.CylinderGeometry(1.2, 1.25, 0.9, 10), HUE.coat, 1, p(0, 2.3, 0), [0, 0, 0], [k, k, k]).box(joint, [1.3 * k, 0.18 * k, 1.7 * k], HUE.coat, 0.8, p(1.4, 1.95, 0));
+        return this;
+    }
+}
+
+export interface Plan { geometry: THREE.BufferGeometry; names: string[]; joints: Record<string, Joint>; wheels: Yard['wheels']; tracks: Track[]; tips: Yard['tips']; pose: Pose; wreck: Wreck; springs: number }
+/** What it is doing right now, as far as one can see it */
+export interface Duty {
+    dt: number; now: number;    // seconds of the picture, sim ms
+    go: number; turn: number;   // px ahead and radians to the left since the last picture
+    speed: number;              // px a second, less than 0 backwards
+    yaw: number;                // its gun against its hull
+    shot: number;               // sim ms since it fired
+    hit: number;                // and since it was hit
+    alert: boolean;             // there is something to shoot at
+    far: number;                // how far away that is
+    luck: number;
+    load: number;               // who rides in it
+    lame: boolean;              // a track or a wheel is off
+    built: number;              // 0 to 1: a bunker is poured
+    charge: number;             // 0 to 1: how far the gun has reloaded
+}
+export interface Sway { spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+type Bones = Record<string, THREE.Bone>;
+type Pose = (b: Bones, d: Duty, s: Sway) => void;
+/** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
+type Wreck = (b: Bones, k: number) => void;
+
+/** How far a barrel is back: out of the way at once, home at leisure */
+export const kick = (ms: number, home = 260) => ms < 0 ? 0 : ms < 50 ? ms / 50 : Math.exp(-(ms - 50) / home);
+const near = (from: number, to: number, k: number) => from + (to - from) * Math.min(1, k);
+
+export interface Machine { root: THREE.Group; mesh: THREE.SkinnedMesh; bones: Bones; tips: THREE.Object3D[]; plan: Plan }
+/** One of them, with joints of its own. The geometry is the plan's */
+export const assemble = (plan: Plan, paint: THREE.Material, depth: THREE.Material): Machine => {
+    const root = new THREE.Group(), bones: Bones = {}, list: THREE.Bone[] = [], inverse: THREE.Matrix4[] = [];
+    for (const n of plan.names) {
+        const { on, at } = plan.joints[n], up = on ? plan.joints[on].at : [0, 0, 0], b = bones[n] = new THREE.Bone();
+        b.name = n;
+        b.position.set(at[0] - up[0], at[1] - up[1], at[2] - up[2]);
+        (on ? bones[on] : root).add(b);
+        list.push(b);
+        inverse.push(new THREE.Matrix4().makeTranslation(-at[0], -at[1], -at[2]));
+    }
+    const tips = plan.tips.map(({ joint, at }) => { const o = new THREE.Group(), j = plan.joints[joint].at; o.name = 'Tip'; o.position.set(at[0] - j[0], at[1] - j[1], at[2] - j[2]); bones[joint].add(o); return o; });
+    const mesh = new THREE.SkinnedMesh(plan.geometry, paint);
+    mesh.name = 'Machine';
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = depth;
+    mesh.boundingSphere = plan.geometry.boundingSphere!.clone();
+    root.add(mesh);
+    mesh.bind(new THREE.Skeleton(list, inverse), new THREE.Matrix4());
+    return { root, mesh, bones, tips, plan };
+};
+
+/** Wheels, tracks and springs, the same for everything that drives. Then whatever is its own */
+export const run = ({ plan, bones, root }: Machine, d: Duty, s: Sway) => {
+    const half = 10;
+    // With a track off it sits on its wheels on that side, and what was the track lies behind it
+    root.rotation.x = d.lame && plan.tracks.length ? 0.075 : 0; // to its right
+    root.position.y = d.lame && plan.tracks.length ? -0.5 : 0;
+    s.spun += d.go; s.left += d.go - d.turn * half; s.right += d.go + d.turn * half;
+    for (const w of plan.wheels) bones[w.joint].rotation.z = -(w.side ? (w.side > 0 ? s.right : s.left) : s.spun) / w.r;
+    for (const t of plan.tracks) {
+        const on = (t.side > 0 ? s.right : s.left) / t.pitch, f = on - Math.floor(on);
+        const off = d.lame && t.side > 0;
+        for (const r of t.runs) { const b = bones[r.joint]; b.scale.setScalar(off ? 1e-3 : 1); if (r.way) b.position.set(r.way[0] * f, r.way[1] * f, 0); else b.rotation.z = r.turn! * f; }
+    }
+    // The hull on its springs: the nose up when it sets off, down when it stops, and away from its own gun
+    if (bones.Shed) bones.Shed.scale.setScalar(d.lame ? 1 : 1e-3);
+    const body = bones.Body;
+    if (body && plan.springs) {
+        const dt = Math.min(0.05, d.dt), pull = dt > 0 ? THREE.MathUtils.clamp((d.speed - s.speed) / dt, -160, 160) : 0;
+        if (dt > 0) s.speed = d.speed;
+        if (d.shot < s.shot) { s.dPitch += Math.cos(d.yaw) * plan.springs; s.dRoll += Math.sin(d.yaw) * plan.springs; }
+        s.shot = d.shot;
+        for (let k = 0; k < 2; k++) {
+            const h = dt / 2;
+            s.dPitch += (-90 * s.pitch - 9 * s.dPitch + pull * 0.03) * h; s.pitch += s.dPitch * h;
+            s.dRoll += (-90 * s.roll - 9 * s.dRoll + d.turn / Math.max(dt, 0.008) * d.speed * 0.01) * h; s.roll += s.dRoll * h;
+        }
+        const rough = Math.min(1, Math.abs(d.speed) / 40) * 0.008;
+        body.position.y = plan.joints.Body.at[1] + 0.07 * Math.sin(d.now * 0.071 + d.luck * 30); // the engine
+        body.rotation.z = THREE.MathUtils.clamp(s.pitch, -0.16, 0.16) + rough * Math.sin(s.spun * 0.31 + d.luck * 9);
+        body.rotation.x = THREE.MathUtils.clamp(s.roll, -0.16, 0.16) + rough * Math.sin(s.spun * 0.23 + d.luck * 5);
+    }
+    plan.pose(bones, d, s);
+};
+
+/** Head out while nothing happens; when it does, he is gone and the lid is shut */
+const hatch = (b: Bones, d: Duty, s: Sway, down = 6) => {
+    s.open = near(s.open, d.alert || d.hit < 3500 ? 0 : 1, d.dt * 4);
+    const up = smooth(0.35, 1, s.open);
+    b.Crew.position.y = b.Crew.userData.y ??= b.Crew.position.y;
+    b.Crew.position.y -= down * (1 - up);
+    b.Crew.rotation.y = 0.7 * Math.sin(d.now * 0.0007 + d.luck * 9) * up;
+    b.Crew.scale.setScalar(up > 0.02 ? 1 : 1e-3); // one mesh: a joint cannot be hidden, only shrunk
+    b.Lid.rotation.z = 1.9 * smooth(0, 0.6, s.open);
+};
+/** An aerial is a whip */
+const whip = (b: THREE.Bone, d: Duty, s: Sway, n = 0) => { b.rotation.z = -s.dPitch * 0.12 + THREE.MathUtils.clamp(d.speed * 0.004, -0.22, 0.22) + 0.03 * Math.sin(d.now * 0.011 + n); b.rotation.x = s.dRoll * 0.12 + 0.03 * Math.sin(d.now * 0.009 + n * 2 + 1); };
+
+// ── The tank ────────────────────────────────────────────────────────────────
+//
+// The West's is all angles: a wedge of a turret, skirts over its wheels, a basket of
+// kit behind. The East's is low and round: a dome hung with explosive bricks, big
+// bare wheels, two drums of fuel on its back.
+
+const HULL_Y = 9.6;
+const tank = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat;
+    y.joint('Body', [0, 6, 0]).joint('Turret', [-1.5, HULL_Y, 0], 'Body').joint('Gun', [6, 13.1, 0], 'Turret').joint('Barrel', [8, 13.1, 0], 'Gun');
+    const road = W ? [-12.6, -8.4, -4.2, 0, 4.2, 8.4, 12.6] : [-12, -7.2, -2.4, 2.4, 7.2, 12], r = W ? 2.1 : 2.45, low = r + 1.35;
+    road.forEach((x, i) => y.wheel('Road' + i, [x, low, 10.4], r, 3.6, 'road'));
+    y.wheel('Idler', [16.6, 6.1, 10.4], 2, 3.4, 'road').wheel('Cog', [-16.8, 6.3, 10.4], 2.1, 3.2, 'cog');
+    for (const s of [1, -1]) y.track(s * 10.4, 4.9, [{ x: -16.8, y: 6.3, r: 2.6 }, { x: 16.6, y: 6.1, r: 2.5 }, { x: road[road.length - 1], y: low, r: r + 0.5 }, { x: road[0], y: low, r: r + 0.5 }]);
+    // Hull: the tub between the tracks, the deck over them, the glacis
+    y.side('Body', [[-18.4, 8.6], [-17, 3], [13.4, 2.8], [19.6, 6.8], [18, 8.6]], -7.7, 7.7, C, 1);
+    y.side('Body', W ? [[-19, HULL_Y + 0.5], [-19, 9.2], [16.5, 9.2], [18.6, 8.2], [10, HULL_Y + 0.7]] : [[-18.4, HULL_Y + 0.2], [-18.4, 9.1], [15, 9.1], [19.4, 7.4], [12, HULL_Y + 0.4]], -13, 13, C, 1);
+    // Engine deck: grilles, and what comes out of them
+    for (const x of [-16.6, -15, -13.4, -11.8]) y.box('Body', [0.9, 0.5, 12], HUE.dark, 0.1, [x, HULL_Y + 0.75, 0]);
+    y.box('Body', [0.7, 2.6, 13], HUE.dark, 0, [-18.7, 7.2, 0]);
+    for (const s of [1, -1]) {
+        y.box('Body', [0.5, 1.1, 1.8], HUE.lamp, 0, [W ? 16.8 : 17.2, W ? 9.2 : 8.9, s * 7.2], [0, 0, 0.35]).box('Body', [0.7, 0.8, 2.4], HUE.steel, 0, [W ? 16.3 : 16.7, W ? 9.7 : 9.4, s * 7.2])
+            .box('Body', [0.4, 0.8, 1.6], HUE.red, 0, [-19.2, 9, s * 11]).box('Body', [1.6, 1, 0.8], HUE.steel, 0, [18.6, 5.6, s * 4]).box('Body', [0.5, 3.4, 4.9], HUE.rubber, 0, [-19.6, 7, s * 10.4]);
+        if (W) for (let i = 0; i < 6; i++) y.box('Body', [5.1, i % 5 ? 4.6 : 3.8, 0.55], C, i % 2 ? 1 : 0.92, [-13.4 + i * 5.35, i % 5 ? 7.1 : 7.5, s * 13.3]);
+        else { y.box('Body', [30, 1.5, 0.4], HUE.rubber, 0, [-1, 8.6, s * 13.2]); for (const x of [-9, -3.4, 2.2]) y.box('Body', [5, 1.7, 3.4], C, 0.9, [x, HULL_Y + 1, s * 11.2]); }
+    }
+    y.put('Body', new THREE.CylinderGeometry(1.9, 1.9, 0.5, 12), HUE.shade, 1, [11, HULL_Y + 0.5, W ? 0 : 0], [0, 0, W ? -0.1 : -0.1]).box('Body', [0.5, 0.7, 2.6], HUE.glass, 0, [13, HULL_Y + 0.4, 0]);
+    if (W) y.box('Body', [3.6, 0.5, 0.5], HUE.steel, 0, [14.6, 9.6, 4]).box('Body', [6.5, 0.35, 0.35], HUE.wood, 0, [-6, HULL_Y + 1, 12]);
+    else {
+        // The board that keeps the mud off, drums, and the log for when that was not enough
+        y.box('Body', [0.4, 1.6, 9], C, 1, [14.4, 9.9, 4.2], [0, 0.35, 0]).box('Body', [0.4, 1.6, 9], C, 1, [14.4, 9.9, -4.2], [0, -0.35, 0]);
+        for (const s of [1, -1]) y.tube('Body', [-20.6, 9.8, s * 0.7], [-20.6, 9.8, s * 9], 2.1, 2.1, C, 0.9, 12).tube('Body', [-20.6, 9.8, s * 2.5], [-20.6, 9.8, s * 2.9], 2.25, 2.25, HUE.steel, 0, 12).tube('Body', [-20.6, 9.8, s * 6.8], [-20.6, 9.8, s * 7.2], 2.25, 2.25, HUE.steel, 0, 12);
+        y.tube('Body', [-19.6, 6.4, -9], [-19.6, 6.4, 9], 0.9, 0.9, HUE.wood, 0, 8);
+    }
+
+    const T = 'Turret', deck = HULL_Y + 0.6;
+    y.put(T, new THREE.CylinderGeometry(7.4, 7.6, 1, 20), HUE.dark, 0.2, [-1.5, deck, 0]);
+    let roof: number;
+    if (W) {
+        roof = 15.9;
+        const out: [number, number][] = [[8.8, 3.2], [3.6, 8.9], [-9.4, 9.1], [-11.4, 7.6], [-11.4, -7.6], [-9.4, -9.1], [3.6, -8.9], [8.8, -3.2]], top: [number, number][] = [[5.4, 2.8], [1.8, 6.9], [-9, 7.3], [-10.9, 6.4], [-10.9, -6.4], [-9, -7.3], [1.8, -6.9], [5.4, -2.8]];
+        y.slab(T, deck + 0.4, out.map(([x, z]) => [x * 0.93, z * 0.9]), 12.4, out, C, 1).slab(T, 12.4, out, roof, top, C, 1);
+        // The basket: rolled canvas, boxes, a rail round them
+        y.box(T, [3.4, 0.3, 14], HUE.steel, 0, [-13, 12.4, 0]).tube(T, [-14.6, 14.8, -7.2], [-14.6, 14.8, 7.2], 0.22, 0.22, HUE.steel, 0, 5).tube(T, [-11, 14.8, -7.2], [-14.6, 14.8, -7.2], 0.22, 0.22, HUE.steel, 0, 5).tube(T, [-11, 14.8, 7.2], [-14.6, 14.8, 7.2], 0.22, 0.22, HUE.steel, 0, 5);
+        for (const z of [-7.2, -2.4, 2.4, 7.2]) y.tube(T, [-14.6, 12.4, z], [-14.6, 14.8, z], 0.2, 0.2, HUE.steel, 0, 5);
+        y.tube(T, [-12.8, 13.7, -6.6], [-12.8, 13.7, 0.4], 1.2, 1.2, HUE.canvas, 0.1, 9).box(T, [2.4, 2, 2.8], HUE.olive, 0.1, [-12.8, 13.6, 2.6]).box(T, [2.2, 1.6, 2.2], HUE.web, 0.1, [-12.8, 13.4, 5.5]);
+        y.box(T, [2.4, 1.3, 2.2], HUE.shade, 1, [1.6, roof + 0.6, -3.6]).box(T, [0.3, 0.9, 1.6], HUE.glass, 0, [2.9, roof + 0.7, -3.6]);
+        for (const s of [1, -1]) for (let i = 0; i < 4; i++) y.tube(T, [1 - i * 1.25, 14, s * 8.2], [2 - i * 1.25, 15, s * 9.6], 0.5, 0.5, HUE.steel, 0, 7);
+        y.box('Gun', [3.2, 3.1, 6], C, 1, [8.2, 13.1, 0]).box('Gun', [1.4, 2.4, 3.6], HUE.steel, 0.2, [10, 13.1, 0]);
+    } else {
+        roof = 15.1;
+        y.put(T, new THREE.SphereGeometry(1, 18, 8, 0, PI * 2, 0, PI * 0.5), C, 1, [-1.5, deck + 0.4, 0], [0, 0, 0], [9.8, roof - deck - 0.4, 8.8]).put(T, new THREE.CylinderGeometry(4.4, 5.6, 0.6, 14), C, 1, [-2.6, roof - 0.35, 0]);
+        // Bricks in a wedge across its face, and along its cheeks
+        for (const s of [1, -1]) for (let i = 0; i < 5; i++) { const a = 0.36 + i * 0.3; for (const [h, k] of [[deck + 1.3, 1.03], [deck + 3.1, 0.93]]) y.box(T, [1, 1.6, 2.5], HUE.pale, 1, [-1.5 + Math.cos(a) * 9.8 * k, h, s * Math.sin(a) * 8.9 * k], [0, -s * a, 0.28]); }
+        y.tube(T, [-9.6, 13.4, -6], [-9.6, 13.4, 6], 1, 1, C, 0.9, 10).box(T, [2.6, 2.4, 5], C, 1, [-9.8, 12, -4.6]).box(T, [2.6, 2.2, 3.4], HUE.canvas, 0.1, [-9.8, 11.9, 4.2]);
+        y.tube('Gun', [6, 14.6, -3], [8.6, 14.6, -3], 1.2, 1.35, HUE.steel, 0.2, 12).tube('Gun', [8.55, 14.6, -3], [8.7, 14.6, -3], 1.1, 1.1, '#8a1f1a', 0, 12);
+        for (let i = 0; i < 4; i++) for (const s of [1, -1]) y.tube(T, [4 - i * 1.3, 13.4, s * (6.6 + i * 0.5)], [5.6 - i * 1.3, 14.4, s * (7.5 + i * 0.5)], 0.45, 0.45, HUE.steel, 0, 7);
+        y.box('Gun', [2.8, 2.6, 3.6], HUE.steel, 0.4, [8, 13.1, 0]);
+    }
+    // The gun itself, with its sleeve, the bulge that sucks the smoke out and the ring at the end
+    const end = W ? 31 : 32;
+    y.tube('Barrel', [8, 13.1, 0], [end, 13.1, 0], 1.05, 0.8, HUE.shade, 0.7, 12).tube('Barrel', [10.6, 13.1, 0], [W ? 17.6 : 15, 13.1, 0], 1.32, 1.2, C, 1, 12).tube('Barrel', [W ? 18.4 : 20.6, 13.1, 0], [W ? 21.6 : 24, 13.1, 0], 1.5, 1.5, C, 0.9, 12)
+        .tube('Barrel', [W ? 22.6 : 25, 13.1, 0], [end - 1.6, 13.1, 0], 1.1, 0.98, C, 1, 12).tube('Barrel', [end - 1.2, 13.1, 0], [end + 0.1, 13.1, 0], 1.12, 1.12, HUE.steel, 0, 12).tube('Barrel', [end + 0.05, 13.1, 0], [end + 0.2, 13.1, 0], 0.7, 0.7, '#050505', 0, 10);
+    y.tip('Barrel', [end + 0.6, 13.1, 0]);
+    // Two hatches. The commander looks out of the right one
+    const cx = W ? -3.6 : -3.4, cz = 3.2;
+    y.put(T, new THREE.CylinderGeometry(2.5, 2.7, 1, 14, 1, true), HUE.shade, 1, [cx, roof + 0.4, cz]).put(T, new THREE.CylinderGeometry(2.1, 2.1, 0.1, 12), '#0a0a0a', 0, [cx, roof + 0.3, cz]).put(T, new THREE.CylinderGeometry(1.8, 1.9, 0.5, 12), HUE.shade, 1, [cx, roof + 0.25, -3.1]);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; y.box(T, [0.5, 0.5, 1], HUE.glass, 0, [cx + Math.cos(a) * 2.55, roof + 0.5, cz + Math.sin(a) * 2.55], [0, -a, 0]); }
+    y.joint('Crew', [cx, roof + 3.2, cz], T).crew('Crew', [cx, roof + 3.2, cz], W ? 'helmet' : 'helmet');
+    y.joint('Lid', [cx - 2.4, roof + 0.95, cz], T).put('Lid', new THREE.CylinderGeometry(2.3, 2.3, 0.45, 12), HUE.shade, 1, [cx, roof + 1.1, cz]);
+    // His machine gun
+    y.box(T, [0.5, 1.6, 0.5], HUE.steel, 0, [cx + 3, roof + 1.2, cz]).box(T, [3.4, 0.9, 0.8], HUE.dark, 0, [cx + 3.6, roof + 2.2, cz]).tube(T, [cx + 5, roof + 2.3, cz], [cx + 9, roof + 2.3, cz], 0.24, 0.2, HUE.steel, 0, 6).box(T, [1.4, 1.1, 0.9], HUE.olive, 0, [cx + 3.6, roof + 1.9, cz + 0.9]);
+    y.joint('Aerial', [-9, roof - 0.6, -5.8], T).tube('Aerial', [-9, roof - 0.6, -5.8], [-9, roof + 11, -5.8], 0.16, 0.06, HUE.dark, 0, 4).tube('Aerial', [-9, roof - 0.7, -5.8], [-9, roof + 0.6, -5.8], 0.4, 0.3, HUE.steel, 0, 6);
+    if (W) y.box('Aerial', [2.4, 1.5, 0.08], C, 1, [-10.2, roof + 9.6, -5.8]);
+};
+const poseTank: Pose = (b, d, s) => {
+    b.Turret.rotation.y = d.yaw;
+    // The barrel is kept level whatever the hull does under it
+    b.Gun.rotation.z = -THREE.MathUtils.clamp(b.Body.rotation.z * Math.cos(d.yaw) + b.Body.rotation.x * Math.sin(d.yaw), -0.12, 0.12) + 0.012 * Math.sin(d.now * 0.0012 + d.luck * 7);
+    b.Barrel.position.x = 2 - 3.6 * kick(d.shot);
+    hatch(b, d, s);
+    whip(b.Aerial, d, s, d.luck * 9);
+};
+
+// Burnt out: the ammunition went up, the turret sits crooked, half off its ring
+const wreckTank: Wreck = (b, k) => {
+    b.Turret.rotation.set(0.17, k * 4 - 2, -0.13); b.Turret.position.y += 1.6; b.Turret.position.x -= 2.5;
+    b.Gun.rotation.z = -0.13; b.Barrel.position.x = 0.4;
+    b.Crew.scale.setScalar(1e-3); b.Lid.rotation.z = 2.3;
+    b.Aerial.rotation.set(0.9, 0, 0.7);
+};
+
+/** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
+const DESIGNS = {
+    TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
+} satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
+export type Design = keyof typeof DESIGNS;
+export const isBuilt = (type: string): type is Design => type in DESIGNS;
+
+const PLANS = new Map<string, Plan>();
+/** Drawn once per type and side */
+export const planOf = (type: Design, side: Side): Plan => {
+    let p = PLANS.get(type + side);
+    if (!p) {
+        const { build, pose, wreck, springs } = DESIGNS[type], y = new Yard();
+        build(y, side);
+        const geometry = mergeBufferGeometries(y.parts, false)!;
+        y.parts.forEach(g => g.dispose());
+        geometry.computeBoundingSphere();
+        geometry.boundingSphere!.radius *= 1.25;
+        PLANS.set(type + side, p = { geometry, names: y.names, joints: y.joints, wheels: y.wheels, tracks: y.tracks, tips: y.tips, pose, wreck, springs });
+    }
+    return p;
+};
+/** Leaves it the way it died: off its springs, a track off, nobody in it */
+export const burnOut = (m: Machine, k: number) => {
+    const { plan, bones } = m;
+    for (const t of plan.tracks) if (t.side > 0) for (const r of t.runs) bones[r.joint].scale.setScalar(1e-3);
+    if (bones.Body) { bones.Body.position.y -= 1; bones.Body.rotation.set(0.05, 0, 0.03); }
+    plan.wreck(bones, k);
+};
+export const STEEL = new THREE.MeshStandardMaterial({ name: 'Steel', vertexColors: true, roughness: 0.62, metalness: 0 });

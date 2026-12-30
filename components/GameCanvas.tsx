@@ -3072,7 +3072,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       fxStatsRef.current.shots++;
       fxStatsRef.current.fireParticles += fx.smoke + fx.dust + fx.brass + fx.sparks;
       const cos = Math.cos(angle), sin = Math.sin(angle);
-      const tube = unit.type === UnitType.MORTAR, out = tube ? 5 : 16; // a tube on its end blows its smoke straight up
+      const tube = unit.type === UnitType.MORTAR, out = tube ? 5 : fx.out ?? 16; // a tube on its end blows its smoke straight up
       const mx = unit.position.x + cos * out;   // roughly at the muzzle
       const my = unit.position.y + sin * out;
 
@@ -3089,7 +3089,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 24 + Math.random() * 16,
           color: Math.random() < 0.5 ? '#9ca3af' : '#d1d5db',
           size: (3 + Math.random() * 4) * (tube ? 0.7 : 1),
-          alt: tube ? 11 + i * 1.6 : 9, altVel: tube ? 0.5 : 0.22,
+          alt: tube ? 11 + i * 1.6 : fx.alt ?? 9, altVel: tube ? 0.5 : 0.22,
         });
       }
       // Dust: the blast slaps the ground and throws a low, wide sheet forward
@@ -3134,7 +3134,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           life: 7 + Math.random() * 5,
           color: Math.random() < 0.5 ? '#fed7aa' : '#fb923c',
           size: 1.2 + Math.random() * 1.6,
-          alt: 10, altVel: 0,
+          alt: fx.alt ?? 10, altVel: 0,
         });
       }
     };
@@ -7725,7 +7725,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         terrainRef.current.push({
           id: simId(), x: u.position.x, y: u.position.y, type: 'wreck',
           size: getMoveClass(u.type) === 'tracked' ? 16 : 11,
-          wreckOf: u.type, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
+          wreckOf: u.type, wreckTeam: u.team, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
         });
         // Initial smoke column off the fresh kill
         for (let k = 0; k < 10; k++) {
@@ -8470,6 +8470,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
           return n;
         },
+        // Test hook: a track off every vehicle of a side, without a shell in its flank
+        lame: (t: 'WEST' | 'EAST', ms = LAME.ms) => unitsRef.current.forEach(u => { if (u.team === (t === 'WEST' ? Team.WEST : Team.EAST) && getMoveClass(u.type) !== 'foot') u.lamedUntil = simNow() + ms; }),
         // Test hook: simulate clicking a unit (goes through real selection logic)
         clickUnit: (id: string) => {
           const u = unitsRef.current.find(x => x.id === id);

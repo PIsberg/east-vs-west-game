@@ -131,6 +131,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
         for (let k = 0; k < 12; k++) {
           const n = hunt(0, 70, tank => {
             __ewDebug.kill(side); go(1);
+            if (!who(tank)) return false; // a round was still on its way
             const { x, y } = who(tank);
             if (engineer) put(foe, 'ENGINEER', x, y + 18);
             __ewDebug.stance(foe, 'advance');
@@ -145,6 +146,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       let shots = null;
       for (let k = 0; k < 12 && !shots; k++) shots = hunt(0, 70, tank => {
         __ewDebug.kill(side); go(1);
+        if (!who(tank)) return false;
         const { x, y } = who(tank), mark = put(side, 'TRANSPORT', x + s * -90, y), full = who(mark).health;
         go(200);
         return who(tank)?.lamed ? { hurt: full - (who(mark)?.health ?? 0) } : false;

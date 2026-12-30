@@ -645,12 +645,14 @@ export interface FireFx {
   sparks: number;       // burning propellant flecks
   shake: number;        // camera kick
   recoil: number;       // how far the whole weapon rocks back (GameScene)
+  out?: number;         // px from the middle of the unit to its muzzle
+  alt?: number;         // and how high that is
 }
 
 export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // Heavy bores: the shot is an event
   [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5 },
-  [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4 },
+  [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4, out: 31, alt: 13 },
   [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
   [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3 },
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },

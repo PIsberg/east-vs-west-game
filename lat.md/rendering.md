@@ -77,16 +77,25 @@ Long matches once leaked ~8 bone textures per unit death; `useTintedClone`
 now disposes the skeleton, while geometry and materials stay shared with the
 template and must NOT be disposed. Tint rules use `'*'` to match the pack's
 single atlas material; `tintedMaterial` caches so a side shares one material.
-`leanRig` in `components/rig.ts` turns the soldier's four and the tank's seven
-skinned meshes into one each. Their skins differ by a constant matrix hidden in
-the bind matrices, so that is baked into the vertices first; binding them to one
-skeleton as they come tears the model apart.
+`leanRig` in `components/rig.ts` turns the soldier's four skinned meshes into one.
+Their skins differ by a constant matrix hidden in the bind matrices, so that is
+baked into the vertices first; binding them to one skeleton as they come tears
+the model apart.
 
 `components/soldier.ts` dresses that one soldier for his job: helmet, webbing,
 pack and gun become part of his single skinned mesh, and new clips are baked with
 the arms reaching for the gun. `Trooper` in `GameScene.tsx` picks the clip from
 what the man does and keeps his steps in time with his speed. smoke69 watches the
 bones move.
+
+## Machines
+
+`components/machines.ts` builds each machine from plates and tubes on stiff joints:
+one skinned mesh in which wheels, track links, turret, barrel and hatch all move.
+
+`MachineModel` in `GameScene.tsx` works out what the unit does in every frame and
+`run()` puts it into the joints; React has no part in it. Each side has its own
+design, a wreck is the same plan burnt out, and smoke71 watches the joints.
 
 ## Drawn on demand
 
