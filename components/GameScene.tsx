@@ -825,7 +825,7 @@ const turnToward = (from: number, to: number, step: number) => {
     return Math.abs(d) <= step ? to : from + Math.sign(d) * step;
 };
 // A sniper keeps his eye on the mark while he reloads, all two and a half seconds of it
-const isShooting = (u: Unit) => u.aimAt !== undefined && SIM_NOW - u.aimAt < (u.type === UnitType.SNIPER ? 3400 : u.type === UnitType.ENGINEER ? 1300 : AIM_HOLD);
+const isShooting = (u: Unit) => u.aimAt !== undefined && SIM_NOW - u.aimAt < (u.type === UnitType.SNIPER ? 3400 : u.type === UnitType.ENGINEER ? 1300 : u.type === UnitType.MORTAR ? 3200 : AIM_HOLD);
 const isPointing = (u: Unit) => u.aim !== undefined && (!!u.byHand || isShooting(u)); // a driver's gun follows his eyes
 // How each man on foot was last seen: his clip, and which way he faced. He falls accordingly
 const POSTURE = new Map<string, { clip: string, flat: boolean, face: number }>();
@@ -1030,7 +1030,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic', [UnitType.ENGINEER]: 'engineer' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic', [UnitType.ENGINEER]: 'engineer', [UnitType.MORTAR]: 'mortar' };
 // The commando stands head and shoulders above the rest
 const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
 const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
@@ -1093,8 +1093,8 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             low: ducks && !(unit.escort && shooting) || unit.orders === 'hold' || !!unit.isEntrenched || !!unit.isInCover || (luck < 0.7 && SIM_NOW - m.since > REST_MS + luck * 1500),
             upright: !!unit.byHand || wadesAt(unit.position.x, unit.position.y),
         });
-        const now = actions[clip];
-        if (now && (now !== m.act || (clip !== 'Throw' && !now.isRunning()))) { // React's strict mode stops them once behind our back
+        const now = actions[clip], once = man.once.has(clip);
+        if (now && (now !== m.act || (clip !== 'Throw' && !once && !now.isRunning()))) { // React's strict mode stops them once behind our back
             now.reset();
             // A squad does not march in step
             now.time = clip === 'Throw' ? 0 : luck * now.getClip().duration;
@@ -1110,6 +1110,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             if (glint.current) place(glint.current, man.glass[clip]);
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
+        if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
         if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
         if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
         if (m.bolt && SIM_NOW >= m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
@@ -1158,7 +1159,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     return (
         <group ref={tilt}>
             <group ref={group} rotation={[0, Math.PI / 2, 0]} scale={scale}><primitive object={obj} /></group>
-            <group ref={muzzle} visible={false}>{!man.nozzle && flash > 0 && <MuzzleFlash size={flash} color={flashColor} />}</group>
+            <group ref={muzzle} visible={false} rotation={[0, 0, role === 'mortar' ? 1.19 : 0]}>{!man.nozzle && flash > 0 && <MuzzleFlash size={flash} color={flashColor} />}</group>
             {man.glass.Stand && <sprite ref={glint} visible={false} material={man.welds ? arcMaterial() : glintMaterial()} />}
             {man.welds && <sprite ref={seam} name="arc" visible={false} material={arcMaterial()} />}
         </group>
@@ -1640,42 +1641,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
 
-                {/* MORTAR — crewman kneeling beside an angled tube on a baseplate */}
-                {unit.type === UnitType.MORTAR && (
-                    <group>
-                        {/* Crewman */}
-                        <group position={[-5, 0, 0]}>
-                            <Suspense fallback={null}>
-                                <InfantryModel unit={unit} />
-                            </Suspense>
-                        </group>
-                        {/* Mortar tube on baseplate, angled forward */}
-                        <group position={[5, 0, 0]}>
-                            <mesh position={[0, 0.8, 0]}>
-                                <cylinderGeometry args={[4.2, 4.6, 1.4, 10]} />
-                                <meshStandardMaterial color="#292524" />
-                            </mesh>
-                            <mesh position={[2.5, 6.5, 0]} rotation={[0, 0, -Math.PI / 3.4]} castShadow>
-                                <cylinderGeometry args={[1.5, 1.9, 15, 10]} />
-                                <meshStandardMaterial color="#3f3f46" />
-                            </mesh>
-                            {/* Bipod */}
-                            <mesh position={[-1.5, 4, 1.6]} rotation={[0.35, 0, 0.3]}>
-                                <cylinderGeometry args={[0.35, 0.35, 8]} />
-                                <meshStandardMaterial color="#52525b" />
-                            </mesh>
-                            <mesh position={[-1.5, 4, -1.6]} rotation={[-0.35, 0, 0.3]}>
-                                <cylinderGeometry args={[0.35, 0.35, 8]} />
-                                <meshStandardMaterial color="#52525b" />
-                            </mesh>
-                            {firing && (
-                                <group position={[7, 13, 0]} rotation={[0, 0, Math.PI / 5]}>
-                                    <MuzzleFlash size={2.2} />
-                                </group>
-                            )}
-                        </group>
-                    </group>
-                )}
+                {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper unit={unit} role="mortar" flash={2.2} /></Suspense>}
 
                 {/* JEEP — fast recon 4x4 with roll cage and mounted MG */}
                 {unit.type === UnitType.JEEP && (
@@ -2610,10 +2576,11 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
             // Indirect fire LOBS: the shell climbs and falls across its flight,
             // which is the whole reason it out-ranges everything and clears cover.
             // Flat-trajectory rounds keep the old fixed height.
-            let alt = 15;
+            let alt = 15, pitch = 0;
             if (proj.arcH && proj.flightDist) {
                 const t = Math.min(1, proj.distanceTraveled / proj.flightDist);
                 alt = 15 + Math.sin(Math.PI * t) * proj.arcH;
+                pitch = Math.atan(Math.cos(Math.PI * t) * Math.PI * proj.arcH / proj.flightDist); // nose up, over, nose down
             }
             alt += climbOf(proj);
             const from = proj.sourceUnitId && proj.distanceTraveled < 70 && !proj.grenade ? MUZZLE_ALT.get(proj.sourceUnitId) : undefined;
@@ -2623,7 +2590,7 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
             // from the shot: a tank shell is a fat glowing slug, a sniper round a
             // thin pale streak — they used to be the same 3.4x0.65 dash.
             const round = proj.grenade ? GRENADE_FX : proj.sourceType ? getRoundFx(proj.sourceType) : DEFAULT_ROUND_FX;
-            dummy.rotation.set(0, -Math.atan2(proj.velocity.y, proj.velocity.x), 0);
+            dummy.rotation.set(0, -Math.atan2(proj.velocity.y, proj.velocity.x), pitch, 'YZX');
             let long = round.len;
             if (round.trail) { // its nose is the round, the rest lies behind it as far as it has come
                 const px = Math.min(round.trail, proj.distanceTraveled), v = Math.hypot(proj.velocity.x, proj.velocity.y) || 1;

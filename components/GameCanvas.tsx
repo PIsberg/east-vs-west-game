@@ -3071,28 +3071,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       fxStatsRef.current.shots++;
       fxStatsRef.current.fireParticles += fx.smoke + fx.dust + fx.brass + fx.sparks;
       const cos = Math.cos(angle), sin = Math.sin(angle);
-      const mx = unit.position.x + cos * 16;   // roughly at the muzzle
-      const my = unit.position.y + sin * 16;
+      const tube = unit.type === UnitType.MORTAR, out = tube ? 5 : 16; // a tube on its end blows its smoke straight up
+      const mx = unit.position.x + cos * out;   // roughly at the muzzle
+      const my = unit.position.y + sin * out;
 
       if (fx.shake > 0) shakeRef.current = Math.max(shakeRef.current, fx.shake);
 
       // Smoke: shoved out of the bore, slows fast and drifts up
       for (let i = 0; i < fx.smoke; i++) {
-        const s = 0.5 + Math.random();
+        const s = (0.5 + Math.random()) * (tube ? 0.3 : 1);
         particlesRef.current.push({
           id: generateId(),
-          position: { x: mx + (Math.random() - 0.5) * 6, y: my + (Math.random() - 0.5) * 6 },
+          position: { x: mx + (Math.random() - 0.5) * (tube ? 2 : 6), y: my + (Math.random() - 0.5) * (tube ? 2 : 6) },
           velocity: { x: cos * s + (Math.random() - 0.5) * 0.5, y: sin * s + (Math.random() - 0.5) * 0.5 },
           drag: 0.86,
           life: 24 + Math.random() * 16,
           color: Math.random() < 0.5 ? '#9ca3af' : '#d1d5db',
-          size: 3 + Math.random() * 4,
-          alt: 9, altVel: 0.22,
+          size: (3 + Math.random() * 4) * (tube ? 0.7 : 1),
+          alt: tube ? 11 + i * 1.6 : 9, altVel: tube ? 0.5 : 0.22,
         });
       }
       // Dust: the blast slaps the ground and throws a low, wide sheet forward
       for (let i = 0; i < fx.dust; i++) {
-        const spread = (Math.random() - 0.5) * 1.1;
+        const spread = (Math.random() - 0.5) * (tube ? 6.28 : 1.1); // a ring round the plate
         const s = 0.7 + Math.random() * 1.3;
         particlesRef.current.push({
           id: generateId(),

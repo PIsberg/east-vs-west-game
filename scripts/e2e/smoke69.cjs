@@ -22,6 +22,8 @@
  *     down with every other step on his way: his speed pulses with every fourth tick.
  *   - An engineer who does every job with the same empty hands: a torch and his mask down
  *     for a machine, a hammer for a bridge, and a charge one can see coming.
+ *   - A mortar that floats beside its man, or one he has set up while he walks; a crew that
+ *     sits there while it fires, and a bomb that lies flat in the air.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -217,7 +219,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const down = Date.now();
     const spots = [], hand = [];
     r.eyes = 9;
-    for (const t = Date.now(); Date.now() - t < 5000;) {
+    // Under load five seconds may not hold a single throw: on until his hand has moved
+    for (const t = Date.now(); Date.now() - t < (Math.max(...hand) - Math.min(...hand) > 2 ? 5000 : 25000);) {
       await wait(20);
       if (clip(doc.id) !== 'Treat') continue;
       const want = Math.atan2(hurt.y - doc.y, hurt.x - doc.x), d = heads(doc.id) - want;
@@ -261,6 +264,34 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     __ewDebug.fastForward(210);
     r.bagGone = !!await until(() => !bag(), 5000);
     await clear();
+    // The mortar: on his shoulder, then on the ground, and round and round with every shot
+    {
+      __ewDebug.stance('WEST', 'advance');
+      __ewDebug.spawn('WEST', 'MORTAR', 200, 225);
+      await until(() => { const m = men('WEST', 'MORTAR')[0]; return m && bone(m.id, 'ToolBomb') && clip(m.id) === 'Walk'; }, 6000);
+      const crew = men('WEST', 'MORTAR')[0].id, tube = () => at(bone(crew, 'Gun')), top = () => bone(crew, 'Gun').localToWorld(new (at.V ??= __ewScene.position.constructor)(0, 0, 0.0092)).toArray();
+      await wait(400);
+      r.carried = [clip(crew), +(tube()[1] - at(bone(crew, 'WristL'))[1]).toFixed(1)];
+      __ewDebug.spawn('EAST', 'TRANSPORT', 420, 225);
+      await until(() => clip(crew) === 'Serve', 9000);
+      await until(() => tube()[1] < 2.5 && at(bone(crew, 'ToolPlate'))[1] < 1, 5000);
+      r.stood = [+tube()[1].toFixed(1), +at(bone(crew, 'ToolPlate'))[1].toFixed(1)];
+      const serves = [], rounds = __ewScene.getObjectByName('rounds'), nose = [];
+      for (let shots = 0, was = 0, t = Date.now(); shots < 3 && Date.now() - t < 40000;) {
+        await wait(15);
+        const c = men('WEST', 'MORTAR')[0].cooldown;
+        if (c > was) { shots++; if (serves.length) serves[serves.length - 1].push('shot'); }
+        was = c;
+        serves.push([apart(at(bone(crew, 'ToolBomb')), top()), at(bone(crew, 'Head'))[1], c]);
+        const M = rounds.instanceMatrix.array;
+        if (rounds.count) nose.push(M[1] / Math.hypot(M[0], M[1], M[2]));
+      }
+      const early = serves.filter(s => s[2] > 135 && s[2] < 165), late = serves.filter(s => s[2] > 2 && s[2] < 14);
+      r.serve = [Math.min(...late.map(s => s[0])), Math.min(...early.map(s => s[0])), Math.min(...late.map(s => s[1])) - Math.min(...early.map(s => s[1]))].map(n => +n.toFixed(1));
+      r.nose = [Math.max(...nose), Math.min(...nose)].map(n => +n.toFixed(2));
+      __ewDebug.stance('WEST', 'hold');
+      await clear();
+    }
     __ewDebug.spawn('WEST', 'MEDIC', 250, 312); __ewDebug.spawn('WEST', 'TANK', 338, 312); // this one he has to go to
     await until(() => { const m = men('WEST', 'MEDIC')[0]; return m && bone(m.id, 'Gun'); }, 5000);
     const nurse = men('WEST', 'MEDIC')[0].id, poses = [];
@@ -300,6 +331,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(!out.arc[0] && out.arc[1] > 5 && out.puts, 'the arc of the torch is on ' + out.arc[0] + ' before, ' + out.arc[1] + ' of 25 during, and goes out after: ' + out.puts);
   check(out.mine, 'the engineer does not kneel down to a mine');
   check(out.bag && Math.hypot(out.bag[0] - 290, out.bag[2] - 300) < 3 && out.bagGone, 'nobody sees the charge: ' + out.bag + ', gone ' + out.bagGone);
+  check(out.carried[0] === 'Walk' && out.carried[1] > 3, 'the mortar does not ride on his shoulder: ' + out.carried);
+  check(out.stood[0] < 3 && out.stood[1] < 1.5, 'the mortar does not stand on the ground: ' + out.stood);
+  check(out.serve[0] < 2.5 && out.serve[1] > 4 && out.serve[2] > 0.8, 'the crew does not load: the bomb is ' + out.serve[0] + ' from the muzzle before a shot and ' + out.serve[1] + ' after, he ducks by ' + out.serve[2]);
+  check(out.nose[0] > 0.3 && out.nose[1] < -0.3, 'a bomb flies flat: ' + out.nose);
   check(out.rests, 'the medic goes on when everybody is well');
   check(out.treads[2] > 270 && out.treads[1] > 8 && out.treads[0] / out.treads[1] < 0.1, 'the medic does not simply walk to the wounded: ' + out.treads);
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);

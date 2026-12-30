@@ -824,10 +824,12 @@ export const DEFAULT_ROUND_FX: RoundFx = { len: 3.4, girth: 0.65, color: '#fbbf2
 // A hand grenade: a pale dot with its fuse lit, as long as it is thick
 export const GRENADE_FX: RoundFx = { len: 0.95, girth: 0.8, color: '#fef3c7' };
 const SNIPER_FX: RoundFx = { len: 4, girth: 0.34, color: ROUND_COLOR[UnitType.SNIPER]!, trail: 130 };
+const BOMB_FX: RoundFx = { len: 1.25, girth: 0.6, color: '#ffc58a' }; // it goes up and comes down where one can look at it
 const MINIGUN_FX: RoundFx = { len: 2.4, girth: 0.3, color: '#ffcf70', burst: 3 };
 export const getRoundFx = (t: UnitType): RoundFx => {
   if (t === UnitType.SPECIAL_FORCES) return MINIGUN_FX;
   if (t === UnitType.SNIPER) return SNIPER_FX;
+  if (t === UnitType.MORTAR) return BOMB_FX;
   const w = shotWeight(t);
   return {
     // A rifle's is a thread of light, a shell's a slug: at half a man's girth the
