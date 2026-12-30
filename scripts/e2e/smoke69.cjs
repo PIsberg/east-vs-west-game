@@ -20,6 +20,8 @@
  *   - A medic who mends somebody without looking at him or moving a hand, whose crosses
  *     rise over his own head, or who goes on when everybody is well. And one who kneels
  *     down with every other step on his way: his speed pulses with every fourth tick.
+ *   - An engineer who does every job with the same empty hands: a torch and his mask down
+ *     for a machine, a hammer for a bridge, and a charge one can see coming.
  *   - A kit that costs draw calls. It is sewn into the one skinned mesh.
  */
 const puppeteer = require('puppeteer-core');
@@ -42,7 +44,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
   const out = await p.evaluate(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms)), r = {};
-    const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { const v = f(); if (v) return v; await wait(15); } return null; };
+    // Three times as long as it takes: in a full suite the battle runs at a third of its speed
+    const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms * 3) { const v = f(); if (v) return v; await wait(15); } return null; };
     const men = (team, type) => __ewDebug.roster().filter(u => u.team === team && (!type || u.type === type));
     const hull = id => __ewScene.getObjectByName('hull:' + id);
     const clip = id => { let c = null; hull(id)?.traverse(o => { c ??= o.userData.clip; }); return c; };
@@ -51,6 +54,19 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const apart = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]);
     const clear = async () => { await until(() => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); return !__ewDebug.roster().length; }, 9000); }; // a medic brings them back otherwise
     __ewDebug.setWeather('clear', 600);
+    // The engineer at a bridge, while there still is one
+    const span = __ewDebug.bridges.find(b => !b.natural);
+    __ewDebug.stance('WEST', 'hold');
+    __ewDebug.spawn('EAST', 'MISSILE_STRIKE', span.x, span.y);
+    for (let i = 0; i < 40 && !__ewDebug.bridges.some(b => b.state === 'broken'); i++) { __ewDebug.fastForward(20); await wait(30); }
+    __ewDebug.spawn('WEST', 'ENGINEER', span.x - 48, span.y);
+    await until(() => { const m = men('WEST', 'ENGINEER')[0]; return m && bone(m.id, 'ToolHammer'); }, 6000);
+    const smith = men('WEST', 'ENGINEER')[0].id, blows = [];
+    r.mends = !!await until(() => clip(smith) === 'Mend', 12000);
+    await wait(500);
+    for (const t = Date.now(); Date.now() - t < 2500;) { await wait(20); if (clip(smith) === 'Mend') blows.push([at(bone(smith, 'ToolHammer'))[1], apart(at(bone(smith, 'ToolHammer')), at(bone(smith, 'WristR')))]); }
+    r.hammer = [Math.max(...blows.map(b => b[0])) - Math.min(...blows.map(b => b[0])), Math.max(...blows.map(b => b[1]))].map(n => +n.toFixed(1));
+    await clear();
     __ewDebug.flatten();
     __ewDebug.stance('WEST', 'advance'); __ewDebug.stance('EAST', 'hold');
 
@@ -214,6 +230,37 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     __ewDebug.hurt('WEST', 1);
     r.rests = !!await until(() => /Stand|Kneel/.test(clip(doc.id)), 15000);
     await clear();
+    // The engineer and a tank that has been through a lot, then a mine, then a bunker
+    const brow = id => { const h = bone(id, 'Head'), m = bone(id, 'ToolMask'); return apart(at(h), at(m)); };
+    __ewDebug.spawn('WEST', 'ENGINEER', 250, 312);
+    await until(() => { const m = men('WEST', 'ENGINEER')[0]; return m && bone(m.id, 'ToolTorch') && clip(m.id); }, 5000);
+    const fitter = men('WEST', 'ENGINEER')[0].id;
+    await wait(400);
+    const arcs = () => { let on = 0; __ewScene.traverse(o => { if (o.name === 'arc' && o.visible) on++; }); return on; };
+    const maskUp = at(bone(fitter, 'ToolMask'))[1] - at(bone(fitter, 'Head'))[1], darkBefore = arcs();
+    __ewDebug.spawn('WEST', 'TANK', 285, 316);
+    r.welds = !!await until(() => { __ewDebug.hurt('WEST', 0.5); return clip(fitter) === 'Weld'; }, 8000);
+    await wait(500);
+    let lit = 0;
+    for (let i = 0; i < 25; i++) { __ewDebug.hurt('WEST', 0.5); await wait(30); lit += arcs(); }
+    r.torch = [apart(at(bone(fitter, 'ToolTorch')), at(bone(fitter, 'WristR'))), maskUp - (at(bone(fitter, 'ToolMask'))[1] - at(bone(fitter, 'Head'))[1])].map(n => +n.toFixed(1));
+    r.arc = [darkBefore, lit];
+    __ewDebug.hurt('WEST', 1);
+    r.puts = !!await until(() => clip(fitter) !== 'Weld' && !arcs(), 9000);
+    __ewDebug.spawn('EAST', 'MINE_TANK', 228, 338); // well away from the tank, or that one finds it
+    r.mine = !!await until(() => clip(fitter) === 'Mine', 6000);
+    await until(() => clip(fitter) !== 'Mine', 9000);
+    await clear(); // the tank would have the bunker before he does
+    __ewDebug.spawn('WEST', 'ENGINEER', 250, 312); __ewDebug.spawn('EAST', 'BUNKER', 290, 300);
+    await until(() => { const m = men('WEST', 'ENGINEER')[0]; return m && clip(m.id); }, 5000);
+    __ewDebug.ability('WEST', men('WEST').map(u => u.id), 'c4');
+    const bag = () => __ewScene.getObjectByName('satchel');
+    r.bag = !!await until(bag, 6000);
+    await until(() => __ewDebug.c4[0]?.fuse < 200, 9000);
+    r.bag = r.bag && bag() ? at(bag()).map(n => +n.toFixed(1)) : null;
+    __ewDebug.fastForward(210);
+    r.bagGone = !!await until(() => !bag(), 5000);
+    await clear();
     __ewDebug.spawn('WEST', 'MEDIC', 250, 312); __ewDebug.spawn('WEST', 'TANK', 338, 312); // this one he has to go to
     await until(() => { const m = men('WEST', 'MEDIC')[0]; return m && bone(m.id, 'Gun'); }, 5000);
     const nurse = men('WEST', 'MEDIC')[0].id, poses = [];
@@ -248,6 +295,11 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check(out.tends && out.eyes < 0.4, 'the medic does not kneel to the wounded: ' + out.tends + ', looks ' + out.eyes + ' past him');
   check(out.hand > 2, 'the medic mends without moving a hand: ' + out.hand);
   check(out.over[0] > 0 && !out.over[1], 'the crosses rise in the wrong place: ' + out.over);
+  check(out.mends && out.hammer[0] > 4 && out.hammer[1] < 1.5, 'the engineer does not hammer at the bridge: ' + out.mends + ' ' + out.hammer);
+  check(out.welds && out.torch[0] < 1.5 && out.torch[1] > 1, 'the engineer does not weld with a torch in his hand and his mask down: ' + out.welds + ' ' + out.torch);
+  check(!out.arc[0] && out.arc[1] > 5 && out.puts, 'the arc of the torch is on ' + out.arc[0] + ' before, ' + out.arc[1] + ' of 25 during, and goes out after: ' + out.puts);
+  check(out.mine, 'the engineer does not kneel down to a mine');
+  check(out.bag && Math.hypot(out.bag[0] - 290, out.bag[2] - 300) < 3 && out.bagGone, 'nobody sees the charge: ' + out.bag + ', gone ' + out.bagGone);
   check(out.rests, 'the medic goes on when everybody is well');
   check(out.treads[2] > 270 && out.treads[1] > 8 && out.treads[0] / out.treads[1] < 0.1, 'the medic does not simply walk to the wounded: ' + out.treads);
   for (const [pose, [right, left]] of Object.entries(out.hands)) check(right < 1.6 && left < 4.6, `${pose}: hands ${right} and ${left} from the trigger`);

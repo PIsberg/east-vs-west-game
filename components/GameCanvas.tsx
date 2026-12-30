@@ -3050,6 +3050,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // fast weapons fire many times a second, so nothing here may be a special
     // particle (those cost a React component and a draw call each).
     const pointGun = (unit: Unit, angle: number) => { unit.aim = angle; unit.aimAt = simNow(); };
+    // What an engineer is at, and where. For the eye only, like everything here
+    const atWork = (unit: Unit, task: NonNullable<Unit['task']>, at: Vector2D, bulk = 0) => { // bulk: how far its near side is from its middle
+      if (unit.byHand) return;
+      unit.task = task;
+      unit.aimFar = Math.max(8, Math.hypot(at.x - unit.position.x, at.y - unit.position.y) - bulk);
+      pointGun(unit, Math.atan2(at.y - unit.position.y, at.x - unit.position.x));
+    };
+    const workFx = (unit: Unit) => {
+      if (unit.task === 'mine' || unit.aimAt === undefined || simNow() - unit.aimAt > 1050 || Math.random() > (unit.task === 'weld' ? 0.34 : 0.1)) return;
+      const x = unit.position.x + Math.cos(unit.aim!) * unit.aimFar!, y = unit.position.y + Math.sin(unit.aim!) * unit.aimFar!, weld = unit.task === 'weld';
+      particlesRef.current.push({
+        id: generateId(), position: { x, y }, velocity: { x: (Math.random() - 0.5) * 0.9, y: (Math.random() - 0.5) * 0.7 }, life: weld ? 26 : 22,
+        color: weld ? '#fef08a' : '#c39a62', size: weld ? 0.26 + Math.random() * 0.3 : 0.5 + Math.random() * 0.5, alt: weld ? 6 : 3, altVel: 0.35 + Math.random() * 0.6, fall: 0.055,
+      });
+    };
     const fireFx = (unit: Unit, angle: number) => {
       const fx = getFireFx(unit.type);
       pointGun(unit, angle);
@@ -5907,6 +5922,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 if (unit.c4X !== undefined && unit.c4Y !== undefined) {
                   // On the objective: set the satchel and clear out
                   c4Ref.current.push({ id: simId(), team: unit.team, x: unit.c4X, y: unit.c4Y, fuse: C4_FUSE_TICKS, ownerId: unit.id });
+                  pointGun(unit, Math.atan2(unit.c4Y - unit.position.y, unit.c4X - unit.position.x));
+                  unit.threwAt = simNow();
+                  particlesRef.current.push({ id: generateId(), position: { x: unit.c4X, y: unit.c4Y }, from: { ...unit.position }, life: C4_FUSE_TICKS, color: '#ef4444', size: 1, isSatchel: true });
                   pushEvent('strike', `${teamName(unit.team)} engineer sets a C4 charge!`, unit.team);
                   soundService.playHitSound(unit.c4X);
                   delete unit.c4X; delete unit.c4Y;
@@ -6576,6 +6594,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             );
             if (mine) {
               mine.health = 0; // removed without detonating
+              atWork(unit, 'mine', mine.position);
+              // Out of the ground it comes
+              particlesRef.current.push({ id: generateId(), position: { ...mine.position }, velocity: { x: 0.3, y: 0.1 }, life: 40, color: '#23251f', size: 2.3, alt: 1.5, altVel: 1.15, fall: 0.06 });
               soundService.playHitSound(mine.position.x);
               for (let dp = 0; dp < 6; dp++) {
                 particlesRef.current.push({
@@ -6597,6 +6618,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               );
               if (bridge) {
                 bridge.health = Math.min(BRIDGE_HP, (bridge.health ?? 0) + 55);
+                atWork(unit, 'mend', bridge, 22);
                 if (bridge.health >= BRIDGE_HP * 0.5 && bridge.state === 'broken') {
                   bridge.state = 'normal'; // usable again at half integrity
                   pushEvent('bridge', `${teamName(unit.team)} engineer repaired the bridge`, unit.team);
@@ -6625,6 +6647,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   const patient = wrecks.find(m => (m.lamedUntil ?? 0) > simNow()) ?? wrecks.reduce((a, b) => (a.health / a.maxHealth) < (b.health / b.maxHealth) ? a : b);
                   if ((patient.lamedUntil ?? 0) > simNow()) patient.lamedUntil = simNow(); // track back on
                   patient.health = Math.min(patient.maxHealth, patient.health + ENGINEER_REPAIR);
+                  atWork(unit, 'weld', patient.position, (UNIT_CONFIG[patient.type] as any).width * 0.55);
                   // Welding sparks, so a repair reads at a glance
                   for (let s = 0; s < 3; s++) {
                     particlesRef.current.push({
@@ -6895,6 +6918,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       // Rallied units reload faster (cooldown ticks down 45% quicker)
+      if (unit.task && unit.attackCooldown > 0) workFx(unit);
       unit.attackCooldown = Math.max(0, unit.attackCooldown - (rallyOn[unit.team] || (unit.freshUntil ?? 0) > simNow() ? RALLY_RELOAD_MULT : 1));
 
       breakThrough(unit);

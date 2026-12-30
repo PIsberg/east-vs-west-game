@@ -30,6 +30,7 @@ export type Ground = 'green' | 'sand' | 'snow' | 'ash' | 'city' | 'vac';
 export interface Doing {
     going: boolean; slow: boolean; charging: boolean; backwards: boolean; throwing: boolean;
     shooting: boolean;
+    task?: string;      // what an engineer is at: 'weld', 'mend' (a bridge) or 'mine'
     ducks: boolean;     // under fire, or behind a tank
     low: boolean;       // ordered to stay, dug in, in cover, or here for a while
     still: number;      // how long he has been standing here, in sim ms
@@ -41,10 +42,12 @@ export interface Trooper extends Rig {
     ease: Record<string, number>;
     /** The clips he lies down in */
     flat: Set<string>;
-    /** Where the glass of his scope is, per clip */
+    /** Where the glass of his scope is, or the arc of his torch, per clip */
     glass: Record<string, V3>;
     /** Something on his gun spins, and it fires a stream rather than shots */
     spins: boolean;
+    /** He has a torch, and `glass` is where it burns */
+    welds: boolean;
     /** What comes out of it is fire: where the nozzle is, in the frame of the bone 'Gun' */
     nozzle?: V3;
     /** What his hands do after a shot, by the clip he is in: the name of one that is laid over it */
@@ -88,7 +91,7 @@ const widener = (broad = 0) => (x: number, y: number) => {
 };
 
 // What moves by itself: the gun, what spins on it, the links of a belt or hose
-const OWN_FRAME = /^(Gun|Spin|Link)/;
+const OWN_FRAME = /^(Gun|Spin|Link|Tool)/;
 /** Sews pieces of kit onto bones. Everything is placed on a man who stands with his arms spread. */
 class Tailor {
     parts: THREE.BufferGeometry[] = [];
@@ -126,6 +129,8 @@ class Tailor {
     }
 }
 
+/** Where a thing is, which way its front points, and what is up for it */
+interface Place { at: V3; aim: V3; up?: V3 }
 export interface Outfit {
     hair?: boolean;
     face?: string;
@@ -137,6 +142,8 @@ export interface Outfit {
     spin?: V3;
     /** A belt or hose from a place on his back to one on the gun. Its links are bones of their own, laid along a curve in every pose */
     hose?: { from: V3; out: V3; to: V3; into: V3; links: number; link: (t: Tailor, bone: string) => void };
+    /** What else he carries: a bone of its own each, called 'Tool' and a name. Where it hangs, given on a man who stands with his arms spread */
+    tools?: Record<string, { on: string; home: Place; make: (t: Tailor, bone: string) => void }>;
     /** Where the left hand holds the gun, if not under the fore-end */
     fore?: { at: THREE.Vector3; turn: THREE.Matrix4 };
     /** Set if the kit is cut to the ground he fights on */
@@ -150,6 +157,8 @@ export interface Outfit {
     burns?: boolean;
     /** The front of the scope, if there is one */
     glass?: V3;
+    /** The end of a torch: which tool, and where on it */
+    arc?: { tool: string; at: V3 };
     /** He walks when he gets somewhere, not when the engine says so: a medic's speed pulses with every fourth tick */
     steady?: boolean;
     /** The hand that keeps what he carries when he falls, if not the right one */
@@ -186,6 +195,7 @@ const tailored = (base: Rig, outfit: Outfit, side: Side, ground: Ground): { scen
     extra('Gun', 'Chest');
     if (outfit.spin) extra('Spin', 'Gun', outfit.spin);
     for (let i = 0; i < (outfit.hose?.links ?? 0); i++) extra('Link' + i, 'Chest');
+    for (const [name, { on }] of Object.entries(outfit.tools ?? {})) extra('Tool' + name, on);
 
     const g = old.geometry, [P, N, U, I, W] = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].map(k => g.getAttribute(k) as THREE.BufferAttribute);
     const chief = (v: number) => { let best = 0; for (let c = 1; c < 4; c++) if (W.getComponent(v, c) > W.getComponent(v, best)) best = c; return names[I.getComponent(v, best)]; };
@@ -227,6 +237,7 @@ const tailored = (base: Rig, outfit: Outfit, side: Side, ground: Ground): { scen
     outfit.kit(t, side, ground);
     outfit.gun(t, side);
     for (let i = 0; i < (outfit.hose?.links ?? 0); i++) outfit.hose!.link(t, 'Link' + i);
+    for (const [name, tool] of Object.entries(outfit.tools ?? {})) tool.make(t, 'Tool' + name);
     const whole = mergeBufferGeometries([body, ...t.parts], false)!;
     [body, ...t.parts].forEach(x => x.dispose());
 
@@ -262,6 +273,8 @@ interface Bearing {
     feet?: [V3, V3];        // where he plants his left and right foot, on the ground
     crouch?: number;        // how much lower his hips are than in the clip, in metres
     lie?: number;           // 1: flat on his belly
+    use?: Place & { tool: string }; // a tool in his right hand, from the middle of the chest
+    wear?: Record<string, Place>;   // a tool that hangs somewhere else than at home, on the same bone
 }
 interface Drill {
     legs: string;                                   // the clip of the file it is made from
@@ -317,6 +330,17 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
     scene.traverse((o: any) => { if (o.isSkinnedMesh) skin = o; });
     const home = skin.skeleton.boneInverses[skin.skeleton.bones.indexOf(by.Chest)], wide = widener(outfit.broad);
     const onChest = ([x, y, z]: V3) => new THREE.Vector3(wide(x, y) / K, -z / K, y / K - FLOOR).applyMatrix4(home).applyMatrix4(by.Chest.matrixWorld);
+    const boneOf = (name: string) => skin.skeleton.boneInverses[skin.skeleton.bones.indexOf(by[name])];
+    /** Tools hang on him wherever they belong, and turn with the bone they hang on */
+    const hangTools = (how?: Bearing) => {
+        for (const [name, tool] of Object.entries(outfit.tools ?? {})) {
+            if (how?.use?.tool === name) continue;
+            const { at, aim, up = [0, 1, 0] } = how?.wear?.[name] ?? tool.home, on = (v: V3) => new THREE.Vector3(wide(v[0], v[1]) / K, -v[2] / K, v[1] / K - FLOOR).applyMatrix4(boneOf(tool.on)).applyMatrix4(by[tool.on].matrixWorld);
+            const way = (d: V3) => on(at.map((v, i) => v + d[i] * 0.01) as V3).sub(on(at)).normalize(), z = way(aim), x = new THREE.Vector3().crossVectors(way(up), z).normalize();
+            moveTo(by['Tool' + name], on(at));
+            turnTo(by['Tool' + name], new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z)));
+        }
+    };
     const layHose = () => {
         const h = outfit.hose;
         if (!h) return;
@@ -381,12 +405,19 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
                 const hold = new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z).setPosition(heart.clone().add(V(how.gun)));
                 moveTo(by.Gun, new THREE.Vector3().setFromMatrixPosition(hold));
                 turnTo(by.Gun, new THREE.Quaternion().setFromRotationMatrix(hold));
+                const held = hold.clone(); // what his right hand is on: the gun, or a tool
+                if (how.use) {
+                    const z = V(how.use.aim).normalize(), x = new THREE.Vector3().crossVectors(V(how.use.up ?? [0, 1, 0]), z).normalize(), it = by['Tool' + how.use.tool];
+                    held.makeBasis(x, new THREE.Vector3().crossVectors(z, x), z).setPosition(heart.clone().add(V(how.use.at)));
+                    moveTo(it, new THREE.Vector3().setFromMatrixPosition(held));
+                    turnTo(it, new THREE.Quaternion().setFromRotationMatrix(held));
+                }
                 for (const s of ['R', 'L'] as const) {
-                    const own = s === 'R' ? how.right : how.left, h = s === 'L' && outfit.fore || HOLD[s], at = h.at.clone();
+                    const own = s === 'R' ? how.right : how.left, h = s === 'L' && outfit.fore || HOLD[s], at = h.at.clone(), on = s === 'R' ? held : hold;
                     if (s === 'L') at.z += outfit.fore ? 0 : FORE; else if (how.grip) at.add(V(how.grip));
-                    const to = own ? heart.clone().add(V(own)) : at.applyMatrix4(hold);
+                    const to = own ? heart.clone().add(V(own)) : at.applyMatrix4(on);
                     reach(by['UpperArm' + s], by['LowerArm' + s], 'arm', to, s === 'R' ? V([-0.75, -0.8, -0.25]) : V([0.45, -1, 0.1]), s === 'R' ? 1 : -1);
-                    if (!own) turnTo(by['Wrist' + s], new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hold).multiply(h.turn)));
+                    if (!own) turnTo(by['Wrist' + s], new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(on).multiply(h.turn)));
                     else by['Wrist' + s].quaternion.identity();
                 }
             } else {
@@ -399,12 +430,14 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
                 turnTo(by.Gun, q.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.9, Math.PI / 2, 'YXZ')), fall));
             }
             layHose();
+            hangTools(how);
             soles[0].push(spot(by.FootL)); soles[1].push(spot(by.FootR));
             bones.forEach((b, k) => { P[k].push(...b.position.toArray()); Q[k].push(...b.quaternion.toArray()); });
             if (!i) {
                 const onGun = (v: V3) => V(v).multiplyScalar(0.01).applyMatrix4(by.Gun.matrixWorld).toArray() as V3;
                 muzzle[name] = onGun(outfit.bore);
                 if (outfit.glass) glass[name] = onGun(outfit.glass);
+                if (outfit.arc) glass[name] = V(outfit.arc.at).multiplyScalar(0.01).applyMatrix4(by['Tool' + outfit.arc.tool].matrixWorld).toArray() as V3;
                 if (how?.lie) flat.add(name);
             }
         });
@@ -432,7 +465,7 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
         ...(back ? [new THREE.VectorKeyframeTrack('Gun.position', [0, span * 0.2, span], [0, 0, 0, 0, 0, -back / 100, 0, 0, 0])] : []),
     ], THREE.AdditiveAnimationBlendMode);
     out.push(jolt('Kick', 0.17, [-0.075, 0, 0.01], 0.035), jolt('Flinch', 0.34, [0.26, 0.3, -0.12], 0));
-    return { scene, clips: out, muzzle, pace, ease, work, lag: outfit.lag ?? 420, steady: !!outfit.steady, glass, flat, spins: !!outfit.spin, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
+    return { scene, clips: out, muzzle, pace, ease, work, lag: outfit.lag ?? 420, steady: !!outfit.steady, glass, flat, spins: !!outfit.spin, welds: !!outfit.arc, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
 };
 
 // ── Who carries what ────────────────────────────────────────────────────────
@@ -907,7 +940,102 @@ const MEDIC: Outfit = {
     },
 };
 
-export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER, medic: MEDIC } satisfies Record<string, Outfit>;
+// ── The engineer ────────────────────────────────────────────────────────────
+//
+// The one who builds things on a battlefield, and dressed for a building site: a yellow
+// hard hat, a vest that says do not run me over, bottles and planks on his back. He
+// sweeps the ground before him as he goes. What he is at decides what he has in his
+// hand: a torch for a machine (and the mask comes down), a hammer for a bridge, his
+// bare hands for a mine.
+
+const SITE = { hat: '#e8ae16', vest: '#c9cf28', band: '#e6e9e6', oxygen: '#2f6f9e', gas: '#a8401f', leather: '#6b4a2e', mask: '#26282b' };
+const engineer = (t: Tailor, side: Side, ground: Ground) => {
+    const round = (r0: number, r1: number, h: number, seg = 12, open = false) => new THREE.CylinderGeometry(r1, r0, h, seg, 1, open);
+    helmet(t, side, ground, SITE.hat, 0);
+    if (ground !== 'vac') t.box('Head', [0.034, 0.03, 0.25], SITE.hat, 0, [0, side === 'W' ? 1.842 : 1.856, -0.012]).box('Head', [0.19, 0.014, 0.07], SITE.hat, 0, [0, 1.688, 0.172], [0.2, 0, 0]);
+    webbing(t);
+    // The vest, with two bright bands round it and one over each shoulder
+    t.box('Chest', [0.27, 0.19, 0.032], SITE.vest, 0, [0, 1.4, 0.104], [-0.1, 0, 0]).box('Torso', [0.28, 0.17, 0.032], SITE.vest, 0, [0, 1.245, 0.12]).box('Chest', [0.3, 0.38, 0.03], SITE.vest, 0, [0, 1.34, -0.125])
+        .box('Torso', [0.286, 0.032, 0.034], SITE.band, 0, [0, 1.285, 0.122]).box('Torso', [0.286, 0.032, 0.034], SITE.band, 0, [0, 1.205, 0.122]);
+    for (const s of [1, -1]) {
+        const S = s > 0 ? 'L' : 'R';
+        t.box('Torso', [0.03, 0.17, 0.2], SITE.vest, 0, [s * 0.15, 1.245, 0]).box('Torso', [0.032, 0.032, 0.21], SITE.band, 0, [s * 0.151, 1.285, 0]).box('Torso', [0.032, 0.032, 0.21], SITE.band, 0, [s * 0.151, 1.205, 0])
+            .box('Chest', [0.085, 0.022, 0.24], SITE.vest, 0, [s * 0.098, 1.508, -0.005], [0, 0, s * -0.22]).box('Chest', [0.034, 0.024, 0.242], SITE.band, 0, [s * 0.098, 1.51, -0.005], [0, 0, s * -0.22]).box('Chest', [0.034, 0.17, 0.034], SITE.band, 0, [s * 0.098, 1.405, 0.106], [-0.1, 0, 0])
+            .put('LowerArm.' + S, round(0.058, 0.058, 0.035, 10, true).rotateZ(PI / 2), SITE.band, 0, [s * 0.47, 1.436, 0])
+            .box('LowerLeg.' + S, [0.11, 0.13, 0.05], HUE.dark, 0, [s * 0.095, 0.545, 0.062]);
+    }
+    // Belt of tools: a bag, a spanner, a roll of tape
+    t.box('Abdomen', [0.09, 0.15, 0.13], SITE.leather, 0, [0.185, 1.06, 0.0], [0, 0, 0.06]).box('Abdomen', [0.02, 0.2, 0.024], HUE.bright, 0, [0.2, 1.11, 0.03], [0.2, 0, 0.1]).box('Abdomen', [0.02, 0.17, 0.02], SITE.gas, 0, [0.19, 1.12, -0.03], [-0.2, 0, 0])
+        .put('Abdomen', new THREE.TorusGeometry(0.036, 0.016, 6, 10).rotateY(PI / 2), SITE.band, 0, [-0.17, 1.06, 0.06]);
+    // On his back the two bottles of the torch, its hose in a coil, and planks for the next bridge
+    for (const [x, hue, r] of [[0.075, SITE.oxygen, 0.062], [-0.06, SITE.gas, 0.056]] as [number, string, number][]) {
+        t.put('Chest', round(r, r, 0.3), hue, 0, [x, 1.32, -0.205]).ball('Chest', [r, 0.05, r], hue, 0, [x, 1.47, -0.205]).put('Chest', round(0.016, 0.016, 0.06, 7), HUE.bright, 0, [x, 1.54, -0.205]).put('Chest', round(r + 0.003, r + 0.003, 0.024, 12, true), HUE.dark, 0, [x, 1.25, -0.205]);
+    }
+    t.put('Chest', new THREE.TorusGeometry(0.1, 0.02, 6, 14), HUE.dark, 0, [0.02, 1.33, -0.285], [0, 0, 0], [1, 1.1, 1]).put('Chest', new THREE.TorusGeometry(0.075, 0.018, 6, 12), '#8a2f1c', 0, [0.02, 1.33, -0.29], [0, 0, 0], [1, 1.1, 1]);
+    for (const [x, l] of [[-0.165, 0.86], [-0.195, 0.74]]) t.box('Chest', [0.024, l, 0.1], x < -0.18 ? '#a87442' : HUE.wood, 0, [x, 1.33, -0.21], [0.1, 0, 0.04]);
+    gloves(t, SITE.leather);
+};
+/** Held at an angle, its ring flat over the ground ahead of him */
+const detector = (t: Tailor) => {
+    const G = 'Gun', flat: V3 = [0.715, 0, 0];
+    t.tube(G, 0.017, 0.015, 1.56, HUE.bright, 0, [0, 0, 0.46], [0, 0, 0], 7).box(G, [0.03, 0.1, 0.036], HUE.dark, 0, [0, -0.06, -0.045], [0.2, 0, 0]).box(G, [0.075, 0.085, 0.16], HUE.olive, 0, [0, 0.03, -0.24]).box(G, [0.05, 0.012, 0.06], '#bfe8a8', 0, [0, 0.076, -0.24])
+        .box(G, [0.09, 0.05, 0.05], HUE.dark, 0, [0, 0.02, -0.35]).tube(G, 0.024, 0.024, 0.14, HUE.dark, 0, [0, 0, 0.24], [0, 0, 0], 9)
+        .put(G, new THREE.TorusGeometry(0.14, 0.024, 6, 18), HUE.dark, 0, [0, 0, 1.25], flat).put(G, new THREE.TorusGeometry(0.14, 0.012, 5, 18), SITE.hat, 0, [0, 0.014, 1.234], flat).box(G, [0.26, 0.02, 0.014], HUE.dark, 0, [0, 0, 1.25], flat).box(G, [0.05, 0.05, 0.05], SITE.hat, 0, [0, 0.01, 1.2], flat);
+};
+const sweeping = (more: Partial<Bearing> = {}): Bearing => ({ chest: [0.08, -0.28, 0], gun: [-0.17, -0.33, 0.15], aim: [0, -0.755, 0.656], head: [0.3, 0, 0], ...more });
+/** Down on his knee with the detector beside him, and something else in his hand */
+const kneeling = (more: Partial<Bearing>): Bearing => ({ kneel: 1, chest: [0.24, -0.1, 0], gun: [-0.42, -0.78, -0.1], aim: [-0.22, 0.02, 1], head: [0.3, 0, 0], ...more });
+const MASK_DOWN: Place = { at: [0, 1.65, 0.15], aim: [0, -0.06, 1] };
+const ENGINEER: Outfit = {
+    kit: engineer, gun: detector, bore: [0, 0, 1.25],
+    arc: { tool: 'Torch', at: [0, -0.05, 0.31] },
+    tools: {
+        Torch: {
+            on: 'Chest', home: { at: [0.17, 1.3, -0.2], aim: [0, -1, 0.05], up: [0, 0, 1] },
+            make: (t, b) => { t.tube(b, 0.02, 0.018, 0.2, HUE.steel, 0, [0, -0.045, -0.02]).tube(b, 0.009, 0.009, 0.18, HUE.gold, 0, [0, -0.038, 0.16], [0, 0, 0], 6).tube(b, 0.009, 0.009, 0.18, HUE.gold, 0, [0, -0.056, 0.16], [0, 0, 0], 6).tube(b, 0.018, 0.011, 0.06, '#a8622c', 0, [0, -0.05, 0.27], [0.2, 0, 0], 8); },
+        },
+        Hammer: {
+            on: 'Abdomen', home: { at: [-0.2, 1.06, 0.0], aim: [0, 1, 0], up: [0, 0, 1] },
+            make: (t, b) => { t.tube(b, 0.016, 0.014, 0.4, HUE.wood, 0, [0, -0.045, 0.06], [0, 0, 0], 7).box(b, [0.05, 0.15, 0.055], HUE.steel, 0, [0, -0.045, 0.26]); },
+        },
+        Mask: {
+            on: 'Head', home: { at: [0, 1.85, 0.115], aim: [0, 1, 0.42] },
+            make: (t, b) => {
+                t.box(b, [0.17, 0.2, 0.018], SITE.mask, 0, [0, -0.01, 0.02]).box(b, [0.105, 0.05, 0.01], '#2f5a44', 0, [0, 0.025, 0.032]).box(b, [0.13, 0.075, 0.008], HUE.bright, 0, [0, 0.025, 0.027]);
+                for (const s of [1, -1]) t.box(b, [0.02, 0.19, 0.1], SITE.mask, 0, [s * 0.098, -0.005, -0.025], [0, s * 0.35, 0]);
+            },
+        },
+    },
+    pick: d => d.throwing ? 'Throw' : d.going ? (d.ducks ? 'Stoop' : d.slow ? 'Walk' : 'Run') : d.shooting && d.task ? (d.task === 'weld' ? 'Weld' : d.task === 'mend' ? 'Mend' : 'Mine') : d.low ? 'Kneel' : 'Stand',
+    drill: {
+        Stand: { legs: 'Idle_Gun', span: 3.2, at: t => sweeping({ feet: [[0.15, 0, 0.08], [-0.15, 0, -0.06]], chest: [0.1, -0.28 + 0.22 * wave(t), 0], aim: [0.5 * wave(t), -0.755, 0.62], head: [0.34, 0.25 * wave(t), 0] }) },
+        Walk: { legs: 'Walk', at: t => sweeping({ chest: [0.12, -0.28 + 0.2 * wave(t), 0], aim: [0.46 * wave(t), -0.755, 0.64], head: [0.32, 0.2 * wave(t), 0] }) },
+        Run: { legs: 'Run', at: t => sweeping({ bend: 0.16, chest: [0.28, -0.28 + 0.14 * wave(t), 0], gun: [-0.17, -0.3 + 0.02 * wave(t, 2), 0.18], aim: [0.3 * wave(t), -0.66, 0.76], head: [0.16, 0, 0] }) },
+        // Under fire he looks for nothing: the thing in one hand, the other on his hat
+        Stoop: { legs: 'Run', at: t => sweeping({ bend: 0.42, crouch: 0.07, chest: [0.78, 0.08 * wave(t), 0], gun: [-0.29, -0.4 + 0.02 * wave(t, 2), 0.02 + 0.05 * wave(t)], aim: [0.08, 0.05, 1], left: [0.13, 0.27, 0.24], head: [0.3, 0, 0] }) },
+        Kneel: { legs: 'Idle_Gun', hold: true, at: t => sweeping({ kneel: 1, chest: [0.12 + 0.01 * wave(t), -0.28, 0], gun: [-0.18, -0.33, 0.2], aim: [0.25, -0.38, 0.9], head: [0.06, 0.5 * wave(t), 0] }) },
+        // Small circles along the seam, the other hand steadying him
+        Weld: { legs: 'Idle_Gun', hold: true, span: 1.6, at: t => kneeling({ use: { tool: 'Torch', at: [-0.05 + 0.03 * wave(t), -0.1 + 0.012 * wave(t, 4), 0.38 + 0.012 * wave(t, 4, 0.25)], aim: [0.12, -0.3, 0.95] }, left: [0.16, -0.36, 0.33], wear: { Mask: MASK_DOWN }, head: [0.16, 0.06 * wave(t), 0] }) },
+        Mend: {
+            legs: 'Idle_Gun', hold: true, span: 0.72, at: t => {
+                const up = t < 0.62 ? smooth(0, 0.62, t) : 1 - Math.min(1, ((t - 0.62) / 0.14) ** 2);
+                return kneeling({ chest: [0.32 - 0.16 * up, -0.1 - 0.2 * up, 0], use: { tool: 'Hammer', at: [-0.12 - 0.05 * up, -0.38 + 0.66 * up, 0.42 - 0.3 * up], aim: [0, -0.12 + 1.2 * up, 1 - 0.75 * up], up: [0, 1, 0.9 * up - 0.1] }, left: [0.1, -0.47, 0.42], head: [0.4, 0, 0] });
+            },
+        },
+        // Nose over it, both hands on it, very slowly
+        Mine: { legs: 'Idle_Gun', hold: true, span: 1.5, at: t => kneeling({ chest: [0.62, -0.05, 0], bend: 0.12, right: [-0.07 + 0.012 * wave(t, 2), -0.42 + 0.01 * wave(t), 0.34 + 0.02 * wave(t)], left: [0.08, -0.43, 0.33 + 0.014 * wave(t, 2, 0.3)], head: [0.62, 0.06 * wave(t), 0] }) },
+        Throw: {
+            legs: 'Idle_Gun', hold: true, span: 0.95, at: t => {
+                // Something heavy: from below, both knees in it
+                const go = smooth(0.12, 0.4, t), back = smooth(0.62, 1, t), swing: V3 = [-0.24 + 0.1 * go, -0.42 + 0.55 * go, -0.2 + 0.72 * go], home: V3 = [-0.17, -0.38, 0.1];
+                return sweeping({ feet: [[0.16, 0, 0.2], [-0.16, 0, -0.14]], crouch: 0.08 * (1 - go), bend: 0.14 * (1 - go), chest: [0.2 - 0.1 * go, -0.5 + 0.7 * go * (1 - back), 0], gun: [0.12, -0.36, 0.12], aim: [0.5, -0.72, 0.5], sights: [0, 1, 0], left: [0.17, -0.42, 0.16], right: swing.map((v, i) => v + (home[i] - v) * back) as V3, head: [0.05, 0, 0] });
+            },
+        },
+        Death: { legs: 'Death' },
+    },
+};
+
+export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO, flamer: FLAMER, medic: MEDIC, engineer: ENGINEER } satisfies Record<string, Outfit>;
 export type Role = keyof typeof OUTFITS;
 
 const READY = new WeakMap<THREE.Object3D, Map<string, Trooper>>();

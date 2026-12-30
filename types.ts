@@ -122,6 +122,7 @@ export interface Unit {
   rotation?: number; // Visual rotation (radians)
   aim?: number;      // where its gun last fired (map radians), and when (sim ms). Drawn; the sim reads it only while byHand
   aimAt?: number;
+  task?: 'weld' | 'mend' | 'mine'; // what an engineer is at, where `aim` and `aimFar` point. Looks only
   aimFar?: number;   // and how far away that was: the length of a flamethrower's stream. Looks only
   sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
@@ -251,6 +252,8 @@ export interface Particle {
   alt?: number;    // Explicit render altitude (world Y); overrides the legacy life-based height
   altVel?: number; // Altitude change per tick (rising smoke, falling snow)
   fall?: number;   // How much of that it loses per tick: something thrown, not something that drifts
+  isSatchel?: boolean; // an engineer's charge: flies from `from` to `position` and lies there until it goes up
+  from?: Vector2D;
   isCross?: boolean; // Drawn as a cross, not as a puff
   text?: string; // For floating text (e.g. Dollar Sign)
 }

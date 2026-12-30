@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, facingOf, FALLEN_LIFE, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { leanRig } from './rig';
 import { GRIP, trooper, UNIFORM, type Ground, type Role } from './soldier';
@@ -825,7 +825,7 @@ const turnToward = (from: number, to: number, step: number) => {
     return Math.abs(d) <= step ? to : from + Math.sign(d) * step;
 };
 // A sniper keeps his eye on the mark while he reloads, all two and a half seconds of it
-const isShooting = (u: Unit) => u.aimAt !== undefined && SIM_NOW - u.aimAt < (u.type === UnitType.SNIPER ? 3400 : AIM_HOLD);
+const isShooting = (u: Unit) => u.aimAt !== undefined && SIM_NOW - u.aimAt < (u.type === UnitType.SNIPER ? 3400 : u.type === UnitType.ENGINEER ? 1300 : AIM_HOLD);
 const isPointing = (u: Unit) => u.aim !== undefined && (!!u.byHand || isShooting(u)); // a driver's gun follows his eyes
 // How each man on foot was last seen: his clip, and which way he faced. He falls accordingly
 const POSTURE = new Map<string, { clip: string, flat: boolean, face: number }>();
@@ -925,7 +925,6 @@ const TANK_SCALE = 2.7;
 // Role accents: the soldier model's 'Grey' vest material takes a per-role
 // color so specialists stay readable while 'Swat' (body) carries the team.
 const INFANTRY_ACCENT: Partial<Record<UnitType, string>> = {
-    [UnitType.ENGINEER]: '#facc15',     // hi-vis yellow
     [UnitType.MORTAR]: '#78350f',       // powder brown
     [UnitType.AIRBORNE]: '#374151',     // drop-suit slate
 };
@@ -1000,7 +999,6 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
         going.current ? (backing ? 'Run_Back' : shooting ? 'Run_Shoot' : pace < 0.36 ? 'Walk' : 'Run')
         : shooting ? 'Idle_Gun_Shoot'
         : unit.type === UnitType.SNIPER ? 'Idle_Gun_Pointing'
-        : unit.type === UnitType.ENGINEER && unit.jobX !== undefined ? 'Interact'
         : 'Idle_Gun');
     useEffect(() => {
         const a = actions[clip];
@@ -1032,7 +1030,7 @@ const InfantryModel = ({ unit, scale = SOLDIER_SCALE }: { unit: Unit, scale?: nu
 
 // The foot units with a kit and a drill of their own (soldier.ts). What such a man
 // does is read off him in every frame, so React has nothing to do with it.
-const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic' };
+const ROLE_OF: Partial<Record<UnitType, Role>> = { [UnitType.SOLDIER]: 'rifleman', [UnitType.SNIPER]: 'sniper', [UnitType.SPECIAL_FORCES]: 'commando', [UnitType.FLAMETHROWER]: 'flamer', [UnitType.MEDIC]: 'medic', [UnitType.ENGINEER]: 'engineer' };
 // The commando stands head and shoulders above the rest
 const TROOPER_SCALE = (t: UnitType) => SOLDIER_SCALE * (t === UnitType.SPECIAL_FORCES ? 1.18 : 1);
 const SPIN = 34, SPIN_UP = 9, SPIN_DOWN = 1.6; // radians a second, and how fast the barrels get there and run down
@@ -1055,7 +1053,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     const man = trooper(scene, animations, role, unit.team === Team.WEST ? 'W' : 'E', GROUND);
     const coat = { materials: ['*'], color: teamTint(unit.team), strength: 0.8, rim: 0.7, camo: 7 };
     const obj = useTintedClone(MODEL_URL.soldier, [coat], man.scene);
-    const group = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null!), tilt = useRef<THREE.Group>(null!), glint = useRef<THREE.Sprite>(null);
+    const group = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null!), tilt = useRef<THREE.Group>(null!), glint = useRef<THREE.Sprite>(null), seam = useRef<THREE.Sprite>(null);
     const { actions } = useAnimations(man.clips, group);
     const barrels = useMemo(() => man.spins ? obj.getObjectByName('Spin') : undefined, [obj, man]);
     const luck = luckOf(unit.id);
@@ -1088,7 +1086,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
 
         const shooting = isShooting(unit), ducks = (unit.suppressedUntil ?? 0) > SIM_NOW || !!unit.escort;
         const clip = man.pick({
-            going: m.going, slow: c < 0.36, shooting, ducks, still: SIM_NOW - m.since,
+            going: m.going, slow: c < 0.36, shooting, ducks, task: unit.task, still: SIM_NOW - m.since,
             charging: (unit.abilityUntil ?? 0) > SIM_NOW / SIM_MS_PER_TICK,
             backwards: m.going && isPointing(unit) && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3,
             throwing: SIM_NOW - (unit.threwAt ?? -1e9) < THROW_MS,
@@ -1131,7 +1129,13 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             lean.x += ((flat ? Math.atan2(lift(x + fz * 5, z - fx * 5) - lift(x - fz * 5, z + fx * 5), 10) : 0) - lean.x) * k;
             if (!flat && Math.abs(lean.x) + Math.abs(lean.z) < 0.01) lean.set(0, 0, 0);
         }
-        if (glint.current) {
+        if (glint.current && man.welds) {
+            // The arc: a point at the torch, a glare on what he welds. It stutters
+            const lit = clip === 'Weld' && Math.random() < 0.86, hot = Math.random();
+            glint.current.visible = lit; glint.current.scale.setScalar(5 + 4 * hot);
+            if (seam.current) { seam.current.visible = lit; seam.current.scale.setScalar(12 + 12 * hot); seam.current.position.set(unit.aimFar ?? 30, 7, 0); }
+            arcMaterial().rotation = hot * 6;
+        } else if (glint.current) {
             const wink = shooting || flat ? Math.sin(Math.PI * Math.min(1, ((SIM_NOW + luck * 2400) % 2400) / 260)) : 0;
             glint.current.visible = wink > 0.02 && !unit.camouflaged;
             glint.current.scale.setScalar(7 * wink);
@@ -1155,12 +1159,25 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         <group ref={tilt}>
             <group ref={group} rotation={[0, Math.PI / 2, 0]} scale={scale}><primitive object={obj} /></group>
             <group ref={muzzle} visible={false}>{!man.nozzle && flash > 0 && <MuzzleFlash size={flash} color={flashColor} />}</group>
-            {man.glass.Stand && <sprite ref={glint} visible={false} material={glintMaterial()} />}
+            {man.glass.Stand && <sprite ref={glint} visible={false} material={man.welds ? arcMaterial() : glintMaterial()} />}
+            {man.welds && <sprite ref={seam} name="arc" visible={false} material={arcMaterial()} />}
         </group>
     );
 };
 
 const TMP_AHEAD = new THREE.Vector3();
+// A welder's arc: a hard point with rays, blue round the edge
+let MAT_ARC: THREE.SpriteMaterial | null = null;
+const arcMaterial = () => {
+    if (MAT_ARC) return MAT_ARC;
+    const c = document.createElement('canvas'), S = c.width = c.height = 64, g = c.getContext('2d')!, halo = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2), rnd = lcg(7);
+    halo.addColorStop(0, 'rgba(255,255,255,1)'); halo.addColorStop(0.1, 'rgba(200,226,255,0.75)'); halo.addColorStop(0.3, 'rgba(90,150,255,0.2)'); halo.addColorStop(1, 'rgba(60,110,255,0)');
+    g.fillStyle = halo; g.fillRect(0, 0, S, S);
+    g.fillStyle = 'rgba(215,234,255,0.8)';
+    for (let i = 0; i < 9; i++) { const a = rnd() * 6.28, l = S * (0.22 + 0.27 * rnd()); g.beginPath(); g.moveTo(S / 2 + Math.cos(a) * l, S / 2 + Math.sin(a) * l); g.lineTo(S / 2 + Math.cos(a + 1.57) * 1.5, S / 2 + Math.sin(a + 1.57) * 1.5); g.lineTo(S / 2 - Math.cos(a + 1.57) * 1.5, S / 2 - Math.sin(a + 1.57) * 1.5); g.fill(); }
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+    return MAT_ARC = new THREE.SpriteMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(1.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+};
 let MAT_GLINT: THREE.SpriteMaterial | null = null;
 const glintMaterial = () => (MAT_GLINT ??= new THREE.SpriteMaterial({ map: puffTexture(), color: new THREE.Color('#dff1ff').multiplyScalar(2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
 
@@ -1621,30 +1638,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
 
                 {unit.type === UnitType.MEDIC && <Suspense fallback={null}><Trooper unit={unit} role="medic" flash={0} /></Suspense>}
 
-                {/* ENGINEER — soldier with hard hat and mine-detector wand */}
-                {unit.type === UnitType.ENGINEER && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <InfantryModel unit={unit} />
-                        </Suspense>
-                        {/* Detector pole + sweeping disc held forward */}
-                        <mesh position={[8, 8, 1]} rotation={[0, 0, -Math.PI / 3]}>
-                            <cylinderGeometry args={[0.4, 0.4, 12]} />
-                            <meshStandardMaterial color="#78716c" />
-                            <mesh position={[0, 7, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                                <cylinderGeometry args={[3, 3, 0.8]} />
-                                <meshStandardMaterial color="#57534e" />
-                            </mesh>
-                        </mesh>
-                        {/* Defusing glow (emissive) */}
-                        {firing && (
-                            <mesh position={[13, 3, 1]}>
-                                <sphereGeometry args={[1.4, 6, 6]} />
-                                <meshBasicMaterial color="#4ade80" toneMapped={false} />
-                            </mesh>
-                        )}
-                    </group>
-                )}
+                {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
 
                 {/* MORTAR — crewman kneeling beside an angled tube on a baseplate */}
                 {unit.type === UnitType.MORTAR && (
@@ -2037,7 +2031,7 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 // updated imperatively in useFrame. Special cases (beams, text, decals, missiles)
 // stay as individual components — they are rare.
 
-const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isCorpse || p.isShockwave || p.isSkid);
+const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isSatchel || p.isCorpse || p.isShockwave || p.isSkid);
 
 // Light thrown on the ground by something far too bright, painted instead of
 // lit. No real light may come and go during a battle: three.js builds the number
@@ -2665,6 +2659,29 @@ const InstancedProjectiles = ({ projectiles }: { projectiles: Projectile[] }) =>
     );
 };
 
+// An engineer's charge: a canvas bag with a clock on it, thrown underhand. The lamp
+// blinks faster towards the end, which is all the warning anybody gets.
+const GEO_BOX = new THREE.BoxGeometry(1, 1, 1);
+const MAT_BAG = new THREE.MeshStandardMaterial({ color: '#6b6a45', roughness: 1 }), MAT_STICK = new THREE.MeshStandardMaterial({ color: '#c9bd8e', roughness: 0.8 }), MAT_TAPE = new THREE.MeshStandardMaterial({ color: '#1f2023', roughness: 0.7 });
+const MAT_LAMP = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3020').multiplyScalar(3), toneMapped: false });
+const Satchel = ({ p }: { p: Particle }) => {
+    const bag = useRef<THREE.Group>(null!), lamp = useRef<THREE.Mesh>(null!);
+    useFrame(() => {
+        const t = C4_FUSE_TICKS - p.life, k = Math.min(1, t / 34), from = p.from ?? p.position;
+        const x = from.x + (p.position.x - from.x) * k, z = from.y + (p.position.y - from.y) * k;
+        bag.current.position.set(x, lift(x, z) + 1 + 11 * Math.sin(Math.PI * k) + 7 * (1 - k), z);
+        bag.current.rotation.set(k < 1 ? k * 7 : 0, 0.6, 0);
+        lamp.current.visible = k === 1 && p.life % (p.life > 150 ? 24 : p.life > 60 ? 12 : 6) < (p.life > 60 ? 6 : 3);
+    });
+    return (
+        <group ref={bag} name="satchel">
+            <mesh geometry={GEO_BOX} material={MAT_BAG} scale={[3.9, 2, 2.9]} castShadow />
+            <mesh geometry={GEO_BOX} material={MAT_STICK} scale={[3, 0.9, 2.2]} position={[0, 1.3, 0]} />
+            <mesh geometry={GEO_BOX} material={MAT_TAPE} scale={[0.8, 1.1, 2.4]} position={[0, 1.3, 0]} />
+            <mesh ref={lamp} geometry={GEO_BOX} material={MAT_LAMP} scale={0.8} position={[0, 2.2, 0]} />
+        </group>
+    );
+};
 // A soldier going down: he used to be a flat box in his team's colour. The model
 // has a death animation, a blast throws him first, and he sinks away at the end.
 const TOSS_TICKS = 44;
@@ -2769,6 +2786,7 @@ const Hulk = ({ of, seed }: { of?: UnitType, seed: number }) => {
 const Particle3D = ({ p }: { p: Particle }) => {
     // Sky-to-ground lightning bolt
     if (p.isBolt) return <LightningBolt p={p} />;
+    if (p.isSatchel) return <Satchel p={p} />;
     if (p.isMeteor) return <MeteorFall p={p} y={lift(p.position.x, p.position.y)} />;
 
     // Expanding shockwave ring hugging the ground
