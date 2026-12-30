@@ -197,7 +197,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     out.cpu = {};
     for (const [map, seed] of [['COUNTRYSIDE', 3], ['WINTER', 4], ['URBAN', 5]]) {
       const p = await open(map, seed, '&spectate&mode=ctf&map=' + map);
-      const r = out.cpu[map] = await p.evaluate(() => { for (let i = 0; i < 60 && !__ewDebug.banners().decided; i++) go(500); const s = __ewDebug.banners(); return { tick: __ewDebug.banners().tick, over: __ewDebug.banners().decided, ...s.score, ...s.stats }; });
+      // A few minutes of battle per call: a whole one in one call ran into the browser's time limit in a full suite
+      for (let n = 0; n < 15 && !await p.evaluate(() => { for (let i = 0; i < 4 && !__ewDebug.banners().decided; i++) go(500); return __ewDebug.banners().decided; }); n++);
+      const r = out.cpu[map] = await p.evaluate(() => { const s = __ewDebug.banners(); return { tick: __ewDebug.banners().tick, over: __ewDebug.banners().decided, ...s.score, ...s.stats }; });
       check(r.taken >= 1, map + ': the computer never takes a flag: ' + JSON.stringify(r));
       check(r.over, map + ': no end after 30000 ticks: ' + JSON.stringify(r));
       await p.close();

@@ -73,6 +73,9 @@
  *    realtime. Use window.__ewDebug.winTeam('WEST') to end matches.
  *  - __ewDebug.unitList and .typeStats are snapshot PROPERTIES, not functions.
  *  - To look at one unit on an empty field, start from field.cjs (as smoke70 does).
+ *  - Count ticks, not seconds, and make several short calls into the page instead of one
+ *    long one: with four tests at once a battle runs at a third of its speed.
+ *  - A model lies as it was built until its first picture; draw one before you measure a joint.
  *  - Never screenshot while paused (the overlay darkens everything), and
  *    remember weather starts rolling ~10s in.
  */
