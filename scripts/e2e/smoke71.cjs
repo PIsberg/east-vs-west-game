@@ -68,6 +68,33 @@ field({
     }
     return out;
   },
+  jeep: async ({ until, men, bone, clear, rolls }) => {
+    // Who is in it, where its gun looks and its wheels point
+    const out = {};
+    __ewDebug.flatten();
+    for (const team of ['WEST', 'EAST']) {
+      const j = out[team] = {}, s = team === 'WEST' ? 1 : -1, x = 400 - s * 150, foe = team === 'WEST' ? 'EAST' : 'WEST';
+      j.on = await rolls(team, 'JEEP', 'Rear', 3);
+      const id = men(team)[0].id;
+      j.seat = bone(id, 'Rider').scale.x;
+      __ewDebug.stance(team, 'retreat');
+      j.steers = 0;
+      await until(() => { j.steers = Math.max(j.steers, Math.abs(bone(id, 'SteerL')?.rotation.y ?? 0)); return j.steers > 0.25; }, 6000);
+      await clear();
+      // Somebody beside it (across the field counts double for a gun's reach): the gun goes there, the jeep does not
+      __ewDebug.stance(team, 'hold'); __ewDebug.stance(foe, 'hold');
+      __ewDebug.spawn(team, 'JEEP', x, 200); __ewDebug.spawn(foe, 'TRANSPORT', x + s * 5, 232);
+      const u = await until(() => men(team)[0], 4000);
+      j.swings = !!await until(() => Math.abs(bone(u.id, 'Turret')?.rotation.y ?? 0) > 1, 12000);
+      await clear();
+      __ewDebug.stance(team, 'advance');
+      __ewDebug.spawn(team, 'JEEP', 400 - s * 300, 300); __ewDebug.spawn(team, 'ENGINEER', 400 - s * 285, 300);
+      const v = men(team, 'JEEP')[0];
+      j.rider = !!await until(() => bone(v.id, 'Rider')?.scale.x === 1 && !men(team, 'ENGINEER').length, 12000);
+      await clear();
+    }
+    return out;
+  },
 }, {
   tank: (tank, check) => {
     rolls(tank.west, "West's tank", check); rolls(tank.east, "East's tank", check);
@@ -89,5 +116,14 @@ field({
       check(g.loads && g.again, `${team}'s tube does not come down for a shell and go up again: ${g.loads}, ${g.again}`);
     }
     check(gun.EAST.crew && !gun.WEST.crew, 'who stands at the gun: only the East works in the open');
+  },
+  jeep: (jeep, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const j = jeep[team];
+      rolls(j.on, team + "'s jeep", check);
+      check(j.steers > 0.25, `${team}'s jeep turns round without its front wheels: ${j.steers}`);
+      check(j.swings, `${team}'s gunner does not swing the gun to somebody beside the jeep`);
+      check(j.seat < 0.1 && j.rider, `the passenger in ${team}'s jeep: there before it picked him up (${j.seat}), seen after it did (${j.rider})`);
+    }
   },
 });

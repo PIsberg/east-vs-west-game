@@ -660,7 +660,7 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // Automatics: brass, not thunder
   [UnitType.ANTI_AIR]:  { flash: 2.2, flashColor: '#fde68a', smoke: 1, dust: 0, brass: 4, sparks: 3, shake: 0.4, recoil: 1 },
   [UnitType.APC]:       { flash: 1.8, smoke: 1, dust: 0, brass: 3, sparks: 2, shake: 0.3, recoil: 1 },
-  [UnitType.JEEP]:      { flash: 1.3, smoke: 0, dust: 0, brass: 3, sparks: 1, shake: 0.15, recoil: 0.8 },
+  [UnitType.JEEP]:      { flash: 1.3, smoke: 0, dust: 0, brass: 3, sparks: 1, shake: 0.15, recoil: 0.8, out: 11, alt: 15 },
   [UnitType.SPECIAL_FORCES]: { flash: 1.5, smoke: 0, dust: 0, brass: 4, sparks: 2, shake: 0.15, recoil: 0.8 },
   [UnitType.SOLDIER]:   { flash: 1, smoke: 0, dust: 0, brass: 2, sparks: 1, shake: 0, recoil: 0.6 },
   // The sniper's tell is dust lifted off the ground, not a flash
@@ -827,9 +827,11 @@ export const DEFAULT_ROUND_FX: RoundFx = { len: 3.4, girth: 0.65, color: '#fbbf2
 export const GRENADE_FX: RoundFx = { len: 0.95, girth: 0.8, color: '#fef3c7' };
 const SNIPER_FX: RoundFx = { len: 4, girth: 0.34, color: ROUND_COLOR[UnitType.SNIPER]!, trail: 130 };
 const BOMB_FX: RoundFx = { len: 1.25, girth: 0.6, color: '#ffc58a' }; // it goes up and comes down where one can look at it
+const MG_FX: RoundFx = { len: 2.6, girth: 0.34, color: '#ffd98a', burst: 2 };
 const MINIGUN_FX: RoundFx = { len: 2.4, girth: 0.3, color: '#ffcf70', burst: 3 };
 export const getRoundFx = (t: UnitType): RoundFx => {
   if (t === UnitType.SPECIAL_FORCES) return MINIGUN_FX;
+  if (t === UnitType.JEEP) return MG_FX;
   if (t === UnitType.SNIPER) return SNIPER_FX;
   if (t === UnitType.MORTAR) return BOMB_FX;
   const w = shotWeight(t);

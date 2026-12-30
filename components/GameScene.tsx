@@ -537,7 +537,6 @@ const GEO_HEALTH_BAR = new THREE.BoxGeometry(1, 3, 1);
 // dev server and under the GitHub Pages base path.
 const MODEL_URL = {
     soldier: 'models/soldier.glb',
-    jeep: 'models/jeep.glb',
     truck: 'models/truck.glb',
     apc: 'models/apc.glb',
     antiair: 'models/antiair.glb',
@@ -774,7 +773,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.BUNKER, UnitType.LEVIATHAN]);
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.BUNKER, UnitType.LEVIATHAN]);
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.TESLA, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -1443,27 +1442,6 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
 
                 {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper unit={unit} role="mortar" flash={2.2} /></Suspense>}
-
-                {/* JEEP — fast recon 4x4 with roll cage and mounted MG */}
-                {unit.type === UnitType.JEEP && (
-                    <group>
-                        <Suspense fallback={null}>
-                            <StaticModel url={MODEL_URL.jeep} targetLen={28} tints={[{ materials: ['*'], color: teamTint(unit.team), strength: 0.86, camo: 3.2 }]} />
-                        </Suspense>
-                        {firing && (
-                            <group position={[12, 14, 0]}>
-                                <MuzzleFlash size={1.2} />
-                            </group>
-                        )}
-                        {/* Rider pip: the jeep's single seat, same cue as the truck's */}
-                        {(unit.passengers?.length || 0) > 0 && (
-                            <mesh position={[-2, 15.5, 0]}>
-                                <sphereGeometry args={[1.3, 6, 6]} />
-                                <meshBasicMaterial color="#fbbf24" toneMapped={false} />
-                            </mesh>
-                        )}
-                    </group>
-                )}
 
                 {/* TRANSPORT — canvas-topped troop truck; pips show riders aboard */}
                 {unit.type === UnitType.TRANSPORT && (
@@ -2516,7 +2494,6 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
 const HULK_PAINT = '#4a4038';
 const HULK: Partial<Record<UnitType, { url: string, len: number, axis?: 'z', yaw?: number }>> = {
     [UnitType.APC]: { url: MODEL_URL.apc, len: 42 },
-    [UnitType.JEEP]: { url: MODEL_URL.jeep, len: 28 },
     [UnitType.TRANSPORT]: { url: MODEL_URL.truck, len: 40 },
     [UnitType.ANTI_AIR]: { url: MODEL_URL.antiair, len: 30 },
 };

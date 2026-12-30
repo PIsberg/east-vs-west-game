@@ -431,10 +431,72 @@ const wreckHowitzer: Wreck = (b, k) => {
     b.Aerial?.rotation.set(0.8, 0, 0.8);
 };
 
+// ── Jeep ────────────────────────────────────────────────────────────────────
+//
+// All of its crew can be seen, because that is what it is: somebody at the wheel,
+// somebody on his feet behind a machine gun that swings all the way round, and a seat
+// that is empty until it picks somebody up. The front wheels point where it is going,
+// and it bounces.
+
+const jeep = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, r = 3;
+    y.joint('Body', [0, 4.4, 0]).joint('SteerL', [8.8, r, -5.8]).joint('SteerR', [8.8, r, 5.8]).joint('Turret', [-6.4, 5, 0], 'Body').joint('Gun', [-6.4, 15, 0], 'Turret');
+    y.wheel('FL', [8.8, r, -5.8], r, 2.3, 'tyre', 'SteerL', false).wheel('FR', [8.8, r, 5.8], r, 2.3, 'tyre', 'SteerR', false).wheel('Rear', [-8.6, r, 5.8], r, 2.3, 'tyre');
+    y.tube('Frame', [8.8, r, -5], [8.8, r, 5], 0.45, 0.45, HUE.steel, 0, 6).tube('Frame', [-8.6, r, -5], [-8.6, r, 5], 0.45, 0.45, HUE.steel, 0, 6).box('Body', [24, 0.9, 6], HUE.steel, 0.2, [0, 3.9, 0]);
+    // Tub, bonnet, wings
+    y.side('Body', [[-13, 9.4], [-13, 4.4], [3, 4.4], [3, 8.4], [0.6, 6.6], [-3.6, 6.6], [-4.8, 9.4]], -5, -4.5, C, 1).side('Body', [[-13, 9.4], [-13, 4.4], [3, 4.4], [3, 8.4], [0.6, 6.6], [-3.6, 6.6], [-4.8, 9.4]], 4.5, 5, C, 1);
+    y.box('Body', [0.5, 5, 9.6], C, 1, [-13, 6.9, 0]).box('Body', [16, 0.5, 9.4], HUE.shade, 0.9, [-5, 4.7, 0]).slab('Body', 4.4, [[2.8, 4], [13, 3.4], [13, -3.4], [2.8, -4]], 9.2, [[2.8, 4], [12.6, 3.2], [12.6, -3.2], [2.8, -4]], C, 1);
+    y.box('Body', [0.5, 4.6, 9.4], C, 1, [2.8, 7, 0]);
+    for (const s of [1, -1]) y.box('Body', [8.4, 0.5, 2.9], C, 1, [8.6, 7.1, s * 5.4]).box('Body', [0.5, 2.6, 2.9], C, 1, [4.5, 5.9, s * 5.4]).box('Body', [6.6, 0.5, 1.6], C, 1, [-8.6, 7.6, s * 5.6]);
+    for (let i = -2; i <= 2; i++) y.box('Body', [0.2, 3, 0.55], HUE.dark, 0, [13.05, 6.6, i * 0.95]);
+    y.box('Body', [1, 1.3, 11], HUE.steel, 0, [14, 4.2, 0]);
+    for (const s of [1, -1]) y.tube('Body', [12.8, 7, s * (W ? 2.7 : 4.2)], [13.3, 7, s * (W ? 2.7 : 4.2)], W ? 0.7 : 1, W ? 0.7 : 1, HUE.lamp, GLOW, 10).box('Body', [0.2, 0.7, 0.9], HUE.red, 0, [-13.3, 6, s * 4]);
+    // Windscreen, wheel, seats
+    y.box('Body', [0.35, 0.4, 9], HUE.steel, 0.4, [2, 13.4, 0], [0, 0, 0.18]).box('Body', [0.1, 3.7, 8.4], HUE.glass, 0, [2.4, 11.4, 0], [0, 0, 0.18]);
+    for (const s of [-1, 0, 1]) y.box('Body', [0.4, 4.4, 0.4], HUE.steel, 0.4, [2.4, 11.4, s * 4.4], [0, 0, 0.18]);
+    y.put('Body', new THREE.TorusGeometry(1.5, 0.22, 5, 14), HUE.dark, 0, [0.9, 9.4, -2.4], [0, PI / 2, 0.5]).tube('Body', [0.9, 9.4, -2.4], [2.8, 7.6, -2.4], 0.2, 0.2, HUE.dark, 0, 5);
+    for (const s of [1, -1]) y.box('Body', [3.4, 1.2, 3.4], HUE.canvas, 0.1, [-2.6, 5.7, s * 2.4]).box('Body', [0.9, 4.4, 3.4], HUE.canvas, 0.1, [-4.5, 8.2, s * 2.4], [0, 0, 0.14]);
+    y.joint('Driver', [-2.6, 6.8, -2.4], 'Body').man('Driver', [-2.6, 6.8, -2.4], { look: W ? 'steel' : 'cap', hands: [[0.7, 9.8, -3.6], [0.7, 9.8, -1.2]] });
+    y.joint('Rider', [-2.6, 6.8, 2.4], 'Body').man('Rider', [-2.6, 6.8, 2.4], { look: 'steel', hands: [[-0.2, 9, 2], [-0.6, 7.8, 3.2]] }).tube('Rider', [-1.6, 7, 3.4], [1.6, 13.6, 1.4], 0.4, 0.25, HUE.dark, 0, 6);
+    // The gun on its post, and who swings it
+    y.tube('Turret', [-6.4, 4.8, 0], [-6.4, 14.4, 0], 0.75, 0.5, HUE.steel, 0.2, 8).tube('Turret', [-6.4, 4.9, 0], [-6.4, 5.7, 0], 2.4, 1.2, HUE.steel, 0.2, 10);
+    y.box('Gun', [5, 1.5, 1.2], HUE.dark, 0, [-6.6, 15, 0]).tube('Gun', [-4.2, 15.2, 0], [W ? 4.4 : 3.4, 15.2, 0], 0.42, 0.34, HUE.steel, 0, 8).tube('Gun', [-4, 15.2, 0], [-0.6, 15.2, 0], 0.62, 0.62, HUE.dark, 0, 8).box('Gun', [2, 1.8, 1.6], HUE.olive, 0, [-6.2, 14.7, 1.5]).box('Gun', [1.2, 0.3, 1.2], HUE.gold, 0, [-6, 15.6, 0.7]).box('Gun', [0.8, 1.2, 1.8], HUE.dark, 0, [-9.3, 14.8, 0]);
+    if (!W) for (const s of [1, -1]) y.box('Gun', [0.35, 4.4, 2.8], C, 1, [-3.4, 15.2, s * 2], [0, s * 0.18, 0]);
+    y.tip('Gun', [W ? 5 : 4, 15.2, 0]);
+    y.joint('Gunner', [-11.2, 12.6, 0], 'Turret').man('Gunner', [-11.2, 12.6, 0], { look: 'helmet', legs: 'stand', lean: 0.14, hands: [[-9.5, 14.8, -0.7], [-9.5, 14.8, 0.7]] });
+    y.joint('Aerial', [-12.4, 9, 4.4], 'Body').tube('Aerial', [-12.4, 9, 4.4], [-12.4, 22, 4.4], 0.14, 0.05, HUE.dark, 0, 4);
+    if (W) {
+        // Spare wheel and a can behind, a spade along the side
+        y.put('Body', new THREE.CylinderGeometry(2.6, 2.6, 1.8, 14).rotateZ(PI / 2), HUE.rubber, 0, [-14.2, 7.2, 1.4]).put('Body', new THREE.CylinderGeometry(1.4, 1.4, 1.9, 10).rotateZ(PI / 2), C, 0.9, [-14.3, 7.2, 1.4]).box('Body', [1.5, 3.4, 2.4], HUE.olive, 0.2, [-14.1, 6.9, -2.9]).box('Body', [6, 0.3, 0.3], HUE.wood, 0, [-2, 5.4, -5.3]);
+        y.box('Aerial', [2.2, 1.4, 0.08], C, 1, [-13.5, 20.8, 4.4]);
+    } else {
+        // Spare wheel on the bonnet, a bar to roll on, a roll of canvas
+        y.put('Body', new THREE.CylinderGeometry(2.6, 2.6, 1.6, 14), HUE.rubber, 0, [7.8, 10, 0]).put('Body', new THREE.CylinderGeometry(1.4, 1.4, 1.7, 10), C, 0.9, [7.8, 10.1, 0]).tube('Body', [-13.8, 9.6, -4], [-13.8, 9.6, 4], 1, 1, HUE.canvas, 0.1, 9);
+        for (const s of [1, -1]) y.tube('Body', [-4.9, 9, s * 4.7], [-5.2, 13, s * 4.3], 0.35, 0.35, HUE.steel, 0, 6);
+    }
+};
+const poseJeep: Pose = (b, d, s) => {
+    b.Turret.rotation.y = d.yaw;
+    const k = kick(d.shot, 60); // a machine gun: it hammers, it does not slide
+    b.Gun.position.x = -0.7 * k; b.Gun.rotation.z = 0.02 * k + 0.015 * Math.sin(d.now * 0.0017 + d.luck * 9);
+    b.Gunner.rotation.z = 0.05 * k - s.pitch * 1.5; b.Gunner.rotation.x = -s.roll * 1.5;
+    b.Rider.scale.setScalar(d.load ? 1 : 1e-3);
+    b.Driver.rotation.x = s.steer * 0.3; b.Driver.rotation.z = -s.pitch;
+    // It never quite lies flat on the ground at that speed
+    b.Body.position.y += Math.min(1, Math.abs(d.speed) / 70) * 0.5 * Math.abs(Math.sin(s.spun * 0.13 + d.luck * 6));
+    whip(b.Aerial, d, s, d.luck * 9);
+};
+const wreckJeep: Wreck = (b, k) => {
+    for (const n of ['Driver', 'Rider', 'Gunner', 'FR']) b[n].scale.setScalar(1e-3);
+    b.Body.rotation.set(0.16, 0, 0.07); b.Body.position.y -= 0.6;
+    b.Turret.rotation.y = k * 5; b.Gun.rotation.z = -0.5; b.SteerL.rotation.y = 0.5; b.Aerial.rotation.set(0.6, 0, 0.9);
+};
+
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
     ARTILLERY: { build: howitzer, pose: poseHowitzer, wreck: wreckHowitzer, springs: 1.7 },
+    JEEP: { build: jeep, pose: poseJeep, wreck: wreckJeep, springs: 0.12 },
 } satisfies Record<string, { build: (y: Yard, side: Side) => void; pose: Pose; wreck: Wreck; springs: number }>;
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
