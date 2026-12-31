@@ -317,17 +317,19 @@ const SPRING = -100;
 
 // Slabs on a continuous footing: it was a row of loose blocks with daylight
 // between them, which from above read as a flight of stairs.
-// `gap` is where the tower fell and left a way through (landmarks.ts).
-const GAP = 27;
-const CityWall = ({ x, width, gap }: { x: number, width: number, gap?: number }) => {
+// `gaps`: the gates (Bridges.tsx), and where the tower fell and left a way through (landmarks.ts).
+const GAP = 27, GATE = 25;
+const CityWall = ({ x, width, gaps }: { x: number, width: number, gaps: [z: number, half: number][] }) => {
     const ref = useRef<THREE.InstancedMesh>(null!);
     const n = 62, z0 = -400, step = 20;
     useEffect(() => {
         const m = new THREE.Matrix4();
-        for (let i = 0; i < n; i++) ref.current.setMatrixAt(i, m.makeTranslation(x, gap !== undefined && Math.abs(z0 + i * step - gap) < GAP + 9 ? -50 : 9.5, z0 + i * step));
+        for (let i = 0; i < n; i++) ref.current.setMatrixAt(i, m.makeTranslation(x, gaps.some(([z, half]) => Math.abs(z0 + i * step - z) < half + 9) ? -50 : 9.5, z0 + i * step));
         ref.current.instanceMatrix.needsUpdate = true;
-    }, [x, gap]);
-    const end = z0 + n * step, footing = gap === undefined ? [[z0, end]] : [[z0, gap - GAP], [gap + GAP, end]];
+    }, [x, gaps.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+    const footing: [number, number][] = []; let from = z0;
+    for (const [z, half] of [...gaps].sort((a, b) => a[0] - b[0])) { footing.push([from, z - half]); from = z + half; }
+    footing.push([from, z0 + n * step]);
     return (
         <group>
             {footing.map(([a, b]) => (
@@ -363,7 +365,7 @@ export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { te
     if (mapType === MapType.URBAN) {
         return (
             <group>
-                {channels.map((ch, i) => <CityWall key={i} x={ch.xAt(0)} width={ch.width} gap={terrain.find(t => t.breach)?.y} />)}
+                {channels.map((ch, i) => <CityWall key={i} x={ch.xAt(0)} width={ch.width} gaps={terrain.filter(t => t.type === 'bridge' && Math.abs(t.x - ch.xAt(t.y)) < 60).map(t => [t.y, t.breach ? GAP : GATE])} />)}
             </group>
         );
     }

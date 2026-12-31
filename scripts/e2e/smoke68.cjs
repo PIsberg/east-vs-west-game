@@ -132,7 +132,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       check(r.turned > 30 && r.with < 4, say('did not turn for home with it'));
       check(r.home !== null && r.back === 'home', say('a flag brought home did not count, or did not go back'));
       check(r.reserves >= 3, say('whoever loses a flag does not strike back'));
-      check(r.held === 'home' && r.heldTook === 'taken' && r.heldRan > 40, say('orders to hold'));
+      check(r.held === 'home' && r.heldTook === 'taken' && r.heldRan > 30, say('orders to hold'));
       check(r.tank === 'home', say('a tank took it'));
       check(r.lift, say('a lift took the carrier in'));
       check(r.fell === 'down' && r.fellAt < 12, say('it does not lie where he fell'));

@@ -43,6 +43,42 @@ const SHEETS = {
     const from = performance.now(); while (performance.now() - from < 9000 && !D().fxStats.fireballs) await S.frame();
     for (let i = 0; i < 3; i++) { await S.shot('blast', 430, 265, [0, 0.5, 1], 190, 5); await S.wait(110); }
     D().spawn('WEST', 'HELICOPTER', 200, 180); await S.wait(1400); const u = D().roster().find(u => u.type === 'HELICOPTER'); await S.shot('wash', u.x, u.y, [0, 0.45, 1], 190, 10);`,
+  // Crossed, shot to pieces, down and laid again; the terrain object is the rules' own
+  bridge: `
+    D().setWeather('clear', 9999); const t = __ewScene.getObjectByName('bridges').userData.bridges[0].t;
+    const look = (label, high = 3) => S.shot(label, t.x, t.y, [0.25, 0.55, 1], 190, high);
+    await S.home('the field'); await look('whole');
+    D().spawn('WEST', 'TANK', t.x - 80, t.y); for (let i = 0; i < 200 && !(D().roster()[0]?.x > t.x - 22); i++) await S.wait(60);
+    await S.shot('crossed', t.x, t.y, [0.25, 0.4, 1], 170, 5); await S.wait(6000);
+    t.health = 200; await S.wait(2500); await look('200 of 320'); S.row();
+    t.health = 70; await S.wait(700); await look('70 of 320');
+    t.state = 'broken'; t.health = 0; for (const ms of [120, 250, 450]) { await S.wait(ms); await look('falls', 8); } S.row();
+    await S.wait(6000); await look('down'); t.health = 80; await S.wait(1200); await look('half mended');
+    t.health = 170; t.state = 'normal'; await S.wait(900); await look('open again'); t.health = 320; await S.wait(3500); await look('whole again');`,
+  // --map=URBAN: a shell in the street, and the giant tank straight through
+  city: `
+    D().setWeather('clear', 9999); const L = __ewScene.getObjectByName('houses').userData.houses.filter(b => !b.t.occupiable);
+    await S.home('the city'); for (const b of L.slice(0, 7)) await S.shot('a block', b.t.x, b.t.y, [0.6, 0.55, 1], Math.max(b.t.width, b.t.height) * 3.6, 24); S.row();
+    const free = b => Math.min(...D().buildings.map(o => Math.hypot(o.x - b.t.x, o.y - b.t.y - 40))), t = L.sort((p, q) => free(q) - free(p))[0].t, far = Math.max(t.width, t.height), front = t.y + t.height / 2;
+    D().plant('barrel', t.x + 10, front + 12); await S.wait(300); await S.shot('the street', t.x, front, [0.3, 0.3, 1], far * 1.6, 20);
+    const n = D().fxStats.fireballs; D().ignite(t.x + 10, front + 12); for (let i = 0; i < 300 && D().fxStats.fireballs === n; i++) await S.wait(30);
+    for (const ms of [60, 400, 1500]) { await S.wait(ms); await S.shot('a shell', t.x, front, [0.3, 0.3, 1], far * 1.6, 20); } S.row();
+    D().stance('WEST', 'advance'); D().spawn('WEST', 'LEVIATHAN', t.x - t.width / 2 - 70, t.y); for (let i = 0; i < 80 && t.state !== 'burnt'; i++) await S.wait(200);
+    for (const ms of [30, 250, 300, 400, 600, 1500, 4000, 100]) { await S.wait(ms); await S.shot('driven through', t.x, t.y, [0.3, 0.5, 1], far * 4, 24); }`,
+  // Manned, under fire, burning, down, held once more and pounded to dust
+  house: `
+    D().setWeather('clear', 9999); D().stance('WEST', 'hold'); D().stance('EAST', 'hold');
+    const b = __ewScene.getObjectByName('houses').userData.houses[0], t = b.t, far = Math.max(t.width, t.height), side = t.x + t.width / 2;
+    const look = (label, v = [0.6, 0.5, 1], k = 3, h = 16) => S.shot(label, t.x, t.y, v, far * k, h);
+    await S.home('the field'); await look('empty');
+    for (let i = 0; i < 8; i++) D().spawn('WEST', 'SOLDIER', t.x - t.width / 2 - 20, t.y + (i % 4 - 1.5) * 9);
+    await S.wait(4000); await look('manned'); await look('from behind', [-0.7, 0.5, -1]); S.row();
+    D().spawn('EAST', 'TANK', side + 100, t.y + 30);
+    for (let i = 0; i < 8; i++) { await S.wait(300); await S.shot('under fire', side, t.y, [1, 0.3, 0.7], far * 1.6, 14); } S.row();
+    D().kill('EAST'); t.health = t.maxHealth * 0.2; await S.wait(3500); await look('burning');
+    t.health = 0; for (const ms of [250, 300, 400]) { await S.wait(ms); await look('comes down'); } S.row();
+    await S.wait(3000); await look('ruin'); for (let i = 0; i < 2; i++) D().spawn('EAST', 'SOLDIER', side + 20, t.y + i * 12);
+    await S.wait(3000); await look('held once more', [0.3, 0.4, 1], 2, 8); t.health = 0; await S.wait(2500); await look('dust');`,
 };
 
 const page = async ({ plan, W, H, cols }) => {

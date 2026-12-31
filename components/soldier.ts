@@ -1,4 +1,4 @@
-import { mergeBufferGeometries } from 'three-stdlib';
+import { mergeBufferGeometries, SkeletonUtils } from 'three-stdlib';
 import * as THREE from 'three';
 import type { V3 } from './kit';
 import { leanRig, type Rig, type Stiff } from './rig';
@@ -1211,4 +1211,18 @@ export const trooper = (scene: THREE.Object3D, animations: THREE.AnimationClip[]
         made.set(key, t = drilled(cut.scene, cut.clips, outfit));
     }
     return t;
+};
+
+/** The upper half of him in one pose, without bones: for the windows of a house (Houses.tsx), where he is an instance among others */
+export const statueOf = (man: Trooper, clip: string, waist: number): THREE.BufferGeometry => {
+    const root = SkeletonUtils.clone(man.scene), mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(man.clips.find(c => c.name === clip)!).play(); mixer.setTime(0.01); root.updateMatrixWorld(true);
+    const skin = root.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh, from = skin.geometry, n = from.getAttribute('position').count, at = new Float32Array(n * 3), v = new THREE.Vector3();
+    skin.skeleton.update();
+    for (let i = 0; i < n; i++) skin.getVertexPosition(i, v).applyMatrix4(skin.matrixWorld).toArray(at, i * 3);
+    const g = new THREE.BufferGeometry(), keep: number[] = [], index = from.index!;
+    for (let i = 0; i < index.count; i += 3) { const t = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]; if (t.some(k => at[k * 3 + 1] > waist)) keep.push(...t); }
+    g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('color', from.getAttribute('color')); g.setIndex(keep);
+    g.computeVertexNormals(); mixer.stopAllAction(); skin.skeleton.dispose();
+    return g;
 };

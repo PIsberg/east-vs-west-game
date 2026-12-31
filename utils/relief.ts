@@ -34,10 +34,23 @@ const heightOf = (h: HillShape, x: number, z: number): number => {
     return HILL_HEIGHT * dome * roll;
 };
 
+/** The decks of the bridges that stand (Bridges.tsx): middle, half length, half width, how high they arch, and how much of that is left while one falls */
+export interface Span { x: number; z: number; w: number; d: number; rise: number; level: number }
+export const SPANS = new Map<string, Span>();
+const deckAt = (x: number, z: number) => {
+    let top = 0;
+    for (const s of SPANS.values()) {
+        const t = (x - s.x) / s.w, off = Math.abs(z - s.z) - s.d;
+        if (t > -1 && t < 1 && off < 3 && s.level > 0) top = Math.max(top, s.rise * s.level * 0.5 * (1 + Math.cos(Math.PI * t)) * (off <= 0 ? 1 : 1 - off / 3));
+    }
+    return top;
+};
+
 export interface Relief {
     key: string;
     rail?: Rail; // the line that is cut through it
-    height: (x: number, z: number) => number;
+    land: (x: number, z: number) => number;   // the ground
+    height: (x: number, z: number) => number; // what one stands on: the ground, or a bridge over it
     // Upward surface normal, written into `out`
     normal: (x: number, z: number, out: { x: number; y: number; z: number }) => void;
 }
@@ -50,7 +63,7 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
         const p = Math.abs(Math.sin(h.x * 12.9898 + h.y * 78.233) * 43758.5453) % (Math.PI * 2);
         return { x: h.x, z: h.y, r: h.size, c2: Math.cos(p), s2: Math.sin(p), c3: Math.cos(p * 2.3), s3: Math.sin(p * 2.3), ph: p };
     });
-    const height = (x: number, z: number) => {
+    const land = (x: number, z: number) => {
         let top = 0;
         for (const h of shapes) {
             const dx = x - h.x, dz = z - h.z, reach = h.r * 1.1;
@@ -63,9 +76,11 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
         }
         return top;
     };
+    const height = (x: number, z: number) => Math.max(land(x, z), deckAt(x, z));
     return {
         key,
         rail,
+        land,
         height,
         normal: (x, z, out) => {
             const e = 3;

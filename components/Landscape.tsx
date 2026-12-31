@@ -182,7 +182,7 @@ const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     const pos: number[] = [], tint: number[] = [], idx: number[] = [];
     const reach = hill.size * 1.12;
     const put = (lx: number, lz: number) => {
-        const h = relief.height(hill.x + lx, hill.y + lz);
+        const h = relief.land(hill.x + lx, hill.y + lz);
         // The foot dips under the ground plane (y -1), so the hill has no edge
         pos.push(lx, h - 1.2 * (1 - Math.min(1, h / 4)), lz);
         const k = h / HILL_HEIGHT;
@@ -228,7 +228,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
         if (rail && Math.abs(railX(rail, hill.y + lz) - hill.x - lx) < 16 + s) continue;
         if (urban) sc.set(s * (1 + rnd()), s * (0.3 + rnd() * 0.5), s * (0.6 + rnd() * 0.6)); else sc.set(s, s * 0.7, s);
         e.set(urban ? (rnd() - 0.5) * 1.1 : 0, rnd() * 6.28, urban ? (rnd() - 0.5) * 1.1 : 0);
-        v.set(lx, relief.height(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
+        v.set(lx, relief.land(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
         const g = base.clone().applyMatrix4(m.compose(v, q.setFromEuler(e), sc));
         const col = g.getAttribute('color'), n = g.getAttribute('position').count, t = tones[Math.floor(rnd() * tones.length)];
         const out = new Float32Array(n * 3);
@@ -514,7 +514,7 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
 
 const FLOORS = [5, 9, 15];
 let FACADE: THREE.CanvasTexture | null | undefined;
-export const facadeTexture = () => {
+const facadeTexture = () => {
     if (FACADE !== undefined) return FACADE;
     FACADE = null;
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
@@ -552,9 +552,6 @@ const blockGeo = (floors: number) => {
     return g;
 };
 const BLOCK_GEOS = FLOORS.map(blockGeo);
-
-// A house of the size the engine asked for, wearing the city's facade
-export const cityBlock = (h: number) => BLOCK_GEOS[h < 48 ? 0 : 1];
 
 const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
     const refs = [useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!)];
