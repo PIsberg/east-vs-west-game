@@ -15,7 +15,7 @@
 const field = require('./field.cjs');
 
 field(async t => {
-  const { wait, until, men, hull, clip, bone, at, apart, clear } = t, r = {};
+  const { wait, until, men, hull, clip, bone, at, apart, clear, skip } = t, r = {};
   // The engineer at a bridge, while there still is one
   const span = __ewDebug.bridges.find(b => !b.natural);
   __ewDebug.stance('WEST', 'hold');
@@ -123,8 +123,9 @@ field(async t => {
     const silk = __ewScene.getObjectByName('canopies'), drop = { plane: null, from: null, hands: 9, over: 9, most: 0, stays: null, left: null, high: 0 };
     __ewDebug.spawn('WEST', 'AIRBORNE', 300, 300);
     let id = null, landed = 0;
-    for (const t = Date.now(); Date.now() - t < 60000;) {
-      await wait(12);
+    // In game time: a minute on the clock was not enough with four tests at once
+    for (let i = 0; i < 400; i++) {
+      await skip(3);
       const plane = __ewScene.getObjectByName('dropplane');
       if (plane) drop.plane = at(plane);
       id ??= men('WEST', 'AIRBORNE')[0]?.id;

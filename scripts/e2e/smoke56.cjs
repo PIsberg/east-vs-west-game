@@ -82,7 +82,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await bare.done();
 
   // Whose guns shoot at it, and when
-  const buttons = p => p.$$eval('[data-testid=landmark-mark]', n => n.map(x => x.dataset.team).join());
+  const buttons = async p => {
+    await p.waitForSelector('[data-testid=landmark-mark]', { timeout: 30000 }).catch(() => {}); // the panel comes with the first pictures
+    return p.$$eval('[data-testid=landmark-mark]', n => n.map(x => x.dataset.team).join());
+  };
   await on('DESERT', 5, async p => { out.one = await buttons(p); check(out.one === 'WEST', `against the computer there are buttons for: ${out.one}`); }, { cpuLevel: 'easy' });
   await on('DESERT', 5, async p => {
     out.two = await buttons(p);
@@ -91,19 +94,21 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       T.clear();
       const l = T.lm(), y = Math.min(425, Math.max(130, l.y));
       for (const d of [-14, 14]) T.put('WEST', 'TANK', l.x - 95, Math.min(430, Math.max(120, y + d)));
-      const spell = () => { const was = T.lm().hp; T.go(700); return Math.round(was - T.lm().hp); };
+      const spell = (ticks = 700) => { const was = T.lm().hp; T.go(ticks); return Math.round(was - T.lm().hp); };
       const button = () => document.querySelector('[data-testid=landmark-mark][data-team=WEST]');
       const idle = spell();
       button().click(); await T.rest(); T.go(2); await T.rest();
-      const marked = { ...T.lm().marked }, on = spell(); await T.rest();
+      // Not for long: 700 ticks left 90 points of 1800, and whatever fired next decided what the rest of this saw
+      const marked = { ...T.lm().marked }, on = spell(300); await T.rest();
       const label = button().textContent, hp = document.querySelector('[data-testid=landmark-hp]').textContent;
       // Shells come down on it, they do not fly over it
       T.clear(); for (const d of [-14, 14]) T.put('WEST', 'MORTAR', l.x - 170, Math.min(430, Math.max(120, y + d)));
       const lobbed = spell();
       button().click(); await T.rest(); T.go(260); // what is in the air lands
       const off = spell();
-      return { idle, on, off, lobbed, marked, label, hp };
+      return { idle, on, off, lobbed, marked, label, hp, stands: !T.lm().fell };
     });
+    check(out.guns.stands, `it fell before all of this was seen: ${JSON.stringify(out.guns)}`);
     check(out.guns.idle === 0 && out.guns.off === 0, `nobody told them to: ${JSON.stringify(out.guns)}`);
     check(out.guns.on > 100 && out.guns.marked.WEST && !out.guns.marked.EAST && /call off/i.test(out.guns.label), `two tanks ordered to: ${JSON.stringify(out.guns)}`);
     check(out.guns.lobbed > 60, `two mortars ordered to: ${out.guns.lobbed}`);
