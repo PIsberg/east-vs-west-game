@@ -17,10 +17,10 @@ export type V3 = [number, number, number];
 export const WOOD = 0, TWIG = 0.25, SNOWY_TWIG = 0.3, CORE = 0.6, LEAF = 1, SNOWY_LEAF = 1.2;
 
 // ── The sheet ───────────────────────────────────────────────────────────────
-// Four by three cells. Leaves are painted in grey, because the colour belongs to the tree.
-const CELL = 256, COLS = 4, ROWS = 3;
+// Four by four cells. Leaves are painted in grey, because the colour belongs to the tree.
+const CELL = 256, COLS = 4, ROWS = 4;
 export const SHEET = { w: CELL * COLS, h: CELL * ROWS };
-export const CELLS = { oak: 0, birch: 1, spray: 2, snowSpray: 3, frond: 4, bark: 5, birchBark: 6, thick: 7, single: 8, twigs: 9, snowTwigs: 10, blades: 11 };
+export const CELLS = { oak: 0, birch: 1, spray: 2, snowSpray: 3, frond: 4, bark: 5, birchBark: 6, thick: 7, single: 8, twigs: 9, snowTwigs: 10, blades: 11, bloom: 12 };
 export type Cell = keyof typeof CELLS;
 
 type Ctx = CanvasRenderingContext2D;
@@ -79,11 +79,12 @@ const PAINT: Record<Cell, (g: Ctx, rnd: () => number) => void> = {
     single: g => { at(g, 26, 128, 0, () => leaf(g, 204, 120, 0.86, 3)); },
     twigs: (g, r) => twigs(g, r, false),
     snowTwigs: (g, r) => twigs(g, r, true),
+    bloom: g => { for (let i = 0; i < 6; i++) at(g, 128, 128, i * 1.047, () => leaf(g, 118, 84, 0.86, 0)); g.fillStyle = grey(0.4); g.beginPath(); g.arc(128, 128, 26, 0, 6.3); g.fill(); },
     blades: (g, r) => {
         for (let i = 0; i < 26; i++) {
-            const x = 22 + i * 8.4 + (r() - 0.5) * 8, h = 120 + r() * 116, lean = (r() - 0.5) * 74, w = 5 + r() * 5;
+            const x = 62 + i * 5.3 + (r() - 0.5) * 8, h = 120 + r() * 116, lean = (x - 128) * 0.85 + (r() - 0.5) * 60, w = 4 + r() * 5, y = 256 - Math.pow((x - 128) / 66, 2) * 34;
             const fade = g.createLinearGradient(0, 256, 0, 256 - h); fade.addColorStop(0, grey(0.4)); fade.addColorStop(1, grey(0.78 + r() * 0.22)); g.fillStyle = fade;
-            g.beginPath(); g.moveTo(x - w, 256); g.quadraticCurveTo(x - w * 0.4, 256 - h * 0.6, x + lean, 256 - h); g.quadraticCurveTo(x + w * 1.2, 256 - h * 0.5, x + w, 256); g.fill();
+            g.beginPath(); g.moveTo(x - w * 0.5, y); g.quadraticCurveTo(x - w * 0.9 + lean * 0.2, 256 - h * 0.6, x + lean, 256 - h); g.quadraticCurveTo(x + w + lean * 0.2, 256 - h * 0.5, x + w * 0.5, y); g.fill();
         }
     },
 };
@@ -242,7 +243,8 @@ class Grower {
 }
 
 const tones = (...c: string[]) => c.map(x => new THREE.Color(x));
-export type Species = 'oak' | 'birch' | 'spruce' | 'snowSpruce' | 'bareBirch' | 'palm' | 'snag';
+export type Species = 'oak' | 'birch' | 'spruce' | 'snowSpruce' | 'bareBirch' | 'palm' | 'snag'
+    | 'grass' | 'poppy' | 'bush' | 'fern' | 'agave' | 'cactus' | 'scrub' | 'juniper' | 'stalk';
 
 // Forks again and again. Bare it is the tree in winter; under leaves, what the fire leaves of it
 const branch = (g: Grower, from: V3, way: THREE.Vector3, long: number, r: number, deep: number, color: string, o: { cell?: Cell; snow?: boolean; tip?: Cell; tipSize?: number; sides?: number }) => {
@@ -304,6 +306,41 @@ const GROW: Record<Species, (g: Grower, far: boolean) => void> = {
         g.limb([[0, -2, 0], [0, 3, 0], [0.2, 4.8, 0], [lean * 0.4, 22, 1], [lean, 45 + rnd() * 9, 0]], [6.4, 4.6, 4.2, 3.2, 1.5], dark, { sides: 8 });
         for (let i = 0; i < 6; i++) { const t = i / 6, a = i * 2.4 + rnd(); branch(g, [lean * (0.3 + t * 0.6), 21 + t * 25, 0.5], new THREE.Vector3(Math.cos(a), 0.55 + t, Math.sin(a)).normalize(), 21 - 8 * t, 1.9 - 0.7 * t, 1, dark, { tip: 'twigs', tipSize: 14 }); }
     },
+
+    // ── What stands no higher than a man (Meadow.tsx). Any size: it comes out one unit tall ──
+    grass: g => {
+        const up: V3 = [0, 1, 0], c = new THREE.Color(), n = v3(up);
+        for (let i = 0; i < 3; i++) {
+            const a = i * 1.047 + 0.3, x = Math.cos(a) * 0.62, z = Math.sin(a) * 0.62, first = g.pos.length / 3;
+            for (const [s, t] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) g.vert(v3([x * s - z * t * 0.22, t, z * s + x * t * 0.22]), n, 'blades', (s + 1) / 2, 1 - t, c.setScalar(1.05 + 0.6 * t), i * 0.31, TWIG);
+            g.idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+        }
+    },
+    poppy: g => {
+        const { rnd } = g, white = new THREE.Color('#ffffff');
+        for (let i = 0; i < 4; i++) {
+            const a = i * 1.9 + rnd(), d = 0.12 + 0.3 * rnd(), top: V3 = [Math.cos(a) * d * 1.8, 0.7 + 0.3 * rnd(), Math.sin(a) * d * 1.8], r = 0.17 + rnd() * 0.05;
+            g.limb([[Math.cos(a) * d, 0, Math.sin(a) * d], top], [0.018, 0.012], '#2f4a1c', { sides: 3 });
+            const first = g.pos.length / 3, n = v3([0, 1, 0.15]).normalize(), tilt = 0.35;
+            for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.vert(v3([top[0] + x * r, top[1] - z * r * tilt, top[2] + z * r]), n, 'bloom', (x + 1) / 2, (z + 1) / 2, white, rnd(), TWIG);
+            g.idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+        }
+    },
+    bush: g => {
+        const { rnd } = g, leaves = tones('#5a9a3c', '#6aac48', '#4c8a36');
+        for (let i = 0; i < 4; i++) { const a = i * 1.57 + rnd(); branch(g, [0, 0, 0], new THREE.Vector3(Math.cos(a), 0.9, Math.sin(a)).normalize(), 6, 0.45, 1, '#5d4a37', { tip: 'twigs', tipSize: 5, sides: 4 }); }
+        for (let i = 0; i < 4; i++) { const a = i * 2.1 + rnd(), d = i ? 4.4 : 0; g.cloud([Math.cos(a) * d, (i ? 4 : 5.6), Math.sin(a) * d], [i ? 4.4 : 5, i ? 3.7 : 4.6, i ? 4.4 : 5], i ? 13 : 17, 5.4, 'oak', leaves, { from: 0, to: 11, core: 0.8 }); }
+    },
+    fern: g => { const { rnd } = g, t = tones('#4b9a46', '#3b8a44', '#66ab48'); for (let i = 0; i < 11; i++) g.bough([0, 0.2, 0], i * 0.571 + rnd() * 0.3, 7 + rnd() * 2.6, 4.2, 9 + rnd() * 2, 8 + rnd() * 3, 0.7, 'frond', t[i % 3], [0.6, 1.15], 3); },
+    agave: g => { const { rnd } = g; for (let i = 0; i < 17; i++) { const a = i * 2.4, up = 0.35 + 1.3 * (i / 17), l = 6.4 + rnd() * 1.6, h = Math.hypot(1, up); g.limb([[0, 0.3, 0], [Math.cos(a) * l * 0.5 / h, up * l * 0.42 / h, Math.sin(a) * l * 0.5 / h], [Math.cos(a) * l / h, up * l / h, Math.sin(a) * l / h]], [0.8, 0.85, 0.05], i % 3 ? '#8fae7a' : '#a5b983', { sides: 4 }); } },
+    cactus: g => {
+        const { rnd } = g, skin = '#6d9a55', arm = (y: number, a: number, h: number) => { const x = Math.cos(a), z = Math.sin(a); g.limb([[0, y, 0], [x * 3.6, y + 0.4, z * 3.6], [x * 4.4, y + 2, z * 4.4], [x * 4.5, y + h, z * 4.5], [x * 4.5, y + h + 1, z * 4.5]], [1.2, 1.35, 1.4, 1.3, 0.2], skin, { sides: 7 }); };
+        g.limb([[0, -1, 0], [0, 6, 0], [0, 17, 0], [0, 18.6, 0]], [1.9, 2.1, 1.9, 0.3], skin, { sides: 9 });
+        const a = rnd() * 6; arm(6.5, a, 6); arm(9, a + 2.7, 4.6);
+    },
+    scrub: g => { const { rnd } = g; for (let i = 0; i < 9; i++) { const a = i * 2.4 + rnd(); branch(g, [0, 0, 0], new THREE.Vector3(Math.cos(a), 0.55 + rnd() * 0.9, Math.sin(a)).normalize(), 6.5 + rnd() * 2, 0.34, 1, '#b0905e', { tip: 'twigs', tipSize: 6, sides: 4 }); } },
+    juniper: g => { const { rnd } = g; for (let i = 0; i < 26; i++) { const t = i / 26; g.bough([0, 0.4 + t * 3.4, 0], i * 2.4 + rnd() * 0.3, 7.6 - 4 * t, 5.4 - 2 * t, 3.4 + 2.6 * t, 3.2, 0.8, 'snowSpray', new THREE.Color(i % 2 ? '#4c7060' : '#56806a'), [0.55, 1.1], 2); } },
+    stalk: g => { const { rnd } = g; for (let i = 0; i < 6; i++) { const a = i * 2.4 + rnd(); branch(g, [Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8], new THREE.Vector3(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize(), 7 + rnd() * 4, 0.42, 1, '#4d423c', { tip: 'twigs', tipSize: 4, sides: 4 }); } },
 };
 function conifer(g: Grower, far: boolean, snow: boolean) {
     const { rnd } = g, tone = snow ? tones('#5b7f6d', '#66897a', '#4f7463') : tones('#2c6b38', '#347640', '#265f33'), cell: Cell = snow ? 'snowSpray' : 'spray', high = 74;
@@ -321,6 +358,14 @@ function conifer(g: Grower, far: boolean, snow: boolean) {
     for (let k = 0; k < 5; k++) g.bough([0, high - 5, 0], k * 1.26, 3.4, 4, 4.5, 3, 0.6, cell, tone[k % 3], [0.9, 1.25], 1);
     g.limb([[0, high - 5, 0], [0, high + 5, 0]], [0.8, 0.12], snow ? '#dfe9ec' : '#4f8a4c', { sides: 4, kind: CORE });
 }
+
+/** The low ones, one unit tall, so that the size of an instance is its height */
+export const sprig = (kind: Species, variant = 0): THREE.BufferGeometry => {
+    const p = plant(kind, variant), g = new THREE.BufferGeometry(), pos = p.pos.map(v => v / p.high);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(p.col, 3)); g.setAttribute('aFoil', new THREE.BufferAttribute(p.foil, 4)); g.setIndex(new THREE.BufferAttribute(p.idx, 1));
+    return g;
+};
 
 /** What grows on a map; the number is a tree's own */
 export const speciesOn = (map: MapType, n: number): Species =>

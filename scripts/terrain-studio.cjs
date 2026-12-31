@@ -33,6 +33,16 @@ const SHEETS = {
     for (let i = 0; i < 8; i++) { await S.wait(900); await S.shot('on fire', 565, 150, [0, 0.45, 1], 250, 34); } S.row();
     row(500, 330); D().plant('barrel', 532, 340); await S.wait(500); D().ignite(532, 340);
     for (let i = 0; i < 4; i++) { await S.wait(i ? 200 : 40); await S.shot('blast', 545, 330, [0, 0.35, 1], 190, 30); }`,
+  // Driven over, blown about and burnt; and the wash of a helicopter
+  grass: `
+    await S.home('the field'); D().setWeather('clear', 9999); D().flatten(); await S.wait(500);
+    await S.shot('untouched', 260, 280, [0, 0.35, 1], 120, 5);
+    D().spawn('WEST', 'TANK', 60, 270); D().spawn('WEST', 'SOLDIER', 60, 330);
+    await S.wait(7000); await S.shot('driven over', 140, 285, [-0.3, 0.5, 1], 230, 5); await S.shot('prints', 110, 272, [0, 0.8, 1], 90, 2); S.row();
+    D().plant('barrel', 430, 250); await S.wait(300); D().ignite(430, 250);
+    const from = performance.now(); while (performance.now() - from < 9000 && !D().fxStats.fireballs) await S.frame();
+    for (let i = 0; i < 3; i++) { await S.shot('blast', 430, 265, [0, 0.5, 1], 190, 5); await S.wait(110); }
+    D().spawn('WEST', 'HELICOPTER', 200, 180); await S.wait(1400); const u = D().roster().find(u => u.type === 'HELICOPTER'); await S.shot('wash', u.x, u.y, [0, 0.45, 1], 190, 10);`,
 };
 
 const page = async ({ plan, W, H, cols }) => {

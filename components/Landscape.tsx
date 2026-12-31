@@ -12,7 +12,7 @@ import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
 import { DEPTH } from './kit';
 import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
 import { GEO_BOULDER } from './flora';
-import { foliage, foliageShadow } from './Forest';
+import { TREAD, foliage, foliageShadow } from './Forest';
 import { Species, VARIANTS, plant } from './trees';
 
 // ── The land ────────────────────────────────────────────────────────────────
@@ -61,7 +61,37 @@ export const worldUV = (geo: THREE.BufferGeometry, ox = 0, oz = 0) => {
 
 // Rain on the land: it darkens, and where it is level the water stands in
 // puddles with the sky in them and rings on them. Dry land skips all of it.
-const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, plain: boolean) => {
+// Under it, what the war has done to it (Meadow.tsx): worn where they went, black where it burnt.
+const WORN: Record<MapType, [worn: string, much: number, burnt: string]> = {
+    [MapType.COUNTRYSIDE]: ['#5e4a28', 0.8, '#17130e'],
+    [MapType.URBAN]:       ['#4a4c50', 0.16, '#1c1c1e'],
+    [MapType.DESERT]:      ['#6e4520', 0.6, '#33251a'],
+    [MapType.ARCHIPELAGO]: ['#6f5f36', 0.72, '#17150f'],
+    [MapType.WINTER]:      ['#7f93a6', 0.72, '#3a362c'], // burnt snow is wet earth
+    [MapType.VOLCANO]:     ['#3f3632', 0.5, '#161211'],
+    [MapType.MOON]:        ['#5c5d63', 0.62, '#4a4b50'],
+};
+const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, plain: boolean, map: MapType) => {
+    const [worn, much, burnt] = WORN[map];
+    Object.assign(s.uniforms, { uTread: TREAD.uTread, uWorn: { value: new THREE.Vector4(...new THREE.Color(worn).toArray(), much) }, uBurnt: { value: new THREE.Color(burnt) } });
+    s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vField;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvField = (modelMatrix * vec4(position, 1.0)).xz / vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0);`);
+    s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vField; uniform sampler2D uTread; uniform vec4 uWorn; uniform vec3 uBurnt;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+            if (vField.x > 0.0 && vField.x < 1.0 && vField.y > 0.0 && vField.y < 1.0) {
+                vec4 tread = texture2D(uTread, vField);
+                float crumb = 0.55 + 1.3 * smoothstep(0.02, 0.3, dot(diffuseColor.rgb, vec3(0.4))); // the grain of the ground breaks up the edges
+                float worn = min(1.0, smoothstep(0.06, 0.9, tread.b) * crumb) * uWorn.a;
+                // Where a hull went, the prints of its links, across the way it was going
+                vec2 way = tread.rg * 2.0 - 1.0, at = vField * vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0);
+                float turn = floor(atan(way.y, way.x + 0.0001) * 2.5465 + 0.5) / 2.5465; // one of sixteen ways, or the prints swim
+                float link = dot(at, vec2(cos(turn), sin(turn))) / 2.3, blur = length(fwidth(at)) / 2.3;
+                worn *= 1.0 + smoothstep(0.55, 0.8, tread.b) * smoothstep(0.9, 0.3, blur) * 0.65 * (smoothstep(0.2, 0.5, abs(fract(link) - 0.5) * 2.0) - 0.6);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uWorn.rgb, clamp(worn, 0.0, 0.95));
+                diffuseColor.rgb = mix(diffuseColor.rgb, uBurnt, min(1.0, smoothstep(0.08, 0.75, tread.a * crumb)) * 0.88);
+            }`);
     s.uniforms.uWet = WET.uWet;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;');
     if (plain) {
@@ -123,7 +153,7 @@ export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMa
                 .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
                 .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint.rgb * (0.55 + 0.45 * smoothstep(0.0, 0.5, dot(diffuseColor.rgb, vec3(0.6)))), vTint.a);');
         }
-        soak(s, plain);
+        soak(s, plain, map);
     };
     m.customProgramCacheKey = () => `land-${tinted}-${plain}`;
     LAND_MATS.set(key, m);

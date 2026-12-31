@@ -68,6 +68,17 @@ const tools = () => {
     const seen = await t.snap(x, y, up, r), g = await t.snap(bare[0], bare[1], 0, 4), mean = [0, 1, 2].map(k => g.reduce((s, c) => s + c[k], 0) / g.length);
     return seen.filter(c => Math.abs(c[0] - mean[0]) + Math.abs(c[1] - mean[1]) + Math.abs(c[2] - mean[2]) > by).length / seen.length;
   };
+  // Looks at a spot from nearby: from [ahead, up, side] of it, that far away. look() gives the camera back
+  t.look = async (x, y, from, far = 60) => {
+    const cam = __ewCamObj, V = cam.position.constructor;
+    delete cam.updateMatrixWorld;
+    if (from) {
+      const eye = cam.clone(), k = far / Math.hypot(...from);
+      eye.position.set(x + from[0] * k, 3 + from[1] * k, y + from[2] * k); eye.near = 1; eye.updateProjectionMatrix(); eye.lookAt(new V(x, 3, y)); eye.updateMatrixWorld(true);
+      cam.updateMatrixWorld = function () { this.projectionMatrix.copy(eye.projectionMatrix); this.projectionMatrixInverse.copy(eye.projectionMatrixInverse); this.matrixWorld.copy(eye.matrixWorld); this.matrixWorldInverse.copy(eye.matrixWorld).invert(); };
+    }
+    await t.frame(); await t.frame();
+  };
   t.clear = async () => { await t.until(() => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); return !__ewDebug.roster().length; }, 9000); }; // a medic brings them back otherwise
 };
 

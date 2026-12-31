@@ -3,6 +3,7 @@
 ## Ground worth fighting over (December 2026)
 
 - **Trees that take part.** They were three green cones or a green ball on a stick. Now there are oaks, birches and spruces in the Countryside, palms on the Archipelago, spruces under snow and bare birches in Winter, and dead snags on the Volcano, each with limbs and leaves. They lean in the wind, the same wind that carries the fire. A shell beside one whips it aside and shakes leaves out of it, and so does a helicopter overhead. A tank pushes a tree over in the direction it drives, and a stump stays for the rest of the battle. Fire climbs from the root to the crown, eats the leaves and leaves the limbs, which glow for a while. The woods behind the field are made of the same trees.
+- **Ground that remembers.** Grass was 300 tufts nobody took notice of, a bush was a green ball. Now the Countryside has meadows with flowers and bushes, the Archipelago ferns, the Desert cacti, agaves and thorn, Winter straw and juniper sticking out of the snow, the Volcano burnt stalks. A tank lays it flat in the direction it drives and leaves the prints of its tracks, men only bend it, and it gets up again: soon where they walked, after a minute where a tank went. In snow and on the Moon every trail stays longer. A blast sends a ring through the grass and leaves the earth black, and so does a fire. Under a helicopter it lies down and shivers. None of it changes the rules: grass hides nobody.
 
 ## Units worth a closer look (December 2026)
 

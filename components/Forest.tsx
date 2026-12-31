@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Particle, TerrainObject, Unit, UnitType } from '../types';
-import { facingOf, getMoveClass } from '../constants';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, facingOf, getMoveClass } from '../constants';
 import type { Wind } from '../wildfire';
 import { burnAt } from './FireFx';
 import { MOOD } from './Weather';
@@ -28,6 +28,13 @@ import { CORE, LEAF, SHEET, VARIANTS, leafSheet, plant, speciesOn } from './tree
 
 /** Uniforms of whatever grows, here, behind the field and in the grass */
 export const AIR = { uTime: { value: 0 }, uBreeze: { value: new THREE.Vector4(1, 0, 0.3, 0) } };
+/** Where the field has been walked, driven and burnt on (Meadow.tsx writes it, the land reads it too),
+ *  the last blasts as rings that run through the grass, and who hangs over it */
+export const TREAD = {
+    uTread: { value: null as THREE.Texture | null },
+    uWaves: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 99, 0)) }, // where, how old, how hard
+    uChop: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },             // where, how low
+};
 
 const HEAD = /* glsl */`
 attribute vec4 aFoil; // bend, its own number, what it is, corner of the card
@@ -35,6 +42,9 @@ uniform float uTime;
 uniform vec4 uBreeze; // where to, how hard
 varying vec4 vFoil;   // what it is, its own number, how far the fire is here, how hot
 varying float vCut;
+#ifdef MEADOW
+uniform sampler2D uTread; uniform vec4 uWaves[4]; uniform vec4 uChop[3];
+#endif
 #ifdef FIELD
 attribute float aTree;
 uniform highp sampler2D uTrees;
@@ -60,10 +70,24 @@ vec3 grow(vec3 p, inout vec3 n) {
     float own = dot(stands.xz, vec2(0.021, 0.017)), front = 0.5 + 0.5 * sin(uTime * 0.9 - dot(stands.xz, uBreeze.xy) * 0.018);
     float swing = 0.3 * sin(uTime * 1.7 + own * 5.0) + 0.14 * sin(uTime * 2.9 + own * 9.0);
     vec2 lean = dir * uBreeze.z * (0.2 + 0.95 * front * front + 0.6 * swing) + vec2(-dir.y, dir.x) * uBreeze.z * 0.24 * sin(uTime * 1.3 + own * 7.0);
-    lean = (lean * 0.14 * (1.0 - step(0.01, fall)) + push) * high * aFoil.x;
+    float give = 0.14;
+    #ifdef MEADOW
+        high = 1.0; give = 0.42;
+        vec4 tread = textureLod(uTread, stands.xz / vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0), 0.0);
+        burn = tread.a;
+        vec2 bent = (tread.rg * 2.0 - 1.0) * tread.b * 0.9;
+        for (int i = 0; i < 4; i++) { vec2 d = stands.xz - uWaves[i].xy; float r = length(d), k = (r - uWaves[i].z * 210.0) / 17.0; bent += d / max(r, 1.0) * uWaves[i].w * exp(-k * k); }
+        for (int i = 0; i < 3; i++) { vec2 d = stands.xz - uChop[i].xy; float r = length(d); bent += d / max(r, 1.0) * uChop[i].z * smoothstep(74.0, 8.0, r) * (0.75 + 0.35 * sin(uTime * 26.0 - r * 0.35)); }
+        float size = max(length(instanceMatrix[1].xyz), 0.001);
+        push = (transpose(mat3(instanceMatrix)) * vec3(bent.x, 0.0, bent.y)).xz / size;
+        push *= min(1.0, 0.95 / max(length(push), 0.001));
+        q.y *= 1.0 - 0.8 * (aFoil.z > 0.4 ? smoothstep(0.5, 0.72, tread.b) : tread.b); // a man goes through a bush, a tank goes over it
+        if (aFoil.z < 0.4) q *= 1.0 - 0.7 * smoothstep(0.25, 0.9, burn);
+    #endif
+    lean = (lean * give * (1.0 - step(0.01, fall)) + push) * high * aFoil.x;
     q.xz += lean; q.y -= dot(lean, lean) / (high * 1.5);
     // And every leaf by itself
-    q += n * sin(uTime * (4.0 + 4.0 * aFoil.y) + aFoil.y * 40.0) * aFoil.w * step(0.8, aFoil.z) * (0.35 + 1.5 * uBreeze.z + min(2.5, length(push) * 9.0));
+    q += n * sin(uTime * (4.0 + 4.0 * aFoil.y) + aFoil.y * 40.0) * aFoil.w * step(0.8, aFoil.z) * (0.35 + 1.5 * uBreeze.z + min(2.5, length(push) * 9.0)) * min(1.0, high / 30.0);
     #ifdef FIELD
         float cut = high * 0.06;
         if (fall > 0.0 && q.y > cut) {
@@ -99,13 +123,14 @@ const FRAG_ALPHA = /* glsl */`
     diffuseColor.a *= 1.0 - eaten;
 `;
 
-/** What grows is painted with this. field: reads the state texture; plain: for a weak machine; solid: nothing is cut out of it (far trees) */
-export const foliage = (o: { field?: { value: THREE.Texture | null }; plain?: boolean; solid?: boolean } = {}) => {
+/** What grows is painted with this. field: reads the state texture; meadow: low, and it reads where it has been trodden on; plain: for a weak machine; solid: nothing is cut out of it (far trees) */
+export const foliage = (o: { field?: { value: THREE.Texture | null }; meadow?: boolean; plain?: boolean; solid?: boolean } = {}) => {
     const shared = { map: leafSheet(), vertexColors: true, alphaTest: o.solid ? 0 : 0.5, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide };
     const m = o.plain ? new THREE.MeshLambertMaterial(shared) : new THREE.MeshStandardMaterial({ ...shared, roughness: 0.92, alphaToCoverage: !o.solid });
     if (o.field) m.defines = { ...m.defines, FIELD: '' };
+    if (o.meadow) m.defines = { ...m.defines, MEADOW: '' };
     m.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, AIR); if (o.field) shader.uniforms.uTrees = o.field;
+        Object.assign(shader.uniforms, AIR, o.meadow && TREAD); if (o.field) shader.uniforms.uTrees = o.field;
         shader.vertexShader = HEAD + shader.vertexShader
             .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 grownAt = grow(position, objectNormal);')
             .replace('#include <begin_vertex>', 'vec3 transformed = grownAt;');
@@ -133,19 +158,20 @@ export const foliage = (o: { field?: { value: THREE.Texture | null }; plain?: bo
                     totalEmissiveRadiance += diffuseColor.rgb * isLeaf * 0.10; // light that comes through
                 }`);
     };
-    m.customProgramCacheKey = () => 'foliage' + !!o.field + !!o.plain + !!o.solid;
+    m.customProgramCacheKey = () => 'foliage' + !!o.field + !!o.meadow + !!o.plain + !!o.solid;
     return m;
 };
 /** three asks this one for the shadow, and copies the leaves' holes over itself */
-export const foliageShadow = (field?: { value: THREE.Texture | null }) => {
+export const foliageShadow = (field?: { value: THREE.Texture | null }, meadow = false) => {
     const m = new THREE.MeshDepthMaterial();
+    if (meadow) m.defines = { ...m.defines, MEADOW: '' };
     if (field) m.defines = { ...m.defines, FIELD: '' };
     m.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, AIR); if (field) shader.uniforms.uTrees = field;
+        Object.assign(shader.uniforms, AIR, meadow && TREAD); if (field) shader.uniforms.uTrees = field;
         shader.vertexShader = HEAD + shader.vertexShader.replace('#include <begin_vertex>', 'vec3 upward = vec3(0.0, 1.0, 0.0);\nvec3 transformed = grow(position, upward);');
         shader.fragmentShader = FRAG_HEAD + shader.fragmentShader.replace('#include <alphatest_fragment>', FRAG_ALPHA + '#include <alphatest_fragment>');
     };
-    m.customProgramCacheKey = () => 'foliageShadow' + !!field;
+    m.customProgramCacheKey = () => 'foliageShadow' + !!field + meadow;
     m.dispose = () => {};
     return m;
 };
@@ -204,7 +230,7 @@ export const Forest = ({ terrain, units, particles, mapType, windRef, lift, fx }
     const made = useMemo(() => {
         const field = { value: null as THREE.Texture | null };
         const single = new THREE.PlaneGeometry(1, 0.8), uv = single.getAttribute('uv');
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.25, (2 + uv.getY(i)) / 3); // the cell 'single'
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.25, (2 + uv.getY(i)) / 4); // the cell 'single'
         return { field, material: foliage({ field, plain: fx === 'low' }), shadow: foliageShadow(field), single };
     }, [fx]);
     const wood = useMemo(() => ({ trees: new Map<string, Tree>(), list: [] as Tree[], state: null as Float32Array | null, tex: null as THREE.DataTexture | null, n: 0, heard: new Set<string>(), leaves: [] as LooseLeaf[], next: 0, first: true }), [mapType]); // eslint-disable-line react-hooks/exhaustive-deps

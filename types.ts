@@ -243,7 +243,6 @@ export interface Particle {
   targetPos?: Vector2D; // A bolt from `position` to here, from the height `alt` to `altTo` (Arc in GameScene.tsx)
   altTo?: number;
   isGroundDecal?: boolean;
-  isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)

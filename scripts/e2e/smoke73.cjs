@@ -4,6 +4,8 @@
  *   - Trees were three cones that never stirred. Run over, one lay there in the same
  *     tick, in a direction of its own, and vanished twelve seconds later; burning it
  *     turned brown, burnt out it turned grey and kept every leaf.
+ *   - Grass and bushes were there for nobody: a tank drove through them and they stood
+ *     as before, and what it left on the ground was gone six seconds later.
  */
 const field = require('./field.cjs');
 
@@ -69,7 +71,66 @@ field({
     __ewDebug.flatten();
     return out;
   },
+  grass: async ({ until, wait, look, snap, differs, covered, frame, skip, men, clear }) => {
+    const out = {}, meadow = __ewScene.getObjectByName('meadow'), { treadAt, waves } = meadow.userData, SIDE = [0, 0.5, 1];
+    const tufts = () => { const m = meadow.getObjectByName('grass'), a = m.instanceMatrix.array; return Array.from({ length: m.count }, (_, i) => ({ x: a[i * 16 + 12], y: a[i * 16 + 14], tall: Math.hypot(a[i * 16 + 4], a[i * 16 + 5], a[i * 16 + 6]) })); };
+    const first = async (x0, x1, y0, y1) => tufts().filter(o => o.x > x0 && o.x < x1 && o.y > y0 && o.y < y1 && o.tall > 5.6)[0];
+    // It is sown once: the list of what stands on the field is a new one whenever a bridge falls,
+    // and with it the grass must not come up somewhere else. flatten() makes a new list each time
+    const sown = () => meadow.getObjectByName('grass').instanceMatrix.version;
+    await clear(); __ewDebug.flatten(); __ewDebug.wind(0, 0); __ewDebug.setWeather('clear', 900); await wait(300); await skip(1);
+    const was = sown(); __ewDebug.flatten(); await skip(1); await wait(100); out.again = sown() - was; out.grows = tufts().length;
+
+    // A hull lays it flat, the way it goes, and leaves a trail in the snow
+    out.trod = {};
+    for (const team of ['WEST', 'EAST']) {
+      const f = out.trod[team] = {}, s = team === 'WEST' ? 1 : -1, o = await first(...(team === 'WEST' ? [200, 320, 180, 400] : [480, 600, 180, 400]));
+      await look(o.x, o.y, SIDE); const up = async () => { const p = await snap(o.x, o.y, o.tall * 0.5, 0.9); return p.filter(c => c[0] - c[2] > 22).length / p.length; }; // straw is yellow, snow and what is pressed into it are not
+      let bit = null; // of its track, where nothing stands
+      const trail = ([d, w]) => covered(o.x - s * d, o.y + w, 0, 2, [o.x - s * d, o.y + 24], 24);
+      f.stood = await up(); f.fresh = 1;
+      for (const d of [8, 13, 18, 23]) for (const w of [7, -7]) { const v = await trail([d, w]); if (v < f.fresh) { f.fresh = v; bit = [d, w]; } }
+      f.clean = treadAt(o.x, o.y).flat;
+      __ewDebug.stance(team, 'advance'); __ewDebug.spawn(team, 'TANK', o.x - s * 34, o.y);
+      for (let i = 0; i < 80 && !(men(team, 'TANK')[0]?.x * s > (o.x + s * 34) * s); i++) await skip(6);
+      const at = men(team, 'TANK')[0], t = treadAt(o.x, o.y); f.flat = t.flat; f.way = t.x * s;
+      __ewDebug.shove(at.id, 400 - s * 340, 60); await skip(1); await clear(); await skip(120);
+      f.stands = await up();
+      f.trail = await trail(bit ?? [8, 7]);
+    }
+
+    // Men only bend it
+    __ewDebug.stance('WEST', 'advance'); __ewDebug.spawn('WEST', 'SNIPER', 330, 420);
+    for (let i = 0; i < 40; i++) await skip(6);
+    const m = men('WEST')[0]; out.man = Math.max(...[-4, -2, 0, 2, 4].map(d => treadAt(m.x - 9, m.y + d).flat)); await clear();
+
+    // A blast goes through it as a wave, and burns what is close
+    const o = await first(420, 470, 200, 400); await look(o.x, o.y, SIDE); await skip(1);
+    const calm = await snap(o.x, o.y, o.tall * 0.6, 2.5); await wait(300); out.calm = differs(await snap(o.x, o.y, o.tall * 0.6, 2.5), calm, 45);
+    __ewDebug.plant('barrel', o.x - 46, o.y - 8); await skip(1); __ewDebug.ignite(o.x - 46, o.y - 8);
+    out.sent = 0; await until(() => { for (const w of waves) if (Math.hypot(w.x - o.x + 46, w.y - o.y + 8) < 3) out.sent = Math.max(out.sent, w.w); return out.sent > 0.2; }, 9000);
+    // It passes in two pictures of a slow machine, so one is held against the tuft
+    out.wave = 0; for (let i = 0; i < 8; i++) { waves[0].set(o.x - 40, o.y, 0.1 + i * 0.012, 1); out.wave = Math.max(out.wave, differs(await snap(o.x, o.y, o.tall * 0.6, 2.5), calm, 45)); }
+    out.burnt = treadAt(o.x - 46, o.y - 8).burnt; out.far = treadAt(o.x + 40, o.y).burnt;
+    for (let i = 0; i < 12; i++) await skip(100); await look(o.x - 46, o.y - 8, SIDE);
+    out.black = await covered(o.x - 46, o.y - 1, 0, 2, [o.x - 46, o.y + 34], 90);
+    await look();
+    return out;
+  },
 }, {
+  grass: (g, check) => {
+    check(g.grows > 200 && g.again === 0, `the grass is sown again in the middle of a battle: ${g.grows} tufts, ${g.again} times`);
+    for (const team of ['WEST', 'EAST']) {
+      const f = g.trod[team];
+      check(f.stood > 0.3 && f.clean === 0, `no fresh tuft of grass to drive over for ${team}: ${JSON.stringify(f)}`);
+      check(f.flat > 0.5 && f.way > 0.7, `${team}'s tank does not lay the grass down the way it goes: ${JSON.stringify(f)}`);
+      check(f.stands < 0.12, `the grass stands where ${team}'s tank went: ${f.stands}`);
+      check(f.trail > f.fresh + 0.4, `${team}'s tank leaves no trail: ${f.trail}, and ${f.fresh} before it came`);
+    }
+    check(g.man > 0.25 && g.man < 0.62, `a man treads as hard as a tank, or not at all: ${g.man}`);
+    check(g.sent > 0.2 && g.calm < 0.2 && g.wave > g.calm + 0.18, `no wave runs through the grass after a blast: ${g.sent}; ${g.calm} before, ${g.wave}`);
+    check(g.burnt > 0.7 && g.far < 0.05 && g.black > 0.6, `a blast does not blacken the ground, or all of it: ${g.burnt}, ${g.far}, ${g.black}`);
+  },
   tree: (t, check) => {
     check(t.standing[0] === t.standing[1] && t.standing[0] > 5, `${t.standing[1]} trees in the rules, ${t.standing[0]} in the picture`);
     check(t.crown > 0.5 && t.bare < 0.05, `there is no crown to see: ${t.crown}, and ${t.bare} without a tree`);

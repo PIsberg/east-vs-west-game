@@ -6434,20 +6434,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
         }
 
-        // Faint tread marks: throttled per vehicle and globally capped so the
-        // ground never fills up with them
         if (isVehicle && (Math.abs(moveX) > 0.05 || Math.abs(moveY) > 0.05)) {
-          const stagger = (unit.id.charCodeAt(1) || 0) * 7;
-          if ((tickCountRef.current + stagger) % 28 === 0 &&
-              particlesRef.current.reduce((n, pp) => n + (pp.isSkid ? 1 : 0), 0) < 60) {
-            particlesRef.current.push({
-              id: generateId(),
-              position: { x: unit.position.x, y: unit.position.y },
-              life: 420, color: '#1c1917', size: unit.width * 0.5,
-              isSkid: true, rot: Math.atan2(moveY, moveX),
-            });
-          }
-
           // Heavy wheels crush crates and set off barrels
           if (isSearchTick(unit)) {
             terrainRef.current.forEach(p => {

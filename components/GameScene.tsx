@@ -16,6 +16,7 @@ import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER } from './flora';
 import { Forest } from './Forest';
+import { Meadow } from './Meadow';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
@@ -1463,7 +1464,7 @@ const Projectile3D = ({ proj }: { proj: Projectile }) => {
 // updated imperatively in useFrame. Special cases (beams, text, decals, missiles)
 // stay as individual components — they are rare.
 
-const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isSatchel || p.isCorpse || p.downed || p.isShockwave || p.isSkid);
+const isSpecialParticle = (p: Particle) => !!(p.isFireball || p.targetPos || p.text || p.isGroundDecal || p.isBolt || p.isMeteor || p.isSatchel || p.isCorpse || p.downed || p.isShockwave);
 
 // Light thrown on the ground by something far too bright, painted instead of
 // lit. No real light may come and go during a battle: three.js builds the number
@@ -1548,7 +1549,7 @@ const LightningBolt = ({ p }: { p: Particle }) => {
 // ── Instanced alpha ───────────────────────────────────────────────────────────
 // Three has no per-instance opacity, so alpha comes in as an instanced
 // attribute the shader multiplies into the fragment. Used by the ground flats
-// (scorch decals, crater rims, tread marks), the unit overlays and particles.
+// (scorch decals, crater rims), the unit overlays and particles.
 // NOTE: every patch here composes onto whatever onBeforeCompile is already set
 // (see withBillboard) — assigning it outright would silently drop the others.
 const withInstanceAlpha = <T extends THREE.Material>(mat: T): T => {
@@ -1640,9 +1641,7 @@ const INST_PARTICLE_MAT = withBillboard(withCrosses(withInstanceAlpha(new THREE.
 const MAX_FLATS = 220;
 const GEO_FLAT_DISC = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const GEO_FLAT_RIM = new THREE.TorusGeometry(1, 0.098, 6, 24).rotateX(-Math.PI / 2);
-const GEO_FLAT_STRIP = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const MAT_FLAT_LIT = withInstanceAlpha(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1 }));
-const MAT_FLAT_UNLIT = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
 // Scorch discs get the soft puff as an alpha ramp so they melt into the ground
 // instead of stamping a hard-edged coloured ellipse on it (an ember-orange
 // scorch used to read as a plastic disc lying in the grass). Built lazily —
@@ -1662,20 +1661,17 @@ const useAlphaGeometry = (base: THREE.BufferGeometry, max: number) => useMemo(()
 const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
     const discRef = useRef<THREE.InstancedMesh>(null!);
     const rimRef = useRef<THREE.InstancedMesh>(null!);
-    const stripRef = useRef<THREE.InstancedMesh>(null!);
     const discGeo = useAlphaGeometry(GEO_FLAT_DISC, MAX_FLATS);
     const rimGeo = useAlphaGeometry(GEO_FLAT_RIM, MAX_FLATS);
-    const stripGeo = useAlphaGeometry(GEO_FLAT_STRIP, MAX_FLATS);
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const col = useMemo(() => new THREE.Color(), []);
 
     useFrame(() => {
-        const disc = discRef.current, rim = rimRef.current, strip = stripRef.current;
-        if (!disc || !rim || !strip) return;
+        const disc = discRef.current, rim = rimRef.current;
+        if (!disc || !rim) return;
         const discA = disc.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
         const rimA = rim.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
-        const stripA = strip.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
-        let d = 0, r = 0, s = 0;
+        let d = 0, r = 0;
 
         const put = (mesh: THREE.InstancedMesh, i: number, color: string, alpha: number, attr: THREE.InstancedBufferAttribute) => {
             dummy.updateMatrix();
@@ -1685,7 +1681,7 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
         };
 
         for (const p of particles) {
-            if (!p.isGroundDecal && !p.isSkid) continue;
+            if (!p.isGroundDecal) continue;
             // A flat disc on a curved slope cuts into it, so steep ground holds
             // the mark a little clear
             const tilt = seat(p.position.x, p.position.y);
@@ -1714,26 +1710,10 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
                         put(rim, r++, '#44403c', alpha * 0.8, rimA);
                     }
                 }
-            } else {
-                const alpha = Math.min(0.14, p.life / 2800);
-                for (const side of [-1, 1]) {
-                    if (s >= MAX_FLATS) break;
-                    const rot = p.rot ?? 0;
-                    const off = side * p.size * 0.34;
-                    dummy.position.set(
-                        p.position.x - Math.sin(-rot) * off,
-                        gy + 0.15,
-                        p.position.y + Math.cos(-rot) * off,
-                    );
-                    dummy.rotation.set(0, -rot, 0);
-                    dummy.quaternion.premultiply(tilt);
-                    dummy.scale.set(p.size * 1.8, 1, p.size * 0.22);
-                    put(strip, s++, p.color, alpha, stripA);
-                }
             }
         }
 
-        for (const [mesh, count, attr] of [[disc, d, discA], [rim, r, rimA], [strip, s, stripA]] as const) {
+        for (const [mesh, count, attr] of [[disc, d, discA], [rim, r, rimA]] as const) {
             mesh.count = count;
             mesh.instanceMatrix.needsUpdate = true;
             if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -1745,7 +1725,6 @@ const InstancedDecals = ({ particles }: { particles: Particle[] }) => {
         <>
             <instancedMesh ref={discRef} args={[discGeo, discMaterial(), MAX_FLATS]} frustumCulled={false} receiveShadow />
             <instancedMesh ref={rimRef} args={[rimGeo, MAT_FLAT_LIT, MAX_FLATS]} frustumCulled={false} receiveShadow />
-            <instancedMesh ref={stripRef} args={[stripGeo, MAT_FLAT_UNLIT, MAX_FLATS]} frustumCulled={false} />
         </>
     );
 };
@@ -2312,7 +2291,7 @@ const Particle3D = ({ p }: { p: Particle }) => {
     // Tread marks and scorch decals are drawn by <InstancedDecals>: they are the
     // highest-count objects in a battle and cost a draw call (plus a fresh
     // geometry and material on every mount) as loose meshes.
-    if (p.isSkid || p.isGroundDecal) return null;
+    if (p.isGroundDecal) return null;
 
     return (
         <mesh position={[p.position.x, 10 + (30 - p.life), p.position.y]}>
@@ -3281,165 +3260,6 @@ const UrbanRoadMarkings = React.memo(({ mapType }: { mapType: MapType }) => {
     );
 });
 
-// A tuft of blades on an alpha-cut billboard. Two crossed quads read as a 3D
-// clump from any angle for two triangles each; the old cone geometry read as a
-// scattering of little green pyramids at close zoom.
-const grassTuftTexture = (() => {
-    let tex: THREE.CanvasTexture | null | undefined;
-    return (): THREE.CanvasTexture | null => {
-        if (tex !== undefined) return tex;
-        tex = null;
-        if (typeof document !== 'undefined') {
-            const W = 64, H = 64;
-            const cv = document.createElement('canvas');
-            cv.width = W; cv.height = H;
-            const ctx = cv.getContext('2d');
-            if (ctx) {
-                const rnd = lcg(31337);
-                ctx.clearRect(0, 0, W, H);
-                // Blades fan out from the base; each is a tapered quadratic sliver
-                for (let i = 0; i < 9; i++) {
-                    const baseX = W * (0.2 + rnd() * 0.6);
-                    const tipX = baseX + (rnd() - 0.5) * W * 0.5;
-                    const tipY = H * (0.06 + rnd() * 0.42);
-                    const wBase = 1.6 + rnd() * 2.2;
-
-                    ctx.beginPath();
-                    ctx.moveTo(baseX - wBase, H);
-                    ctx.quadraticCurveTo(baseX - wBase * 0.6, (H + tipY) / 2, tipX, tipY);
-                    ctx.quadraticCurveTo(baseX + wBase * 0.6, (H + tipY) / 2, baseX + wBase, H);
-                    ctx.closePath();
-                    // Greyscale: the per-instance colour supplies the hue, so
-                    // the texture only carries shading (dark root, bright tip)
-                    const v = 150 + Math.floor(rnd() * 40);
-                    const g = ctx.createLinearGradient(0, H, 0, tipY);
-                    g.addColorStop(0, `rgb(${Math.round(v * 0.5)},${Math.round(v * 0.5)},${Math.round(v * 0.5)})`);
-                    g.addColorStop(1, `rgb(${Math.min(255, Math.round(v * 1.5))},${Math.min(255, Math.round(v * 1.5))},${Math.min(255, Math.round(v * 1.5))})`);
-                    ctx.fillStyle = g;
-                    ctx.fill();
-                }
-                tex = new THREE.CanvasTexture(cv);
-                tex.colorSpace = THREE.SRGBColorSpace;
-                tex.anisotropy = 4;
-            }
-        }
-        return tex;
-    };
-})();
-const GEO_GRASS_TUFT = (() => {
-    const a = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-    const b = a.clone().rotateY(Math.PI / 2);
-    return mergeBufferGeometries([a, b]) ?? a;
-})();
-const MAT_GRASS_TUFT = new THREE.MeshStandardMaterial({
-    map: grassTuftTexture(), transparent: true, alphaTest: 0.42, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1,
-});
-
-// Static instanced ground scatter: grass tufts (countryside) / dry shrubs (desert)
-const GroundScatter = React.memo(({ mapType, terrain }: { mapType: MapType, terrain: TerrainObject[] }) => {
-    const grassRef = useRef<THREE.InstancedMesh>(null!);
-    const bushRef = useRef<THREE.InstancedMesh>(null!);
-    const active = mapType !== MapType.URBAN; // city streets stay bare
-
-    // Per-map planting: a handful of tones so the field mottles like real ground
-    // instead of reading as one flat slab, plus low bushes for silhouette depth.
-    // Kept muted and low so units still pop against it.
-    const plan = useMemo(() => {
-        if (mapType === MapType.DESERT)
-            return { tufts: 170, bushes: 16, grassTones: ['#a16207', '#ca8a04', '#854d0e'], bushTone: '#6b4310' };
-        if (mapType === MapType.ARCHIPELAGO)
-            return { tufts: 300, bushes: 28, grassTones: ['#2f8a4a', '#3d9c55', '#4fa85a'], bushTone: '#1f6b3a' };
-        if (mapType === MapType.MOON) // pebbles
-            return { tufts: 0, bushes: 90, grassTones: ['#8b8c91'], bushTone: '#85868b' };
-        if (mapType === MapType.VOLCANO) // a few burnt stalks, and cinders
-            return { tufts: 60, bushes: 34, grassTones: ['#5b4a3c', '#463a33', '#6b5644'], bushTone: '#2a2423' };
-        if (mapType === MapType.WINTER) // dead straw and frost poking through the snow
-            return { tufts: 140, bushes: 16, grassTones: ['#9c9270', '#a8b3bc', '#c3ccd3'], bushTone: '#44554d' };
-        // COUNTRYSIDE — a shade lighter than the turf texture so tufts read as
-        // grass catching the light, not as dark spikes
-        return { tufts: 300, bushes: 28, grassTones: ['#4c8a28', '#5a9a36', '#6aa63e'], bushTone: '#2f6b1e' };
-    }, [mapType]);
-
-    useEffect(() => {
-        if (!active) return;
-        const rand = (i: number, salt: number) => {
-            const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
-            return v - Math.floor(v);
-        };
-        const dummy = new THREE.Object3D();
-        const col = new THREE.Color();
-
-        // Nothing grows in the river. Reject any planting that lands on a water
-        // channel or a bridge deck (bridges span the water). Resampling keeps the
-        // density up right to the bank instead of leaving a bald strip.
-        const blockers = terrain
-            .filter(t => t.type === 'river' || t.type === 'bed' || t.type === 'bridge')
-            .map(t => ({ x: t.x, y: t.y, hw: (t.width || 40) / 2, hh: (t.height || 22) / 2 }));
-        const rail = terrain.find(t => t.type === 'rail')?.rail;
-        const inWater = (x: number, z: number, margin: number) =>
-            (!!rail && Math.abs(x - railX(rail, z)) < 12 + margin) ||
-            blockers.some(b => Math.abs(x - b.x) < b.hw + margin && Math.abs(z - b.y) < b.hh + margin);
-
-        // Grass tufts — dense, colour-varied, some blades standing taller than others
-        if (grassRef.current) {
-            const tones = plan.grassTones.map(c => new THREE.Color(c));
-            for (let i = 0; i < plan.tufts; i++) {
-                let x = 0, z = 0;
-                for (let tries = 0; tries < 5; tries++) {
-                    x = 20 + rand(i, tries === 0 ? 1 : 20 + tries) * (CANVAS_WIDTH - 40);
-                    z = HORIZON_Y + 16 + rand(i, tries === 0 ? 2 : 40 + tries) * (CANVAS_HEIGHT - HORIZON_Y - 32);
-                    if (!inWater(x, z, 8)) break;
-                }
-                // The tuft geometry stands ON its origin (base at y=0), so the
-                // instance sits on the ground and scale y IS its height
-                const s = inWater(x, z, 8) ? 0 : 3.2 + rand(i, 3) * 3.4; // still wet after retries → hide
-                dummy.position.set(x, lift(x, z), z);
-                dummy.scale.set(s, s * (1.05 + rand(i, 5) * 0.5), s);
-                dummy.rotation.set(0, rand(i, 4) * Math.PI * 2, 0);
-                dummy.updateMatrix();
-                grassRef.current.setMatrixAt(i, dummy.matrix);
-                grassRef.current.setColorAt(i, tones[Math.floor(rand(i, 6) * tones.length) % tones.length]);
-            }
-            grassRef.current.instanceMatrix.needsUpdate = true;
-            if (grassRef.current.instanceColor) grassRef.current.instanceColor.needsUpdate = true;
-        }
-
-        // Low bushes — faceted green mounds that break the horizon of the field
-        // (distinct from the grey rock props by their colour).
-        if (bushRef.current) {
-            const base = new THREE.Color(plan.bushTone);
-            for (let i = 0; i < plan.bushes; i++) {
-                let x = 0, z = 0;
-                for (let tries = 0; tries < 5; tries++) {
-                    x = 30 + rand(i, tries === 0 ? 11 : 50 + tries) * (CANVAS_WIDTH - 60);
-                    z = HORIZON_Y + 22 + rand(i, tries === 0 ? 12 : 70 + tries) * (CANVAS_HEIGHT - HORIZON_Y - 44);
-                    if (!inWater(x, z, 16)) break;
-                }
-                const s = inWater(x, z, 16) ? 0 : (3.5 + rand(i, 13) * 3.5) * (mapType === MapType.MOON ? 0.36 : 1); // still wet after retries → hide
-                dummy.position.set(x, s * 0.55 + lift(x, z), z);
-                dummy.scale.set(s * 1.3, s, s * 1.3);
-                dummy.rotation.set(0, rand(i, 14) * Math.PI * 2, 0);
-                dummy.updateMatrix();
-                bushRef.current.setMatrixAt(i, dummy.matrix);
-                bushRef.current.setColorAt(i, col.copy(base).offsetHSL(0, 0, (rand(i, 15) - 0.5) * 0.12));
-            }
-            bushRef.current.instanceMatrix.needsUpdate = true;
-            if (bushRef.current.instanceColor) bushRef.current.instanceColor.needsUpdate = true;
-        }
-    }, [mapType, active, plan, terrain]);
-
-    if (!active) return null;
-    return (
-        <group>
-            <instancedMesh ref={grassRef} args={[GEO_GRASS_TUFT, MAT_GRASS_TUFT, plan.tufts]} frustumCulled={false} />
-            <instancedMesh ref={bushRef} args={[undefined as any, undefined as any, plan.bushes]} frustumCulled={false}>
-                <dodecahedronGeometry args={[1, 0]} />
-                <meshStandardMaterial roughness={1} flatShading />
-            </instancedMesh>
-        </group>
-    );
-});
-
 const GROUND_SIZE = 9000; // far larger than the field: the edge used to show as a hard horizon line once the haze thinned
 const GroundPlane = React.memo(({ onCanvasClick, targetingInfo, mapType }: { onCanvasClick: (x: number, y: number) => void, targetingInfo: { team: Team, type: UnitType } | null, mapType: MapType }) => {
     // The archipelago's ground ends at the coast; everywhere else it runs on
@@ -3797,7 +3617,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             <ShakeRig shake={shake}>
               <SceneryLayer>
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />
-                <GroundScatter mapType={mapType} terrain={terrain} />
+                <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
                 {/* Dirt roads leading up to each bridge */}
