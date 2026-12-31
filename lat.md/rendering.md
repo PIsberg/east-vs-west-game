@@ -139,6 +139,14 @@ nothing of it re-renders: `useFrame` asks the terrain object. smoke74 watches th
 Rounds that the [[movement#Movement model]]'s cover soaks take chips off, blasts knock pieces out,
 and one a boss drives over leaves a heap. smoke73 watches them.
 
+## Crates and barrels
+
+`components/Stores.tsx` draws them as loose pieces with something inside, and `burst` throws those about when the rules call a prop broken.
+
+A barrel's fuse shows for the moment [[game-loop#Chain reactions]] gives it, then its drum goes up
+in flames and lies burst where it rolled to. The rules forget debris after twelve seconds, the
+picture does not. smoke75 watches them.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

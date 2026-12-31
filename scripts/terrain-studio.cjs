@@ -69,6 +69,18 @@ const SHEETS = {
     for (const ms of [350, 2500]) { await S.wait(ms); await S.shot('a blast', bx, by, [0.5, 0.5, 1], 70, 6); }
     const [lx, ly] = spots[1]; D().stance('WEST', 'advance'); D().spawn('WEST', 'LEVIATHAN', lx - 60, ly); for (let i = 0; i < 90 && yard().stones.has(all[1]); i++) await S.wait(100);
     for (const u of D().roster()) D().shove(u.id, 40, 420); for (const ms of [150, 2000]) { await S.wait(ms); await S.shot('driven over', lx, ly, [0.4, 0.6, 1], 95, 5); }`,
+  // Crates and a fuel dump, driven over, blown up, and what is left
+  stores: `
+    D().flatten(); D().setWeather('clear', 9999); D().stance('WEST', 'advance'); D().stance('EAST', 'hold');
+    for (let i = 0; i < 4; i++) D().plant('crate', 180 + i * 40, 250 + (i % 2) * 6);
+    for (const [x, y] of [[-11, -8], [11, -9], [-10, 10], [12, 9]]) D().plant('barrel', 420 + x, 300 + y); D().plant('crate', 392, 300);
+    await S.wait(600); await S.shot('crates', 200, 252, [0.2, 0.5, 1], 90, 5); await S.shot('dump', 415, 300, [-0.2, 0.55, 1], 95, 5);
+    D().spawn('WEST', 'TANK', 150, 252); await S.wait(300); const id = D().roster()[0].id;
+    for (const x of [172, 212]) { D().shove(id, x, 252); for (let i = 0; i < 40 && D().solids().filter(o => o.type === 'crate' && Math.abs(o.x - x - 8) < 3).length; i++) await S.wait(30); await S.wait(120); await S.shot('run over', x + 5, 250, [0.2, 0.55, 1], 120, 6); }
+    await S.wait(1800); D().shove(id, 40, 420); await S.wait(300); await S.shot('left', 200, 252, [0.2, 0.7, 1], 90, 3); S.row();
+    let n = D().fxStats.fireballs; D().ignite(409, 292); for (let i = 0; i < 300 && D().fxStats.fireballs === n; i++) await S.wait(15);
+    for (const ms of [200, 500, 5000]) { await S.wait(ms); await S.shot('dump ' + ms, 410, 300, [-0.2, 0.55, 1], 150, ms > 1000 ? 4 : 20); }
+    const h = __ewScene.getObjectByName('stores').userData.store.bits.husk.filter(o => o.mode === 3)[0]; if (h) { await S.shot('husk', h.pos.x, h.pos.z, [0.4, 0.5, 1], 45, 4); D().shove(id, h.pos.x - 10, h.pos.z); await S.wait(500); D().shove(id, 40, 420); await S.wait(300); await S.shot('squashed', h.pos.x, h.pos.z, [0.4, 0.7, 1], 45, 2); }`,
   // --map=URBAN: a shell in the street, and the giant tank straight through
   city: `
     D().setWeather('clear', 9999); const L = __ewScene.getObjectByName('houses').userData.houses.filter(b => !b.t.occupiable);

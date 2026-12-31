@@ -16,6 +16,7 @@ import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { lcg } from './groundTexture';
 import { Forest } from './Forest';
 import { Rocks, naturalArch } from './Rocks';
+import { Stores } from './Stores';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
 import { houseOf, Houses, type Rifleman } from './Houses';
@@ -364,18 +365,6 @@ const FogOverlay = ({ grid }: { grid: Uint8Array }) => {
 
 // -- Assets & Materials --
 
-// Cached standard materials keyed by color/emissive — safe to share since
-// props never animate their materials (burning flicker swaps cache entries)
-const MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
-const stdMat = (color: string, emissive = '#000000') => {
-    const key = `${color}|${emissive}`;
-    let m = MAT_CACHE.get(key);
-    if (!m) {
-        m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: 1.4 });
-        MAT_CACHE.set(key, m);
-    }
-    return m;
-};
 
 const ClickableGroup = ({ onCanvasClick, children, ...props }: any) => {
     return (
@@ -2406,64 +2395,6 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
         );
     }
 
-    if (item.type === 'crate' || item.type === 'barrel') {
-        const s = item.size;
-        const seed = Math.abs((item.x * 7919) ^ (item.y * 104729));
-        const yaw = (seed % 628) / 100;
-
-        if (item.state === 'broken') {
-            return item.type === 'crate' ? (
-                // Splintered planks left where the crate stood
-                <group position={[item.x, 0.3, item.y]} rotation={[0, yaw, 0]}>
-                    {([[-s * 0.4, 0.25], [s * 0.3, -0.5], [0, 1.1]] as const).map(([ox, r], i) => (
-                        <mesh key={i} position={[ox, 0.2, (i - 1) * s * 0.3]} rotation={[0, r, 0]}>
-                            <boxGeometry args={[s * 1.4, 0.5, s * 0.32]} />
-                            <meshStandardMaterial color="#5c4326" roughness={1} />
-                        </mesh>
-                    ))}
-                </group>
-            ) : (
-                // Burst barrel: charred shell tipped over on a scorch ring
-                <group position={[item.x, 0.3, item.y]}>
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.15, 0]}>
-                        <circleGeometry args={[s * 1.2, 12]} />
-                        <meshBasicMaterial color="#1c1917" transparent opacity={0.45} depthWrite={false} />
-                    </mesh>
-                    <mesh position={[s * 0.4, s * 0.35, 0]} rotation={[0.4, yaw, 1.3]}>
-                        <cylinderGeometry args={[s * 0.42, s * 0.42, s * 1.05, 8]} />
-                        <meshStandardMaterial color="#450a0a" roughness={1} />
-                    </mesh>
-                </group>
-            );
-        }
-
-        return item.type === 'crate' ? (
-            <group position={[item.x, 0, item.y]} rotation={[0, yaw, 0]}>
-                <mesh position={[0, s * 0.5, 0]} castShadow>
-                    <boxGeometry args={[s, s, s]} />
-                    <meshStandardMaterial color="#8a6a3b" roughness={0.95} />
-                </mesh>
-                {/* Lid plank */}
-                <mesh position={[0, s + 0.12, 0]}>
-                    <boxGeometry args={[s * 1.04, 0.25, s * 0.26]} />
-                    <meshStandardMaterial color="#6b4f2a" roughness={1} />
-                </mesh>
-            </group>
-        ) : (
-            <group position={[item.x, 0, item.y]}>
-                <mesh position={[0, s * 0.7, 0]} castShadow>
-                    <cylinderGeometry args={[s * 0.5, s * 0.5, s * 1.4, 10]} />
-                    <meshStandardMaterial color="#7f1d1d" roughness={0.7} />
-                </mesh>
-                {/* Band */}
-                <mesh position={[0, s * 0.7, 0]}>
-                    <cylinderGeometry args={[s * 0.52, s * 0.52, s * 0.16, 10]} />
-                    <meshStandardMaterial color="#450a0a" />
-                </mesh>
-            </group>
-        );
-    }
-
     if (item.type === 'hill') {
         return (
             <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
@@ -2509,7 +2440,7 @@ const Seated = (props: TerrainItemProps) => {
         y = Math.min(y, lift(item.x - w, item.y - d), lift(item.x + w, item.y - d), lift(item.x - w, item.y + d), lift(item.x + w, item.y + d));
     }
     if (y <= 0) return <TerrainItemBody {...props} />;
-    const leans = item.type === 'wreck' || item.type === 'crater' || item.type === 'crate' || item.type === 'barrel';
+    const leans = item.type === 'wreck' || item.type === 'crater';
     return (
         <group position={[item.x, y, item.y]} quaternion={leans ? seat(item.x, item.y, new THREE.Quaternion()) : new THREE.Quaternion()}>
             <group position={[-item.x, 0, -item.y]}><TerrainItemBody {...props} /></group>
@@ -2552,7 +2483,7 @@ const useTerrainNews = (terrain: TerrainObject[]): number => {
 };
 const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain: TerrainObject[], news: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }) => <>
     {terrain.map(t => {
-        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.type === 'rock' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest and Landmarks
+        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.type === 'rock' || t.type === 'crate' || t.type === 'barrel' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest, Rocks, Stores and Landmarks
         return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
     })}
 </>);
@@ -3254,6 +3185,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
 
+                <Stores key={`stores-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} ground={groundAt} seat={seat} />
                 <Rocks key={`rocks-${mapType}`} terrain={terrain} particles={particles} mapType={mapType} ground={groundAt} />
                 <Forest key={`forest-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} windRef={windRef} lift={groundAt} fx={fx} />
 

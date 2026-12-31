@@ -8437,7 +8437,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Chain reactions: what can burn or go off, read now; light the nearest one; and
         // the wind, which a test may turn
         trees: () => terrainRef.current.filter(t => t.type === 'tree' || t.type === 'bush' || t.type === 'barrel').map(t => ({ type: t.type, x: t.x, y: t.y, state: t.state ?? 'normal' })),
-        plant: (type: 'tree' | 'barrel' | 'rock' | 'building', x: number, y: number) => { terrainRef.current.push({ id: simId(), x, y, type, size: { tree: 40, barrel: 8, rock: 14, building: 24 }[type], health: type === 'barrel' ? 1 : undefined }); return terrainRef.current.at(-1)!.id; },
+        plant: (type: 'tree' | 'barrel' | 'crate' | 'rock' | 'building', x: number, y: number) => { terrainRef.current.push({ id: simId(), x, y, type, size: { tree: 40, barrel: 8, crate: 8, rock: 14, building: 24 }[type], health: type === 'barrel' || type === 'crate' ? 1 : undefined }); return terrainRef.current.at(-1)!.id; },
         ignite: (x: number, y: number) => {
           const o = terrainRef.current.filter(t => t.type === 'tree' || t.type === 'barrel').sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0];
           if (o?.type === 'barrel') breakProp(o); else if (o) ignite(o);
