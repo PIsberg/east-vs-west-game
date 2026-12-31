@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Particle, TerrainObject } from '../types';
 import { METEOR } from '../lunar';
-import { lcg, paintCrater } from './groundTexture';
+import { lcg } from './groundTexture';
 import { ribbon, type Channel } from './River';
 
 // What the Moon looks like: the chasm, the sky over it with the Earth in it, and
@@ -142,48 +142,6 @@ export const MoonSky = () => {
         <group ref={root} name="moon-sky">
             <points geometry={made.stars} material={made.dots} frustumCulled={false} renderOrder={1000} />
             <mesh name="earth" geometry={made.ball} material={made.earth} position={EARTH_AT} scale={215} renderOrder={1001} />
-        </group>
-    );
-};
-
-// ── Craters ─────────────────────────────────────────────────────────────────
-// Painted, light and shade included: the sun never moves. A fresh one has thrown
-// bright dust about, the old ones are worn.
-const CRATER_TEX = new Map<boolean, THREE.CanvasTexture | null>();
-const craterTexture = (fresh: boolean) => {
-    if (CRATER_TEX.has(fresh)) return CRATER_TEX.get(fresh)!;
-    let tex: THREE.CanvasTexture | null = null;
-    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null, ctx = cv?.getContext('2d');
-    if (cv && ctx) {
-        cv.width = cv.height = 256;
-        const rnd = lcg(fresh ? 31 : 77);
-        if (fresh) for (let i = 0; i < 26; i++) {
-            const a = rnd() * 6.283, l = 70 + rnd() * 56, w = 0.03 + rnd() * 0.07;
-            const g = ctx.createRadialGradient(128, 128, 40, 128, 128, l);
-            g.addColorStop(0, 'rgba(224,225,230,0.7)'); g.addColorStop(1, 'rgba(224,225,230,0)');
-            ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(128, 128); ctx.arc(128, 128, l, a - w, a + w); ctx.fill();
-        }
-        paintCrater(ctx, 128, 128, fresh ? 62 : 84, fresh ? 1 : 0.85);
-        tex = new THREE.CanvasTexture(cv);
-        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    }
-    CRATER_TEX.set(fresh, tex);
-    return tex;
-};
-const GEO_DISC = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-export const MoonCrater = ({ item }: { item: TerrainObject }) => {
-    const fresh = !item.natural, k = item.size * (fresh ? 128 / 62 : 128 / 84), seed = Math.abs((item.x * 7919) ^ (item.y * 104729));
-    return (
-        <group position={[item.x, 0, item.y]}>
-            <mesh geometry={GEO_DISC} position={[0, 0.16 + (seed % 7) * 0.012, 0]} scale={k} renderOrder={-2} receiveShadow>
-                <meshStandardMaterial map={craterTexture(fresh)} transparent depthWrite={false} roughness={1} />
-            </mesh>
-            {!fresh && [0.4, 1.5, 2.7, 3.9, 5.3].map((a, i) => (
-                <mesh key={i} position={[Math.cos(a + seed % 5) * item.size * 1.02, 0.7, Math.sin(a + seed % 5) * item.size * 1.02]} rotation={[a, a * 2, 0]} castShadow>
-                    <dodecahedronGeometry args={[0.9 + ((seed + i * 5) % 4) * 0.5, 0]} />
-                    <meshStandardMaterial color="#8d8e93" roughness={1} />
-                </mesh>
-            ))}
         </group>
     );
 };

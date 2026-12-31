@@ -7,6 +7,7 @@ import type { Wind } from '../wildfire';
 import { burnAt } from './FireFx';
 import { MOOD } from './Weather';
 import { CORE, LEAF, SHEET, VARIANTS, leafSheet, plant, speciesOn } from './trees';
+import { HOLES, IN_PIT, PIT_HEAD } from './pits';
 
 // ── Trees that take part ────────────────────────────────────────────────────
 // Every tree on the field is one mesh, so the lot is a draw call and one more for the
@@ -32,6 +33,7 @@ export const AIR = { uTime: { value: 0 }, uBreeze: { value: new THREE.Vector4(1,
  *  the last blasts as rings that run through the grass, and who hangs over it */
 export const TREAD = {
     uTread: { value: null as THREE.Texture | null },
+    ...HOLES,
     uWaves: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 99, 0)) }, // where, how old, how hard
     uChop: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },             // where, how low
 };
@@ -43,7 +45,7 @@ uniform vec4 uBreeze; // where to, how hard
 varying vec4 vFoil;   // what it is, its own number, how far the fire is here, how hot
 varying float vCut;
 #ifdef MEADOW
-uniform sampler2D uTread; uniform vec4 uWaves[4]; uniform vec4 uChop[3];
+uniform sampler2D uTread; ${PIT_HEAD} uniform vec4 uWaves[4]; uniform vec4 uChop[3];
 #endif
 #ifdef FIELD
 attribute float aTree;
@@ -83,6 +85,7 @@ vec3 grow(vec3 p, inout vec3 n) {
         push *= min(1.0, 0.95 / max(length(push), 0.001));
         q.y *= 1.0 - 0.8 * (aFoil.z > 0.4 ? smoothstep(0.5, 0.72, tread.b) : tread.b); // a man goes through a bush, a tank goes over it
         if (aFoil.z < 0.4) q *= 1.0 - 0.7 * smoothstep(0.25, 0.9, burn);
+        if (${IN_PIT('stands.xz')}) q = vec3(0.0); // blown away, with the ground it stood on
     #endif
     lean = (lean * give * (1.0 - step(0.01, fall)) + push) * high * aFoil.x;
     q.xz += lean; q.y -= dot(lean, lean) / (high * 1.5);

@@ -75,7 +75,7 @@ field({
     for (const team of ['WEST', 'EAST']) {
       const j = out[team] = {}, s = team === 'WEST' ? 1 : -1, x = 400 - s * 150, foe = team === 'WEST' ? 'EAST' : 'WEST';
       j.on = await rolls(team, 'JEEP', 'Rear', 3);
-      const id = men(team)[0].id;
+      const id = men(team, 'JEEP')[0].id; await until(() => bone(id, 'Rider'), 9000);
       j.seat = bone(id, 'Rider').scale.x;
       __ewDebug.stance(team, 'retreat');
       j.steers = 0;

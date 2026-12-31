@@ -15,10 +15,10 @@ Regular particles and projectiles render through two `InstancedMesh`es
 (beams, bolts, corpses, missiles) are individual React components, flagged via
 `isSpecialParticle`.
 
-Two more instanced paths carry the rest: `InstancedDecals` (scorch marks,
-crater rims) and `InstancedUnitOverlays` (team ring, health bar,
-aircraft shadow) — four draw calls for the whole army instead of one per unit.
-These read `units` directly each frame, not React props.
+One more instanced path carries the rest: `InstancedUnitOverlays` (team ring, health bar,
+aircraft shadow) — a few draw calls for the whole army instead of several per unit.
+It reads `units` directly each frame, not React props. Scorch marks are no objects: they
+are stamped into the ground, see [[rendering#Grass and trodden ground]].
 
 `Canopies` (`components/Canopies.tsx`) does the same for the parachutes: one draw
 call however many men are in the air, and each canopy outlives its man's descent.
@@ -131,6 +131,29 @@ both banks. The decks arch: they are part of `height` in `utils/relief.ts` (`SPA
 
 The stones that go are the ones that were hit, a collapse leaves corners over a heap, and
 nothing of it re-renders: `useFrame` asks the terrain object. smoke74 watches them too.
+
+## Rocks
+
+`components/Rocks.tsx` draws all rocks as one mesh that remembers what hit it, as wide as the rules have them and as high as their `size` says.
+
+Rounds that the [[movement#Movement model]]'s cover soaks take chips off, blasts knock pieces out,
+and one a boss drives over leaves a heap. smoke73 watches them.
+
+## Crates and barrels
+
+`components/Stores.tsx` draws them as loose pieces with something inside, and `burst` throws those about when the rules call a prop broken.
+
+A barrel's fuse shows for the moment [[game-loop#Chain reactions]] gives it, then its drum goes up
+in flames and lies burst where it rolled to. The rules forget debris after twelve seconds, the
+picture does not. smoke75 watches them.
+
+## Craters
+
+A crater is a hole: `components/pits.ts` says where, `pitAt` in `utils/relief.ts` how deep, and `components/Craters.tsx` puts the bowl in.
+
+The land's shader leaves the hole out by a small map of the field (`uPits`), and so does
+everything else that lies flat. Men kneel in it, hulls dip and climb, rain fills it, and what
+was thrown out lies about. What stands beside it keeps its footing. smoke75 looks into one.
 
 ## Drawn on demand
 

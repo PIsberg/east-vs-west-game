@@ -7,7 +7,7 @@ import { Kit, type V3 } from './kit';
 // what can happen to one of them: it sits in its place, flies off, floats, lies about, and is
 // carried back. When and why is up to whoever owns it (Bridges.tsx, Houses.tsx).
 
-export type Shape = 'box' | 'log' | 'bag' | 'bay' | 'shop';
+export type Shape = 'box' | 'log' | 'bag' | 'bay' | 'shop' | 'stone';
 export interface Piece {
     shape: Shape; size: V3; at: V3;
     rot: V3;         // turned about Y first, then X, then Z
@@ -30,6 +30,11 @@ export const GEO: Record<Shape, THREE.BufferGeometry> = {
     bag: (() => { // a full sack: a ball that has been sat on
         const g = new THREE.SphereGeometry(0.5, 9, 7), p = g.getAttribute('position'), sq = (v: number) => Math.sign(v) * 0.5 * Math.pow(Math.abs(v) * 2, 0.62);
         for (let i = 0; i < p.count; i++) p.setXYZ(i, sq(p.getX(i)), sq(p.getY(i)), sq(p.getZ(i)));
+        g.computeVertexNormals(); return g;
+    })(),
+    stone: (() => { // a lump with corners
+        const g = new THREE.IcosahedronGeometry(0.62, 0), p = g.getAttribute('position');
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.86 + 0.2 * Math.sin(x * 9 + y * 5) * Math.cos(z * 7); p.setXYZ(i, x * k, y * k, z * k); }
         g.computeVertexNormals(); return g;
     })(),
     // A bay of a city wall with the hole for its window, and one with a shop front. The glass is
@@ -93,14 +98,16 @@ export const show = (mesh: THREE.InstancedMesh | null, o: Bit, x: number, y: num
 /** The last blast on the field, out of the fireballs the eye can see */
 export class Blasts {
     x = 0; y = 0; r = 0; age = 9;
-    private heard = new Set<string>();
+    private heard = new Set<string>(); private fresh = true;
     hear(particles: Particle[], dt: number, each: (b: this) => void) {
         this.age += dt;
         for (const p of particles) if (p.isFireball && !this.heard.has(p.id)) {
-            this.heard.add(p.id); if (this.heard.size > 300) this.heard = new Set([...this.heard].slice(-100));
+            this.heard.add(p.id); if (this.fresh) continue; // the scene was built anew: whoever had this one before has dealt with it
+            if (this.heard.size > 300) this.heard = new Set([...this.heard].slice(-100));
             if ((p.alt ?? 0) > 30) continue;
             this.x = p.position.x; this.y = p.position.y; this.r = p.size; this.age = 0; each(this);
         }
+        this.fresh = false;
     }
 }
 export const seedOf = (t: { x: number, y: number }) => 1 + Math.abs(Math.round(t.x * 7919 + t.y * 104729)) % 100000;

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { cutByPits } from './pits';
 
 // ── Scenery in a handful of draw calls ──────────────────────────────────────
 // A battlefield is some two hundred trees, rocks, crates, houses and shell holes
@@ -22,11 +23,12 @@ const isFlat = (m: THREE.Material): m is THREE.MeshBasicMaterial => (m as any).i
 const kindOf = (o: THREE.Mesh): string | null => {
     const m = o.material as THREE.MeshStandardMaterial;
     if (Array.isArray(m) || !(isLit(m) || isFlat(m)) || !o.geometry.getAttribute('position')) return null;
-    if (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) return null;
+    const cut = m.onBeforeCompile === cutByPits; // the one patch that is known here: gone where a crater is
+    if (!cut && Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) return null;
     if (m.bumpMap || m.normalMap || m.alphaMap || m.aoMap || m.lightMap || m.emissiveMap || m.roughnessMap || m.metalnessMap || m.envMap) return null;
     if (m.alphaTest > 0 || m.wireframe || m.polygonOffset || !m.depthTest || m.blending !== THREE.NormalBlending) return null;
     if (Math.max(m.color.r, m.color.g, m.color.b) > 1) return null; // glows past white: colours are stored up to 2
-    return [isLit(m) ? 'lit' : 'flat', o.castShadow, o.receiveShadow, m.side, m.shadowSide, m.transparent, m.depthWrite, m.toneMapped, m.fog, !!m.flatShading, m.map?.uuid ?? '', o.renderOrder].join('|');
+    return [isLit(m) ? 'lit' : 'flat', cut, o.castShadow, o.receiveShadow, m.side, m.shadowSide, m.transparent, m.depthWrite, m.toneMapped, m.fog, !!m.flatShading, m.map?.uuid ?? '', o.renderOrder].join('|');
 };
 
 /** Hands out stretches of a buffer and takes them back */
@@ -71,6 +73,10 @@ class Slab {
         // Colours are stored halved, so foliage painted brighter than white fits (color: 2)
         const shared = { color: new THREE.Color(2, 2, 2), vertexColors: true, side: m.side, shadowSide: m.shadowSide, transparent: m.transparent, depthWrite: m.depthWrite, toneMapped: m.toneMapped, fog: m.fog, map: m.map ?? null };
         const mat = isLit(m) ? surfaced(new THREE.MeshStandardMaterial({ ...shared, flatShading: m.flatShading })) : new THREE.MeshBasicMaterial(shared);
+        if (m.onBeforeCompile === cutByPits) {
+            const own = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+            mat.onBeforeCompile = (s, gl) => { own.call(mat, s, gl); cutByPits(s); }; mat.customProgramCacheKey = () => key + 'cut';
+        }
         this.mesh = new THREE.Mesh(this.geo, mat);
         this.mesh.name = 'scenery';
         this.mesh.castShadow = like.castShadow;

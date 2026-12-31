@@ -169,6 +169,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   }
 
   { // Same seed, same fire
+    // Both light it at the same tick, which neither may have passed: on a busy machine one
+    // page was at 2400 when it was told to light at 1200, and two different fires parted
+    const here = []; let all; const both = new Promise(r => { all = r; });
     const runs = await Promise.all([0, 1].map(async () => {
       const ctx = await b.createBrowserContext(), p = await ctx.newPage();
       p.on('pageerror', e => errors.push('pair: ' + String(e).slice(0, 200)));
@@ -178,20 +181,22 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       await p.evaluateOnNewDocument(() => { localStorage.setItem('ewv-fx', 'low'); localStorage.setItem('ewv-music', '0'); });
       await p.goto(`${BASE}?spectate&speed=1&seed=9&map=COUNTRYSIDE`, { waitUntil: 'load', timeout: 60000 });
       await p.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
-      const lit = await p.evaluate(async () => {
-        const t = __ewDebug.fastForward(0).tick; __ewDebug.fastForward(1200 - t);
+      here.push(await p.evaluate(() => __ewDebug.fastForward(0).tick)); if (here.length === 2) all(); await both;
+      const { lit, met } = await p.evaluate(async at => {
+        const t = __ewDebug.fastForward(0).tick; if (t < at) __ewDebug.fastForward(at - t);
         for (const o of __ewDebug.trees().filter(o => o.type === 'tree').slice(-12)) __ewDebug.ignite(o.x, o.y);
         // Counted at once: 150 ticks on, the rain has put some of them out
-        let n = __ewDebug.trees().filter(o => o.state === 'burning').length; while (__ewDebug.fastForward(150).tick < 6000) { n = Math.max(n, __ewDebug.trees().filter(o => o.state === 'burning').length); await new Promise(r => setTimeout(r, 0)); }
-        return n;
-      });
+        let n = __ewDebug.trees().filter(o => o.state === 'burning').length; while (__ewDebug.fastForward(150).tick < at + 4800) { n = Math.max(n, __ewDebug.trees().filter(o => o.state === 'burning').length); await new Promise(r => setTimeout(r, 0)); }
+        return { lit: n, met: t < at };
+      }, Math.max(3000, ...here.map(t => t + 900)));
       await new Promise(r => setTimeout(r, 1500));
       const r = await p.evaluate(() => ({ sums: __ewDebug.checksums }));
       await ctx.close();
-      return { ...r, lit };
+      return { ...r, lit, met };
     }));
     const common = Object.keys(runs[0].sums).map(Number).filter(t => t in runs[1].sums).sort((x, y) => x - y), off = common.find(t => runs[0].sums[t] !== runs[1].sums[t]);
     out.same = { checkpoints: common.length, lit: runs[0].lit };
+    check(runs.every(r => r.met), 'one of the two had passed the tick at which both light the fire');
     check(runs[0].lit > 3, 'nothing burned: the comparison proves nothing');
     check(common.length > 15 && off === undefined, `two runs of one seed part at tick ${off} (${common.length} checkpoints)`);
   }
