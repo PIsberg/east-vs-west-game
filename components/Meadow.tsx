@@ -8,6 +8,7 @@ import { TREAD, foliage, foliageShadow } from './Forest';
 import { GEO_BOULDER } from './flora';
 import { lcg } from './groundTexture';
 import { DEPTH } from './kit';
+import { HOLES, IN_PIT, PIT_HEAD } from './pits';
 import { Species, sprig } from './trees';
 
 // ── The ground remembers ────────────────────────────────────────────────────
@@ -38,8 +39,10 @@ const stamp = (x: number, y: number, r: number, flat: number, burnt: number, dx:
         const ox = (i + 0.5) * CELL - x, oy = (j + 0.5) * CELL - y, d = Math.hypot(ox, oy);
         if (d > r + 1) continue;
         const k = Math.min(1, 1.6 * (1 - d / (r + 1)) + 0.25), q = (j * W + i) * 4;
-        const f = flat * k * 255, b = burnt * k * 255;
-        if (f >= marks[q + 2] * 0.8) { const ux = away ? ox / (d || 1) : dx, uy = away ? oy / (d || 1) : dy; marks[q] = 127.5 + ux * 127; marks[q + 1] = 127.5 + uy * 127; }
+        // Fire licks further here than there, so a burnt patch has no clean edge
+        const a = Math.atan2(oy, ox), lick = r < 7 ? k : Math.min(1, Math.max(0, 1.9 * (1 - d / (r + 1) * (1.12 + 0.13 * Math.sin(a * 5 + x) + 0.1 * Math.sin(a * 9 + y) + 0.12 * Math.sin(i * 2.1 + j * 1.3)))));
+        const f = flat * k * 255, b = burnt * lick * 255;
+        if (f >= marks[q + 2] * 0.8) { const ux = away ? ox / (d || 1) * 0.7 : dx, uy = away ? oy / (d || 1) * 0.7 : dy; /* short of 1: nobody drove here, so no prints */ marks[q] = 127.5 + ux * 127; marks[q + 1] = 127.5 + uy * 127; }
         if (f > marks[q + 2]) marks[q + 2] = f;
         if (b > marks[q + 3]) marks[q + 3] = b;
     }
@@ -85,6 +88,10 @@ const STONES: Partial<Record<MapType, { n: number; size: number; tones: string[]
     [MapType.DESERT]: { n: 60, size: 1.5, tones: ['#b98a55', '#a57746', '#cfa06a'] },
 };
 const MAT_STONE = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
+MAT_STONE.onBeforeCompile = s => { // none over a hole
+    Object.assign(s.uniforms, HOLES);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + PIT_HEAD).replace('#include <begin_vertex>', `#include <begin_vertex>\nif (${IN_PIT('instanceMatrix[3].xz')}) transformed = vec3(0.0);`);
+};
 
 const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapType, terrain: TerrainObject[], site: string, fx: 'high' | 'low', lift: (x: number, z: number) => number }) => {
     const group = useRef<THREE.Group>(null!);
@@ -167,6 +174,9 @@ export const Meadow = ({ terrain, units, particles, mapType, lift, fx }: {
         if (my.n % 300 === 0) for (const [id, w] of my.was) if (my.n - w.n > 200) my.was.delete(id);
 
         for (const p of particles) {
+            if (p.isGroundDecal && !my.heard.has(p.id)) { // scorched: the heavy ones as wide as they reach, a shell only where it struck
+                my.heard.add(p.id); stamp(p.position.x, p.position.y, p.size * (p.life >= 890 ? 0.4 : 0.2), 0, 0.85, 0, 0);
+            }
             if (!p.isFireball || my.heard.has(p.id)) continue;
             my.heard.add(p.id); if (my.heard.size > 400) my.heard = new Set([...my.heard].slice(-150));
             if ((p.alt ?? 0) > 16) continue;

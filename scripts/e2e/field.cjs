@@ -103,7 +103,7 @@ module.exports = async (look, judge, { map = 'COUNTRYSIDE', query = '' } = {}) =
     if (!many) judge(out, check);
     else for (const [k, f] of Object.entries(look)) {
       if (only.length && !only.includes(k)) continue;
-      out[k] = await p.evaluate(`(${f})(window.__field)`);
+      out[k] = await p.evaluate(`(${f})(window.__field)`).catch(e => { throw new Error(`in ${k}: ${e.message}${(/<anonymous>:(\d+:\d+)/.exec(e.stack || '') || ['', ''])[1].replace(/(.+)/, ' (line $1 of that part)')}`); });
       judge[k](out[k], check);
       await p.evaluate(() => window.__field.clear());
     }

@@ -46,13 +46,32 @@ const deckAt = (x: number, z: number) => {
     return top;
 };
 
+/** A hole somebody blew into the ground, or that has always been there (Craters.tsx keeps the list). `keep`: what stands in it or beside it, whose foot stays where it was */
+export interface Pit { x: number; z: number; r: number; deep: number; rim: number; level: number; turn: number; keep: [x: number, z: number, r: number][] }
+export const PITS: Pit[] = [];
+export const PIT_EDGE = 1.38; // times its radius: beyond that the ground is what it was
+/** How far into it a place is: 0 in the middle, 1 at the lip. The lip is no circle */
+export const intoPit = (p: Pit, x: number, z: number) => { const dx = x - p.x, dz = z - p.z, a = Math.atan2(dz, dx) + p.turn; return Math.hypot(dx, dz) / (p.r * (1 + 0.05 * Math.sin(a * 2) + 0.045 * Math.sin(a * 3 + 1) + 0.025 * Math.sin(a * 7 + 2))); };
+export const pitAt = (x: number, z: number): number => {
+    let low = 0, high = 0;
+    for (const p of PITS) {
+        const far = p.r * PIT_EDGE; if (x > p.x + far || x < p.x - far || z > p.z + far || z < p.z - far) continue;
+        const t = intoPit(p, x, z); if (t >= PIT_EDGE - 0.1) continue;
+        let k = p.level; for (const [kx, kz, kr] of p.keep) { const d = Math.hypot(x - kx, z - kz); if (d < kr + 7) k *= d <= kr ? 0 : smooth((d - kr) / 7); }
+        if (t < 1) low = Math.min(low, -p.deep * k * (t < 0.22 ? 1 : 1 - smooth((t - 0.22) / 0.78)));
+        if (t > 0.8) high = Math.max(high, p.rim * k * smooth(t < 1.02 ? (t - 0.8) / 0.22 : (PIT_EDGE - 0.1 - t) / (PIT_EDGE - 1.12)));
+    }
+    return low + high * Math.max(0, 1 + low / 3);
+};
+
 export interface Relief {
     key: string;
     rail?: Rail; // the line that is cut through it
+    bare: (x: number, z: number) => number;   // the ground before anybody shot at it: for what is built once
     land: (x: number, z: number) => number;   // the ground
     height: (x: number, z: number) => number; // what one stands on: the ground, or a bridge over it
     // Upward surface normal, written into `out`
-    normal: (x: number, z: number, out: { x: number; y: number; z: number }) => void;
+    normal: (x: number, z: number, out: { x: number; y: number; z: number }, reach?: number) => void; // `reach`: how far apart its feet are
 }
 
 // The railway goes through a hill in a cutting, not over it
@@ -63,7 +82,7 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
         const p = Math.abs(Math.sin(h.x * 12.9898 + h.y * 78.233) * 43758.5453) % (Math.PI * 2);
         return { x: h.x, z: h.y, r: h.size, c2: Math.cos(p), s2: Math.sin(p), c3: Math.cos(p * 2.3), s3: Math.sin(p * 2.3), ph: p };
     });
-    const land = (x: number, z: number) => {
+    const bare = (x: number, z: number) => {
         let top = 0;
         for (const h of shapes) {
             const dx = x - h.x, dz = z - h.z, reach = h.r * 1.1;
@@ -76,14 +95,21 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
         }
         return top;
     };
-    const height = (x: number, z: number) => Math.max(land(x, z), deckAt(x, z));
+    const land = (x: number, z: number) => {
+        if (!PITS.length) return bare(x, z);
+        const pit = pitAt(x, z); if (!pit) return bare(x, z);
+        const off = rail ? Math.abs(railX(rail, z) - x) : 99; // nobody drives a train over a hole
+        return bare(x, z) + pit * (off < 12 ? 0 : off < 24 ? smooth((off - 12) / 12) : 1);
+    };
+    // Whatever arches over it hides the hole: a deck is only asked where there is one
+    const height = (x: number, z: number) => { const deck = deckAt(x, z), ground = land(x, z); return deck > 0 ? Math.max(ground, deck) : ground; };
     return {
         key,
         rail,
+        bare,
         land,
         height,
-        normal: (x, z, out) => {
-            const e = 3;
+        normal: (x, z, out, e = 3) => {
             const gx = (height(x + e, z) - height(x - e, z)) / (2 * e);
             const gz = (height(x, z + e) - height(x, z - e)) / (2 * e);
             const len = Math.sqrt(gx * gx + 1 + gz * gz);

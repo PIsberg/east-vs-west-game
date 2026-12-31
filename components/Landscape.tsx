@@ -9,6 +9,7 @@ import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
+import { HOLES, IN_PIT, PIT_HEAD, cutByPits } from './pits';
 import { DEPTH } from './kit';
 import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
 import { GEO_BOULDER } from './flora';
@@ -71,15 +72,16 @@ const WORN: Record<MapType, [worn: string, much: number, burnt: string]> = {
     [MapType.VOLCANO]:     ['#3f3632', 0.5, '#161211'],
     [MapType.MOON]:        ['#5c5d63', 0.62, '#4a4b50'],
 };
-const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, plain: boolean, map: MapType) => {
-    const [worn, much, burnt] = WORN[map];
-    Object.assign(s.uniforms, { uTread: TREAD.uTread, uWorn: { value: new THREE.Vector4(...new THREE.Color(worn).toArray(), much) }, uBurnt: { value: new THREE.Color(burnt) } });
+const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, plain: boolean, map: MapType, seep: number | null) => {
+    const [worn, much, burnt] = WORN[map], bowl = seep !== null; // the land has holes in it (pits.ts), and what is drawn in those (Craters.tsx) has not
+    Object.assign(s.uniforms, HOLES, { uTread: TREAD.uTread, uWorn: { value: new THREE.Vector4(...new THREE.Color(worn).toArray(), much) }, uBurnt: { value: new THREE.Color(burnt) } });
     s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vField;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvField = (modelMatrix * vec4(position, 1.0)).xz / vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0);`);
     s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vField; uniform sampler2D uTread; uniform vec4 uWorn; uniform vec3 uBurnt;')
-        .replace('#include <map_fragment>', `#include <map_fragment>
+        .replace('#include <common>', `#include <common>\nvarying vec2 vField; ${PIT_HEAD} uniform sampler2D uTread; uniform vec4 uWorn; uniform vec3 uBurnt;`)
+        .replace('#include <map_fragment>', `${bowl ? '' : `\n#ifdef DUG\nif (${IN_PIT(`(vField * vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0))`)}) discard;\n#endif`}
+#include <map_fragment>
             if (vField.x > 0.0 && vField.x < 1.0 && vField.y > 0.0 && vField.y < 1.0) {
                 vec4 tread = texture2D(uTread, vField);
                 float crumb = 0.55 + 1.3 * smoothstep(0.02, 0.3, dot(diffuseColor.rgb, vec3(0.4))); // the grain of the ground breaks up the edges
@@ -88,14 +90,14 @@ const soak = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: strin
                 vec2 way = tread.rg * 2.0 - 1.0, at = vField * vec2(${CANVAS_WIDTH}.0, ${CANVAS_HEIGHT}.0);
                 float turn = floor(atan(way.y, way.x + 0.0001) * 2.5465 + 0.5) / 2.5465; // one of sixteen ways, or the prints swim
                 float link = dot(at, vec2(cos(turn), sin(turn))) / 2.3, blur = length(fwidth(at)) / 2.3;
-                worn *= 1.0 + smoothstep(0.55, 0.8, tread.b) * smoothstep(0.9, 0.3, blur) * 0.65 * (smoothstep(0.2, 0.5, abs(fract(link) - 0.5) * 2.0) - 0.6);
-                diffuseColor.rgb = mix(diffuseColor.rgb, uWorn.rgb, clamp(worn, 0.0, 0.95));
-                diffuseColor.rgb = mix(diffuseColor.rgb, uBurnt, min(1.0, smoothstep(0.08, 0.75, tread.a * crumb)) * 0.88);
+                worn *= 1.0 + smoothstep(0.55, 0.8, tread.b) * smoothstep(0.8, 0.95, length(way)) * smoothstep(0.35, 0.1, tread.a) * smoothstep(0.9, 0.3, blur) * 0.65 * (smoothstep(0.2, 0.5, abs(fract(link) - 0.5) * 2.0) - 0.6);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uWorn.rgb, clamp(worn, 0.0, 0.95)${bowl ? ' * (1.0 - 0.7 * vTint.a)' : ''});
+                diffuseColor.rgb = mix(diffuseColor.rgb, uBurnt, min(1.0, smoothstep(0.08, 0.75, tread.a * crumb)) * ${bowl ? 'mix(0.88, 0.36, vTint.a)' : '0.88'});
             }`);
     s.uniforms.uWet = WET.uWet;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;');
     if (plain) {
-        s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - 0.25 * uWet;');
+        s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - 0.25 * uWet;`);
         return;
     }
     s.uniforms.uPool = WET.uPool; s.uniforms.uRainT = WET.uRainT;
@@ -130,8 +132,16 @@ const LAND_MATS = new Map<string, THREE.MeshLambertMaterial | THREE.MeshStandard
 // remounts when the setting changes.
 let PLAIN = false;
 export const setPlainLand = (on: boolean) => { PLAIN = on; };
-export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMaterial | THREE.MeshStandardMaterial => {
-    const key = `${map}:${tinted}:${PLAIN}`;
+// Being able to leave something out costs the land half a millisecond on a weak machine, holes or
+// not. So it can only once there are any; `twin` is a second one that always can, drawn by nobody
+// (Craters.tsx mounts it), so the first shell finds its shader compiled.
+let dug = false;
+export const openLand = (on: boolean) => {
+    if (on === dug) return; dug = on;
+    for (const [k, m] of LAND_MATS) if (k.endsWith(':null')) { m.defines ??= {}; if (on) m.defines.DUG = ''; else delete m.defines.DUG; m.needsUpdate = true; }
+};
+export const landMaterial = (map: MapType, tinted: boolean, seep: number | null = null, twin = false): THREE.MeshLambertMaterial | THREE.MeshStandardMaterial => {
+    const key = `${map}:${tinted}:${PLAIN}:${seep}${twin ? ':twin' : ''}`;
     let m: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial | undefined = LAND_MATS.get(key);
     if (m) return m;
     const bump = PLAIN ? null : bumpTexture()?.clone() ?? null; // its own repeat: the tile is 40 units
@@ -145,6 +155,10 @@ export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMa
     });
     const plain = PLAIN;
     m.onBeforeCompile = s => {
+        if (seep !== null) { // how deep a place lies in its hole says whether the water has reached it
+            s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSink; varying float vSink;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSink = aSink;');
+            s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSink;').replace('#include <map_fragment>', `float full = 0.5 * max(uWet, ${seep.toFixed(2)}), pond = full > 0.01 ? smoothstep(1.0 - full, 1.04 - full, vSink) : 0.0;\n#include <map_fragment>`);
+        }
         if (tinted) {
             s.vertexShader = s.vertexShader
                 .replace('#include <common>', '#include <common>\nattribute vec4 aTint; varying vec4 vTint;')
@@ -153,9 +167,15 @@ export const landMaterial = (map: MapType, tinted: boolean): THREE.MeshLambertMa
                 .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
                 .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint.rgb * (0.55 + 0.45 * smoothstep(0.0, 0.5, dot(diffuseColor.rgb, vec3(0.6)))), vTint.a);');
         }
-        soak(s, plain, map);
+        soak(s, plain, map, seep);
+        if (seep !== null) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            // Over everything else, the water: wet earth above it, the ground still to be seen where it is shallow
+            float under = smoothstep(1.0 - full, 1.5 - full, vSink), lap = ${plain ? '0.5' : '0.5 + 0.5 * wn(vSoak.xy * 0.22 + uRainT * 0.35)'};
+            diffuseColor.rgb *= 1.0 - 0.4 * smoothstep(0.86 - full, 1.0 - full, vSink) * step(0.01, full);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.1, 0.095, 0.06), vec3(0.04, 0.065, 0.06), under) * (0.7 + 0.6 * lap)${plain ? '' : ' + uPool * (0.12 + 0.2 * lap)'}, pond * (0.5 + 0.42 * under));${plain ? '' : ' pool = pond * 0.9;'}`);
     };
-    m.customProgramCacheKey = () => `land-${tinted}-${plain}`;
+    m.customProgramCacheKey = () => `land-${tinted}-${plain}-${seep}`;
+    if (twin || dug) m.defines = { ...m.defines, DUG: '' };
     LAND_MATS.set(key, m);
     return m;
 };
@@ -182,7 +202,7 @@ const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
     const pos: number[] = [], tint: number[] = [], idx: number[] = [];
     const reach = hill.size * 1.12;
     const put = (lx: number, lz: number) => {
-        const h = relief.land(hill.x + lx, hill.y + lz);
+        const h = relief.bare(hill.x + lx, hill.y + lz);
         // The foot dips under the ground plane (y -1), so the hill has no edge
         pos.push(lx, h - 1.2 * (1 - Math.min(1, h / 4)), lz);
         const k = h / HILL_HEIGHT;
@@ -228,7 +248,7 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
         if (rail && Math.abs(railX(rail, hill.y + lz) - hill.x - lx) < 16 + s) continue;
         if (urban) sc.set(s * (1 + rnd()), s * (0.3 + rnd() * 0.5), s * (0.6 + rnd() * 0.6)); else sc.set(s, s * 0.7, s);
         e.set(urban ? (rnd() - 0.5) * 1.1 : 0, rnd() * 6.28, urban ? (rnd() - 0.5) * 1.1 : 0);
-        v.set(lx, relief.land(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
+        v.set(lx, relief.bare(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
         const g = base.clone().applyMatrix4(m.compose(v, q.setFromEuler(e), sc));
         const col = g.getAttribute('color'), n = g.getAttribute('position').count, t = tones[Math.floor(rnd() * tones.length)];
         const out = new Float32Array(n * 3);
@@ -245,12 +265,14 @@ const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.Buf
 
 const MAT_DRESS = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 
+// Its shadow has the same holes as the hill, or it would lie in them
+const HILL_SHADOW = new THREE.MeshDepthMaterial(); HILL_SHADOW.onBeforeCompile = cutByPits; HILL_SHADOW.dispose = () => {};
 export const HillMesh = ({ hill, relief, mapType }: { hill: TerrainObject, relief: Relief, mapType: MapType }) => {
     const [geo, dress] = useMemo(() => [buildHill(hill, relief, mapType), dressHill(hill, relief, mapType)], [hill, relief, mapType]);
     useEffect(() => () => { geo.dispose(); dress?.dispose(); }, [geo, dress]);
     return (
         <group>
-            <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow castShadow />
+            <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow castShadow customDepthMaterial={HILL_SHADOW} />
             {dress && <mesh geometry={dress} material={MAT_DRESS} receiveShadow castShadow />}
         </group>
     );
@@ -585,15 +607,16 @@ const Sea = () => {
     const mat = useMemo(() => {
         const m = new THREE.MeshStandardMaterial({ color: '#0f6287', roughness: 0.32 });
         m.onBeforeCompile = s => {
-            s.uniforms.uTime = time.current;
+            s.uniforms.uTime = time.current; Object.assign(s.uniforms, HOLES);
             s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
                 .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xz;');
             s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-                uniform float uTime; varying vec2 vSea;
+                uniform float uTime; varying vec2 vSea; ${PIT_HEAD}
                 float sh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
                 float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
                     return mix(mix(sh(i), sh(i + vec2(1.0, 0.0)), f.x), mix(sh(i + vec2(0.0, 1.0)), sh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
                 .replace('#include <map_fragment>', `#include <map_fragment>
+                if (${IN_PIT('vSea')}) discard; // it lies under the island too, and a hole has water of its own
                 float swell = sn(vSea * vec2(0.012, 0.03) + vec2(uTime * 0.05, uTime * 0.22));
                 float chop = sn(vSea * vec2(0.045, 0.11) - vec2(uTime * 0.2, uTime * 0.35));
                 diffuseColor.rgb *= 0.75 + 0.6 * swell;

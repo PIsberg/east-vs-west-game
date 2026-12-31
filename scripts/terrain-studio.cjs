@@ -69,6 +69,15 @@ const SHEETS = {
     for (const ms of [350, 2500]) { await S.wait(ms); await S.shot('a blast', bx, by, [0.5, 0.5, 1], 70, 6); }
     const [lx, ly] = spots[1]; D().stance('WEST', 'advance'); D().spawn('WEST', 'LEVIATHAN', lx - 60, ly); for (let i = 0; i < 90 && yard().stones.has(all[1]); i++) await S.wait(100);
     for (const u of D().roster()) D().shove(u.id, 40, 420); for (const ms of [150, 2000]) { await S.wait(ms); await S.shot('driven over', lx, ly, [0.4, 0.6, 1], 95, 5); }`,
+  // A crater: fresh, a man in cover in it, a tank going through, and full of rain
+  crater: `
+    D().setWeather('clear', 9999); const old = D().craters().find(c => c.natural); if (old) await S.shot('an old one', old.x, old.y, [0.3, 0.5, 1], 90, 0);
+    D().flatten(); D().stance('WEST', 'hold'); D().stance('EAST', 'hold'); await S.wait(300); D().spawn('WEST', 'MISSILE_STRIKE', 300, 300);
+    const dug = () => D().craters().find(c => !c.natural); for (let i = 0; i < 600 && !dug(); i++) await S.wait(20); const c = dug(); await S.wait(300); await S.shot('thrown out', c.x, c.y, [0.3, 0.6, 1], 150, 10); await S.wait(5000);
+    await S.shot('from above', c.x, c.y, [0.02, 1, 0.3], 150, 0); await S.shot('low', c.x, c.y, [0.2, 0.25, 1], 85, 2); S.row();
+    D().spawn('WEST', 'SOLDIER', c.x, c.y); D().spawn('EAST', 'TRANSPORT', c.x + 170, c.y); await S.wait(2500); await S.shot('in cover', c.x, c.y, [0.75, 0.35, 0.7], 90, 5); D().kill('EAST'); D().kill('WEST'); await S.wait(200);
+    D().spawn('WEST', 'TANK', c.x - 70, c.y); await S.wait(300); const id = D().roster()[0].id; for (const d of [-0.8, 0, 0.8]) { D().shove(id, c.x + d * c.size, c.y); await S.wait(600); await S.shot('tank ' + d, c.x + d * c.size, c.y, [0.15, 0.22, 1], 95, 6); } S.row();
+    D().shove(id, 40, 420); D().setWeather('rain', 9999); await S.wait(12000); await S.shot('rain', c.x, c.y, [0.3, 0.6, 1], 100, 0);`,
   // Crates and a fuel dump, driven over, blown up, and what is left
   stores: `
     D().flatten(); D().setWeather('clear', 9999); D().stance('WEST', 'advance'); D().stance('EAST', 'hold');

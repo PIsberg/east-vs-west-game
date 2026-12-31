@@ -68,7 +68,8 @@
  * lies where a tank went, rocks that keep the marks of what hit them (smoke73), bridges that arch, lose planks, fall and are laid
  * again, houses with a man at a window for every man inside, which break where they
  * are hit and come down to a ruin, city blocks a giant tank drives through (smoke74),
- * crates that burst the way they are pushed and barrels that take off (smoke75),
+ * crates that burst the way they are pushed, barrels that take off and craters
+ * that are holes (smoke75),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

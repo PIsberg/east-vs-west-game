@@ -4,6 +4,8 @@
  *   - A crate was a brown cube. Run over, three planks lay there in the same tick and were
  *     gone twelve seconds later. A barrel was a red cylinder, and blown up a dark one on its
  *     side, on the same spot.
+ *   - A crater was a black disc on the grass. The rules hide men in it and slow a tank down,
+ *     and both stood on it as on a table.
  */
 const field = require('./field.cjs');
 
@@ -14,6 +16,11 @@ const HELP = `
   const rest = () => t.until(() => !flying(), 20000), loose = ['box', 'log', 'bag'], mean = l => l.reduce((s, v) => s + v, 0) / (l.length || 1);
   // Where the picture has it, which is what the graphics card gets
   const drawn = (b, o) => { const m = __ewScene.getObjectByName('stores').children.filter(c => c.isInstancedMesh)[['box', 'log', 'bag', 'drum', 'husk'].indexOf(b)], a = m.instanceMatrix.array, k = o.i * 16; return o.i < m.count ? [a[k + 12], a[k + 13], a[k + 14], Math.hypot(a[k], a[k + 1], a[k + 2])] : null; };
+  // The bowls: how low the one at this spot goes there, by the vertex next to it
+  const bowls = () => __ewScene.getObjectByName('craters'), holes = () => bowls().userData.slots.filter(Boolean);
+  const dug = () => __ewDebug.craters().filter(c => !c.natural), launch = async (x, y) => { for (let i = 0; i < 60 && !['WEST', 'EAST'].some(s => __ewDebug.spawn(s, 'CRUISE', x, y)); i++) await t.skip(150); };
+  const strike = async (x, y, n) => { await launch(x, y); await t.until(() => { if (dug().length >= n) return true; __ewDebug.fastForward(5); return false; }, 20000); await t.until(() => holes().length >= n, 9000); };
+  const low = (x, z) => { const p = bowls().getObjectByName('bowls').geometry.attributes.position.array; let d = 1e9, y = 0; for (let i = 0; i < p.length; i += 3) { const k = Math.hypot(p[i] - x, p[i + 2] - z); if (p[i + 1] > -40 && k < d) { d = k; y = p[i + 1]; } } return y; };
 `;
 const page = f => { const s = String(f), at = s.indexOf('{') + 1; return s.slice(0, at) + HELP + s.slice(at); };
 
@@ -72,7 +79,64 @@ field({
     out.anew = { same: where() === was, drawn: all('husk').every(o => { const d = drawn('husk', o); return d && Math.hypot(d[0] - o.pos.x, d[2] - o.pos.z) < 0.1 && d[3] > 1; }), drums: all('drum').filter(o => drawn('drum', o)?.[3] > 0.1).length };
     return out;
   }),
+
+  crater: page(async t => {
+    const out = {};
+    await t.until(() => __ewScene.getObjectByName('craters'), 9000); __ewDebug.flatten(); __ewDebug.setWeather('clear', 900); __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold'); await t.wait(300);
+    // A rock beside where it will strike
+    __ewDebug.plant('rock', 300, 276);
+    const shaders = () => __ewGL.info.programs.filter(p => /land-|scenery/.test(p.cacheKey)).length; await t.wait(1500); out.shaders = [shaders()];
+    await strike(300, 300, 1); const c = dug()[0]; await t.skip(900); // fire and smoke are gone
+    const clods = () => bowls().userData.heap.clods.filter(o => o.mode === 3); await t.until(() => clods().length && !bowls().userData.heap.clods.some(o => o.mode === 1), 20000);
+    out.shaders.push(shaders());
+    // Does one look into it, or at the land over it? Without the bowl there is only the sky in a real hole
+    await t.look(c.x, c.y, [0.05, 1, 0.3], 110); bowls().visible = false; out.open = 0;
+    for (let i = 0; i < 40 && out.open < 0.6; i++) { await t.wait(100); const s = await t.snap(c.x, c.y, 0, 8); out.open = s.filter(v => v[2] > v[0] * 0.95).length / s.length; } bowls().visible = true; await t.look();
+    out.at = c; out.bowl = { middle: low(c.x, c.y), lip: Math.max(...[0, 1, 2, 3, 4, 5].map(k => low(c.x + Math.cos(k + 1.6) * c.size * 1.03, c.y + Math.sin(k + 1.6) * c.size * 1.03))), out: low(c.x - c.size * 1.36, c.y), rock: low(300, 276) };
+    out.clods = { lie: clods().length, far: Math.max(...clods().map(o => Math.hypot(o.pos.x - c.x, o.pos.z - c.y))), sunk: clods().filter(o => o.pos.y < low(o.pos.x, o.pos.z) - 3).length };
+
+    // A man in it is that much lower, and a hull tips over the edge, lies level in the middle and climbs out
+    out.men = {};
+    for (const [team, s] of [['WEST', 1], ['EAST', -1]]) {
+      const f = out.men[team] = {}; __ewDebug.spawn(team, 'SOLDIER', c.x, c.y); const m = await t.until(() => t.men(team, 'SOLDIER')[0], 9000); __ewDebug.shove(m.id, c.x, c.y); await t.until(() => t.hull(m.id) && t.at(t.hull(m.id))[1] < -1, 3000); f.man = t.at(t.hull(m.id))[1]; await t.clear();
+      __ewDebug.spawn(team, 'TANK', c.x - s * 80, c.y); const u = await t.until(() => t.men(team, 'TANK')[0], 9000); await t.until(() => t.hull(u.id), 9000); f.lean = [];
+      for (const d of [-1, 0, 1]) { __ewDebug.shove(u.id, c.x + s * d * c.size * 0.72, c.y); await t.skip(2); await t.wait(900); const o = t.hull(u.id); o.updateWorldMatrix(true, true); const V = o.position.constructor, a = o.localToWorld(new V(10, 0, 0)), b = o.localToWorld(new V(-10, 0, 0)), nose = (a.x - b.x) * s > 0 ? a : b; f.lean.push(nose.y - (nose === a ? b : a).y); f['y' + d] = t.at(o)[1]; }
+      await t.clear();
+    }
+
+    // Other effects build the scene anew: the same hole, and nothing is thrown out a second time
+    const where = () => JSON.stringify(clods().map(o => [+o.pos.x.toFixed(2), +o.pos.z.toFixed(2)])), was = where(), group = bowls(); document.querySelector('button[title*="graphics"]').click(); await t.until(() => { const g = bowls(); return g && g !== group; }, 15000); await t.wait(1000);
+    out.anew = { same: where() === was && was.length > 9, deep: low(c.x, c.y), drawn: bowls().children.find(m => m.isInstancedMesh).instanceMatrix.array.filter((v, i) => i % 16 === 5 && Math.abs(v) > 0.2).length };
+    return out;
+  }),
+
+  filled: page(async t => {
+    const out = {}; await t.until(() => __ewScene.getObjectByName('craters'), 9000); __ewDebug.flatten(); __ewDebug.setWeather('clear', 900); await t.until(() => !holes().length, 9000); await strike(300, 300, 1); const c = dug()[0];
+
+    // The thirteenth: the oldest closes, slowly
+    for (let n = 2; n <= 12; n++) { const x = 150 + (n % 6) * 95, y = n < 7 ? 220 : 390; await strike(x, y, n); }
+    out.many = holes().length; await launch(460, 300); const steps = []; await t.until(() => { __ewDebug.fastForward(1); return !dug().some(o => o.x === c.x && o.y === c.y); }, 20000);
+    await t.until(() => { const v = low(c.x, c.y); if (steps.at(-1) !== v) steps.push(v); return v > -1.2; }, 20000); await t.until(() => holes().length < 13, 9000);
+    out.closes = { steps: steps.length, first: steps[0], left: holes().length, rules: dug().length };
+    return out;
+  }),
 }, {
+  crater: (c, check) => {
+    check(c.shaders[0] > 2 && c.shaders[0] === c.shaders[1], `the first shell has to wait for a shader: ${c.shaders}`);
+    check(c.open > 0.6, `the land goes on over the hole: ${c.open}`);
+    check(c.bowl.middle < -4 && c.bowl.lip > 0.5 && Math.abs(c.bowl.out) < 1.2, `a crater is no hole with a lip: ${JSON.stringify(c.bowl)}`);
+    check(c.bowl.rock > -1.2, `the rock beside it hangs in the air: ${c.bowl.rock}`);
+    check(c.clods.lie > 9 && c.clods.far > c.at.size && c.clods.sunk === 0, `nothing was thrown out of it: ${JSON.stringify(c.clods)}`);
+    for (const team of ['WEST', 'EAST']) {
+      const f = c.men[team];
+      check(f.man < -4, `${team}'s man in the crater stands at ${f.man}`);
+      check(f.lean[0] < -2 && Math.abs(f.lean[1]) < 2 && f.lean[2] > 2, `${team}'s tank does not dip into it and climb out: ${f.lean}`);
+    }
+    check(c.anew.same && c.anew.deep < -4 && c.anew.drawn > 9, `other effects, another hole: ${JSON.stringify(c.anew)}`);
+  },
+  filled: (c, check) => {
+    check(c.many === 12 && c.closes.rules === 12 && c.closes.left === 12 && c.closes.steps > 5 && c.closes.first < -2, `the oldest one does not close bit by bit: ${c.many}, ${JSON.stringify(c.closes)}`);
+  },
   crate: (c, check) => {
     for (const [i, k] of [[0, 'crates'], [1, 'barrels']]) check(c.dealt[i][0] > 0 && c.dealt[i][0] === c.dealt[i][1], `${c.dealt[i][0]} ${k} in the rules, ${c.dealt[i][1]} in the picture`);
     check(c.cleared === 0, `${c.cleared} pieces stand where the field was cleared`);
