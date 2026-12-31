@@ -1,5 +1,9 @@
 # Changelog
 
+## Ground worth fighting over (December 2026)
+
+- **Trees that take part.** They were three green cones or a green ball on a stick. Now there are oaks, birches and spruces in the Countryside, palms on the Archipelago, spruces under snow and bare birches in Winter, and dead snags on the Volcano, each with limbs and leaves. They lean in the wind, the same wind that carries the fire. A shell beside one whips it aside and shakes leaves out of it, and so does a helicopter overhead. A tank pushes a tree over in the direction it drives, and a stump stays for the rest of the battle. Fire climbs from the root to the crown, eats the leaves and leaves the limbs, which glow for a while. The woods behind the field are made of the same trees.
+
 ## Units worth a closer look (December 2026)
 
 - **The rifleman is a rifleman.** Helmet, webbing, pack, grenades and a rifle he holds with both hands: an American pattern for the West, a wooden one with a curved magazine for the East. He carries it across his chest on the run, shoulders it to shoot, takes a knee behind cover, runs bent over under fire or behind a tank, lowers the bayonet when he charges and throws his grenades with his arm. His rounds leave from the muzzle.

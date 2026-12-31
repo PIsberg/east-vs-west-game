@@ -3007,10 +3007,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // Break a battlefield prop: crates splinter, barrels cook off with a small
     // neutral blast (damages both teams), light the next barrel's fuse and the
     // tree beside them.
-    // A tree comes down: debris, no longer cover or a solid, swept like a broken prop
-    const fellTree = (t: TerrainObject) => {
+    // A tree comes down: debris, no longer cover or a solid, swept like a broken prop.
+    // `way` is where it was pushed (map radians), for the picture: Forest.tsx lets it fall there
+    const fellTree = (t: TerrainObject, way?: number) => {
       t.state = 'broken';
       t.health = 720; // ~12s
+      t.rot = way ?? (t.x * 7.3 + t.y * 3.1) % 6.283;
       soundService.playCrackSound(t.x);
       // Splintered wood + a flurry of leaves off the falling crown
       for (let k = 0; k < 10; k++) {
@@ -4285,7 +4287,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (d < a.r + u.width * 0.3 && outdoors(u) && !flies(u)) hurt(u, (isFoot(u) ? a.foot : a.hull) * (1 - 0.45 * Math.min(1, d / a.r)), a);
             }
             for (const t of terrainRef.current) {
-              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) { if (a.look === 'bomb') ignite(t); else fellTree(t); } // a lava bomb lights them
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) { if (a.look === 'bomb') ignite(t); else fellTree(t, Math.atan2(t.y - a.y, t.x - a.x)); } // a lava bomb lights them
             }
             damageBridges(a.x, a.y, a.r * 0.8, a.look === 'slam' ? a.bridge : 45, false, true);
             shakeRef.current = Math.max(shakeRef.current, a.look === 'bomb' ? 6 : 9);
@@ -4319,7 +4321,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             if (tick % 5 === 0) for (const t of terrainRef.current) {
               const d = Math.hypot(t.x - a.x, t.y - a.y);
               if (d > a.r + t.size * 0.5) continue;
-              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t, Math.atan2(t.x - a.x, a.y - t.y)); // round with the wind
               else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
               else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') t.health = (t.health ?? 0) - 9;
             }
@@ -4335,7 +4337,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
             for (const t of terrainRef.current) {
               if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y >= a.y1) continue;
-              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+              if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t, Math.PI / 2); // downhill
               else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
               else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') damageBuilding(t, 180, t.x, t.y);
             }
@@ -4394,7 +4396,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const d = Math.hypot(u.position.x - a.x, u.position.y - a.y);
             if (d < a.r + u.width * 0.3 && outdoors(u) && !flies(u)) hurt(u, (isFoot(u) ? a.foot : a.hull) * (1 - 0.5 * Math.min(1, d / a.r)), a, true, stats);
           }
-          for (const t of terrainRef.current) if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) fellTree(t);
+          for (const t of terrainRef.current) if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt' && Math.hypot(t.x - a.x, t.y - a.y) < a.r) fellTree(t, Math.atan2(t.y - a.y, t.x - a.x));
           damageBridges(a.x, a.y, a.r * 0.75, a.look === 'dust' ? 420 : 260, true, true);
           shakeRef.current = Math.max(shakeRef.current, a.r > 60 ? 14 : 7);
           if (a.look === 'dust') {
@@ -4420,7 +4422,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
           const swept = terrainRef.current.filter(t => t.y >= a.y0 && t.y < a.y1 && t.type !== 'river' && t.type !== 'rail' && t.type !== 'hill' && Math.abs(t.x - streamAt(t.y).x) < streamAt(t.y).width! / 2 + FLOOD.half);
           for (const t of swept) {
-            if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t);
+            if ((t.type === 'tree' || t.type === 'bush') && t.state !== 'broken' && t.state !== 'burnt') fellTree(t, Math.PI / 2); // downstream
             else if ((t.type === 'crate' || t.type === 'barrel') && t.state !== 'broken') breakProp(t);
             else if (t.type === 'building' && t.occupiable && t.state !== 'burnt') damageBuilding(t, 260, t.x, t.y);
           }
@@ -4908,7 +4910,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             Math.abs(u.position.x - t.x) < 20 && Math.abs(u.position.y - t.y) < 20
           );
           if (crusher) {
-            fellTree(t);
+            fellTree(t, facingOf(crusher));
           }
         }
       }
@@ -5058,7 +5060,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const o = terrainRef.current[i];
         const hw = o.type === 'building' ? (o.width ?? o.size * 2.6) / 2 : 6, hh = o.type === 'building' ? (o.height ?? o.size * 2) / 2 : 6;
         if (Math.abs(o.x - x) > half + 10 + hw || Math.abs(o.y - y) > half - 8 + hh) continue;
-        if ((o.type === 'tree' || o.type === 'bush') && o.state !== 'broken' && o.state !== 'burnt') fellTree(o);
+        if ((o.type === 'tree' || o.type === 'bush') && o.state !== 'broken' && o.state !== 'burnt') fellTree(o, Math.atan2(o.y - y, o.x - x));
         else if (o.type === 'crate' || o.type === 'barrel') breakProp(o);
         else if (o.type === 'rock' || o.type === 'wreck') {
           terrainRef.current.splice(i, 1);
@@ -8780,6 +8782,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         lasers={lasersRef.current}
         crates={cratesRef.current}
         trainRef={trainRef}
+        windRef={windRef}
         forceRef={forceRef}
         lmRef={landmarkRef}
         onLandmark={handleLandmark}

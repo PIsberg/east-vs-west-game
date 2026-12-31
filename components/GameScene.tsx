@@ -14,7 +14,8 @@ import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } fr
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { bumpTexture, lcg } from './groundTexture';
-import { GEO_BOULDER, GEO_PINE_1, GEO_PINE_2, GEO_PINE_3, GEO_TRUNK, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3, LEAF_POPLAR } from './flora';
+import { GEO_BOULDER } from './flora';
+import { Forest } from './Forest';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
@@ -23,6 +24,7 @@ import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
 import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherKind } from './Weather';
 import { railX, type GoldTrain } from '../goldTrain';
+import type { Wind } from '../wildfire';
 import type { Force } from '../forces';
 import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
@@ -52,6 +54,7 @@ interface GameSceneProps {
     lasers?: LaserStrike[];
     crates?: SupplyCrate[];
     trainRef?: React.MutableRefObject<GoldTrain | null>; // read every frame by <Train>
+    windRef?: React.MutableRefObject<Wind>; // and this by <Forest>
     forceRef?: React.MutableRefObject<Force | null>; // and this by <Forces>, against the sim's tick
     lmRef?: React.MutableRefObject<Landmark | null>; // and the landmark, by <Landmarks>
     onLandmark?: (x: number, y: number) => void;
@@ -2903,104 +2906,8 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
                 )}
             </ClickableGroup>
         );
-    } else {
-        // Tree Variety based on position hash
-        const seed = Math.abs((item.x * 73856093) ^ (item.y * 19349663));
-        const type = seed % 3; // 0: Pine, 1: Oak, 2: Poplar
-        const scaleMod = 1 + (seed % 50) / 100; // 1.0 - 1.5
-
-        let trunkColor = "#451a03";
-        // Three foliage tones per species (seeded per tree) so a wood reads as
-        // many trees rather than one colour stamped out — still only 9 cached
-        // materials across every tree on the map.
-        const shade = (seed >> 4) % 3;
-        const PINE = ["#14532d", "#1a5f31", "#0f4726"], OAK = ["#166534", "#1f7a3d", "#2b7f36"], POPLAR = ["#15803d", "#2a8c3f", "#4d8f2f"];
-        let leavesColor = type === 0 ? PINE[shade] : (type === 1 ? OAK[shade] : POPLAR[shade]);
-        let rot: [number, number, number] = [0, 0, 0];
-        let yOffset = 0;
-
-        // Winter: cold-desaturated foliage under the snow caps below
-        if (mapType === MapType.WINTER) {
-            trunkColor = "#3b2a1a";
-            leavesColor = type === 0 ? "#2f4a3c" : (type === 1 ? "#3a5544" : "#48604c");
-        }
-
-        // Tree State Visuals
-        if (item.state === 'burnt') {
-            trunkColor = "#1c1917"; // Burnt wood
-            leavesColor = "#262626"; // Ash
-        } else if (item.state === 'burning') {
-            leavesColor = "#2a1a10"; // Charring; the flames themselves are <Flame> anchors below
-        } else if (item.state === 'broken') {
-            rot = [Math.PI / 2, 0, seed % 3]; // Fallen
-            yOffset = -5;
-        }
-        // Killed by the ash long ago: a bare snag, which still stops a bullet
-        if (mapType === MapType.VOLCANO) {
-            const bark = stdMat(item.state === 'burnt' ? '#151212' : '#3b302b');
-            return (
-                <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
-                    <group position={[0, item.state === 'broken' ? 4 : 0, 0]} rotation={item.state === 'broken' ? [Math.PI / 2, 0, seed % 3] : [((seed % 13) - 6) * 0.02, seed % 7, (((seed >> 3) % 13) - 6) * 0.02]} scale={scaleMod * 1.05}>
-                        <mesh position={[0, 16, 0]} scale={[1, 1.15, 1]} castShadow geometry={GEO_TRUNK} material={bark} />
-                        {[[0.75, 27, 5, 0.42, 0.62], [-0.85, 33, -5, 0.36, 0.55], [0.4, 41, 2, 0.4, 0.6], [-0.3, 44, 0, 0.3, 0.5]].map(([lean, y, x, w, l], i) => (
-                            <mesh key={i} position={[x, y, (i % 2 ? 3 : -3)]} rotation={[(i % 2 ? 0.5 : -0.5), 0, -lean]} scale={[w, l, w]} castShadow geometry={GEO_TRUNK} material={bark} />
-                        ))}
-                    </group>
-                    {item.state === 'burning' && [[0, 22, 2, 13], [-4, 34, 2, 11]].map(([fx, fy, fz, fs], i) => <Flame key={i} position={[fx, fy, fz]} size={fs} />)}
-                </ClickableGroup>
-            );
-        }
-        const burning = item.state === 'burning';
-        const leafMat = shadedMat(leavesColor, burning ? '#5c1a05' : '#000000'); // embers glowing in the crown
-        // A stand of trees was every trunk dead upright at the same proportions.
-        // A seeded lean and a slightly squatter or lankier build (both derived
-        // from the position hash, so a tree never changes between frames) break
-        // the repetition without another material or draw call.
-        const lean = item.state === 'broken' ? 0 : ((seed % 13) - 6) * 0.012;
-        const lean2 = item.state === 'broken' ? 0 : (((seed >> 3) % 13) - 6) * 0.012;
-        const build = 0.88 + ((seed >> 6) % 9) * 0.045; // 0.88..1.24 height-vs-width
-        return (
-            <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
-                <group rotation={rot} position={[0, yOffset, 0]} scale={scaleMod}>
-                  <group rotation={[lean, (seed % 7) * 0.9, lean2]} scale={[1, build, 1]}>
-                    {/* Trunk */}
-                    <mesh position={[0, 15, 0]} castShadow geometry={GEO_TRUNK} material={stdMat(trunkColor)} />
-
-                    {/* Leaves */}
-                    {type === 0 && ( // Pine — three stacked tiers
-                        <group>
-                            <mesh position={[0, 34, 0]} castShadow geometry={LEAF_PINE_1} material={leafMat} />
-                            <mesh position={[0, 50, 0]} castShadow geometry={LEAF_PINE_2} material={leafMat} />
-                            <mesh position={[0, 64, 0]} castShadow geometry={LEAF_PINE_3} material={leafMat} />
-                            {/* Snow caps: a white mini-cone flush on each tier's tip
-                                (shared geometry, cached white material — cheap) */}
-                            {mapType === MapType.WINTER && (!item.state || item.state === 'normal') && (
-                                <group>
-                                    <mesh position={[0, 42, 0]} scale={0.45} geometry={GEO_PINE_1} material={stdMat('#eef2f7')} />
-                                    <mesh position={[0, 57, 0]} scale={0.45} geometry={GEO_PINE_2} material={stdMat('#eef2f7')} />
-                                    <mesh position={[0, 69.5, 0]} scale={0.5} geometry={GEO_PINE_3} material={stdMat('#eef2f7')} />
-                                </group>
-                            )}
-                        </group>
-                    )}
-                    {type === 1 && ( // Oak — clustered canopy
-                        <group>
-                            <mesh position={[0, 50, 0]} scale={22} castShadow geometry={LEAF_CANOPY} material={leafMat} />
-                            <mesh position={[12, 42, 6]} scale={14} castShadow geometry={LEAF_CANOPY} material={leafMat} />
-                            <mesh position={[-11, 44, -5]} scale={13} castShadow geometry={LEAF_CANOPY} material={leafMat} />
-                        </group>
-                    )}
-                    {type === 2 && ( // Poplar
-                        <mesh position={[0, 45, 0]} castShadow geometry={LEAF_POPLAR} material={leafMat} />
-                    )}
-                    {burning && ([[0, 26, 8, 15], [-7, 38, 4, 13], [6, 48, 2, 12]] as const).map(([fx, fy, fz, fs], i) => (
-                        <Flame key={i} position={[fx, fy, fz]} size={fs * scaleMod} />
-                    ))}
-                  </group>
-                </group>
-            </ClickableGroup>
-        );
     }
+    return null;
 };
 
 // Puts a prop on the ground where it stands. What lies flat (a wreck, a shell
@@ -3031,8 +2938,8 @@ const Seated = (props: TerrainItemProps) => {
 };
 
 // Terrain only changes on state/health transitions — memoize aggressively.
-// Fire is <Flame> anchors animated on the GPU, so a burning tree or house no
-// longer opts out: it used to re-render on every frame just to swap two oranges.
+// Fire is <Flame> anchors animated on the GPU, so a burning house no longer opts
+// out: it used to re-render on every frame just to swap two oranges.
 const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
     prev.item === next.item &&
     prev.mapType === next.mapType &&
@@ -3045,9 +2952,9 @@ const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
 // Health as the renderer cares about it. Burning trees and wrecks use health as
 // a burn timer that moves every tick; feeding that raw into the memo compare
 // re-rendered them constantly for a number nothing draws. Wrecks only animate
-// their final sink (last 300 ticks); trees never read it.
+// their final sink (last 300 ticks); trees are <Forest>'s, which looks for itself.
 const renderedHealth = (t: TerrainObject) =>
-    t.type === 'tree' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
+    t.type === 'tree' || t.type === 'bush' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
 
 // The engine changes the ground in place, and this renders with every tick: two
 // hundred items are looked over here for less than React needs to do nothing.
@@ -3066,7 +2973,7 @@ const useTerrainNews = (terrain: TerrainObject[]): number => {
 };
 const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain: TerrainObject[], news: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }) => <>
     {terrain.map(t => {
-        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway and Landmarks
+        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest and Landmarks
         return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
     })}
 </>);
@@ -3768,7 +3675,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
-export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
+export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, windRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
     AIRLESS = airless(mapType);
@@ -3924,6 +3831,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
+
+                <Forest key={`forest-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} windRef={windRef} lift={groundAt} fx={fx} />
 
                 {units.map(u => <Unit3D key={u.id} unit={u} onCanvasClick={onCanvasClick} onUnitClick={onUnitClick} focused={focusIds?.includes(u.id)} selected={selectedIds?.includes(u.id)} />)}
 

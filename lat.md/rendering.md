@@ -100,6 +100,15 @@ sinks or falls out of the sky is shown a moment longer than the rules know it
 (`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
 draws a fighter in passes over the spot where the rules hold it (`STRAYS` says how far off).
 
+## Trees
+
+All trees of the field are one mesh in `components/Forest.tsx`; a small texture tells its
+shader what has become of each: bent, fallen, or how far the fire has got.
+
+`components/trees.ts` grows them from limbs, a dark core and cards of leaves. They lean in
+the wind the rules use for [[game-loop#Chain reactions]], fall the way they were pushed
+(`TerrainObject.rot`) and burn from the root up. smoke73 watches them.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

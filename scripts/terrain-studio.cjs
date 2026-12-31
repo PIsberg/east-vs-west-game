@@ -1,0 +1,98 @@
+/**
+ * A contact sheet of the ground: real pictures out of the running game, of what stands on
+ * the field and what the war does to it.
+ *
+ *   node scripts/terrain-studio.cjs trees out.jpg --map=WINTER
+ *   node scripts/terrain-studio.cjs my-plan.js out.jpg --map=URBAN --cols=4 --w=480 --h=320
+ *
+ * The first argument is a sheet from SHEETS below or a file with the body of an async
+ * function of (S, D). D() is __ewDebug; S knows
+ *   shot(label, x, y, [ahead, up, side], far, height)  a picture of that spot from there
+ *   home(label)                                        the player's opening view
+ *   wait(ms), row(), pick(x, y, test)                  the nearest place from x, y on that passes
+ *
+ * Options: --map, --seed, --fx=low, --cols, --w, --h, --query=…; EW_URL for a frozen build.
+ * Like scripts/unit-studio.cjs it needs a dev server, puppeteer-core and Edge.
+ */
+const fs = require('fs');
+const puppeteer = require('puppeteer-core');
+const arg = (n, d) => process.argv.find(a => a.startsWith('--' + n + '='))?.split('=').slice(1).join('=') ?? d;
+const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
+
+const SHEETS = {
+  // Felled by a tank, burnt, and beside a blast
+  trees: `
+    D().flatten(); D().setWeather('clear', 9999); await S.wait(400);
+    const kind = (x, y, m) => Math.abs((x * 73856093) ^ (y * 19349663)) % m;
+    const row = (x0, y) => [0, 1, 2].map(k => { const p = S.pick(x0 + k * 62, y, (x, y) => kind(x, y, 3) === k); D().plant('tree', ...p); return p; });
+    row(150, 250); await S.wait(500); await S.shot('standing', 215, 250, [0, 0.45, 1], 330, 30);
+    D().spawn('WEST', 'TANK', 85, 252);
+    for (let i = 0; i < 5; i++) { await S.wait(i ? 700 : 1800); await S.shot('run over', 205, 250, [0, 0.45, 1], 330, 20); }
+    await S.wait(12000); await S.shot('stumps', 205, 250, [0, 0.45, 1], 330, 20); S.row();
+    const fire = row(500, 150); await S.wait(300); for (const t of fire) D().ignite(...t);
+    for (let i = 0; i < 8; i++) { await S.wait(900); await S.shot('on fire', 565, 150, [0, 0.45, 1], 250, 34); } S.row();
+    row(500, 330); D().plant('barrel', 532, 340); await S.wait(500); D().ignite(532, 340);
+    for (let i = 0; i < 4; i++) { await S.wait(i ? 200 : 40); await S.shot('blast', 545, 330, [0, 0.35, 1], 190, 30); }`,
+};
+
+const page = async ({ plan, W, H, cols }) => {
+  const frame = () => new Promise(r => requestAnimationFrame(r)), wait = ms => new Promise(r => setTimeout(r, ms));
+  const gl = __ewGL, cam = __ewCamObj, rows = [], sheet = [], eye = cam.clone();
+  let view = null, wanted = null;
+  // The game keeps its camera; only the matrices it draws with are ours
+  const own = cam.updateMatrixWorld;
+  cam.updateMatrixWorld = function (f) {
+    if (!view) return own.call(this, f);
+    this.projectionMatrix.copy(eye.projectionMatrix); this.projectionMatrixInverse.copy(eye.projectionMatrixInverse);
+    this.matrixWorld.copy(eye.matrixWorld); this.matrixWorldInverse.copy(eye.matrixWorld).invert();
+  };
+  const draw = gl.render;
+  let n = 0, passes = 0;
+  gl.render = function (s, c) { draw.call(this, s, c); if (gl.getRenderTarget()) return; n++; if (wanted && !--wanted.skip) { const w = wanted; wanted = null; w.take(); } };
+  for (let i = 0; i < 8; i++) { n = 0; await frame(); if (n) passes = n; } // how often one picture reaches the canvas
+  const grab = async label => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; sheet.push(c);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    await new Promise(done => { wanted = { skip: passes || 1, take: () => { const cw = gl.domElement.width, ch = gl.domElement.height, k = Math.min(cw / W, ch / H); g.drawImage(gl.domElement, (cw - W * k) / 2, (ch - H * k) / 2, W * k, H * k, 0, 0, W, H); done(); } }; });
+    g.font = '12px sans-serif'; g.fillStyle = '#000a'; g.fillRect(0, 0, g.measureText(label).width + 8, 17); g.fillStyle = '#fff'; g.fillText(label, 4, 12);
+  };
+  const S = {
+    wait, frame, row: () => rows.push(sheet.splice(0)),
+    pick: (x, y, test) => { for (let i = 0; i < 400; i++) { const p = [x + i % 20, y + Math.floor(i / 20)]; if (test(...p)) return p; } return [x, y]; },
+    home: async l => { view = null; await frame(); await frame(); await grab(l); },
+    shot: async (label, x, z, [ahead, up, side], far, high = 8) => {
+      eye.clearViewOffset(); eye.fov = 30; eye.aspect = gl.domElement.width / gl.domElement.height; eye.near = 1; eye.far = 6000; eye.updateProjectionMatrix();
+      const k = far / Math.hypot(ahead, up, side);
+      eye.position.set(x + ahead * k, high + up * k, z + side * k); eye.lookAt(x, high, z); eye.updateMatrixWorld(true);
+      view = eye; await grab(label);
+    },
+  };
+  await new (Object.getPrototypeOf(async function () {}).constructor)('S', 'D', plan)(S, () => __ewDebug);
+  if (sheet.length) S.row();
+  const wide = cols || Math.max(...rows.map(r => r.length)), all = [];
+  for (const r of rows) for (let i = 0; i < r.length; i += wide) all.push(r.slice(i, i + wide));
+  const out = document.createElement('canvas'); out.width = W * wide; out.height = H * all.length;
+  all.forEach((r, j) => r.forEach((c, i) => out.getContext('2d').drawImage(c, i * W, j * H)));
+  return out.toDataURL('image/jpeg', 0.92);
+};
+
+(async () => {
+  const [what, to] = process.argv.slice(2).filter(a => !a.startsWith('--'));
+  if (!what || !to) { console.log('node scripts/terrain-studio.cjs <' + Object.keys(SHEETS).join('|') + '|plan.js> out.jpg [--map=WINTER]'); process.exit(1); }
+  const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--mute-audio', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'] });
+  const p = await b.newPage();
+  p.on('pageerror', e => console.log('page error:', String(e).slice(0, 400)));
+  await p.setViewport({ width: 1280, height: 800 });
+  await p.setRequestInterception(true);
+  p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
+  await p.evaluateOnNewDocument((m, fx) => { for (const [k, v] of Object.entries({ 'ewv-music': '0', 'ewv-fx': fx, 'ewv-hint-troopctl': '1', 'ewv-cards': '0', 'ewv-forces': '0', 'ewv-prefs': JSON.stringify({ v: 2, playerSide: 'WEST', cpuLevel: 'off', gameMode: 'points', mapType: m }) })) localStorage.setItem(k, v); }, arg('map', 'COUNTRYSIDE'), arg('fx', 'high'));
+  await p.goto(BASE + '?seed=' + arg('seed', '7') + (arg('query') ? '&' + arg('query') : ''), { waitUntil: 'load', timeout: 60000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
+  await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
+  await p.waitForFunction(() => window.__ewDebug?.fastForward && window.__ewScene, { timeout: 60000 });
+  await new Promise(r => setTimeout(r, 3000));
+  const url = await p.evaluate(page, { plan: SHEETS[what] ?? fs.readFileSync(what, 'utf8'), W: +arg('w', 480), H: +arg('h', 320), cols: +arg('cols', 4) });
+  fs.writeFileSync(to, Buffer.from(url.split(',')[1], 'base64'));
+  console.log('wrote', to);
+  await b.close();
+})().catch(e => { console.log('FAIL', e.stack); process.exit(1); });

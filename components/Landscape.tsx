@@ -11,7 +11,9 @@ import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
 import { DEPTH } from './kit';
 import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
-import { GEO_BOULDER, LEAF_CANOPY, LEAF_PINE_1, LEAF_PINE_2, LEAF_PINE_3 } from './flora';
+import { GEO_BOULDER } from './flora';
+import { foliage, foliageShadow } from './Forest';
+import { Species, VARIANTS, plant } from './trees';
 
 // ── The land ────────────────────────────────────────────────────────────────
 // The battlefield used to be a flat rectangle with cones on it, standing on an
@@ -413,54 +415,33 @@ const Cone = ({ channels, rail, fx }: { channels: Channel[], rail?: Rail, fx: 'h
 
 // ── Woods ───────────────────────────────────────────────────────────────────
 
-const paint = (g: THREE.BufferGeometry, color: string, cap?: string): THREE.BufferGeometry => {
-    const out = g.index ? g.toNonIndexed() : g.clone();
-    out.deleteAttribute('uv');
-    const n = out.getAttribute('position').count, src = out.getAttribute('color'), pos = out.getAttribute('position');
-    out.computeBoundingBox();
-    const y0 = out.boundingBox!.min.y, y1 = out.boundingBox!.max.y;
-    const t = new THREE.Color(color), s = new THREE.Color(cap ?? color), c = new THREE.Color();
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-        c.copy(t).lerp(s, cap ? smoothstep(0.25, 0.75, (pos.getY(i) - y0) / (y1 - y0)) : 0);
-        const k = src ? src.getX(i) : 1;
-        col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
-    }
-    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return out;
-};
-const treeGeo = new Map<string, THREE.BufferGeometry>();
-const woodTree = (kind: 'pine' | 'broadleaf', snowy: boolean): THREE.BufferGeometry => {
-    const key = kind + snowy;
-    let g = treeGeo.get(key);
-    if (g) return g;
-    const trunk = paint(new THREE.CylinderGeometry(3, 5, 26, 5).translate(0, 11, 0), '#4a3522');
-    const cap = snowy ? '#f1f5f9' : undefined;
-    // Snow has to be in the geometry, so a snowy tree carries its own green and
-    // the instance colour only shades it; a bare one is all instance colour.
-    const leaf = snowy ? '#52796a' : '#ffffff';
-    g = mergeBufferGeometries(kind === 'pine'
-        ? [trunk, paint(LEAF_PINE_1.clone().translate(0, 32, 0), leaf, cap), paint(LEAF_PINE_2.clone().translate(0, 48, 0), leaf, cap), paint(LEAF_PINE_3.clone().translate(0, 62, 0), leaf, cap)]
-        : [trunk, paint(LEAF_CANOPY.clone().scale(21, 19, 21).translate(0, 42, 0), '#ffffff'), paint(LEAF_CANOPY.clone().scale(13, 12, 13).translate(12, 34, 5), '#ffffff')])!;
-    treeGeo.set(key, g);
+// The field's own trees (trees.ts) with a fifth of the triangles, three of each kind.
+// They have the wind, and no war to take part in.
+const farTree = (kind: Species, variant: number): THREE.BufferGeometry => {
+    const p = plant(kind, variant, true), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(p.col, 3)); g.setAttribute('aFoil', new THREE.BufferAttribute(p.foil, 4));
+    g.setIndex(new THREE.BufferAttribute(p.idx, 1));
     return g;
 };
-const MAT_WOOD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
 
-const WOODS: Partial<Record<MapType, { pines: number; broad: number; pine: string[]; leaf: string[] }>> = {
-    [MapType.COUNTRYSIDE]: { pines: 330, broad: 190, pine: ['#2f6b36', '#286030', '#3a7a3c'], leaf: ['#4d8a35', '#5f9a3a', '#7a9a35'] },
-    [MapType.ARCHIPELAGO]: { pines: 110, broad: 230, pine: ['#2b7a48', '#256e40'], leaf: ['#3f9a50', '#57a84e', '#2f8a4a'] },
-    [MapType.WINTER]: { pines: 460, broad: 0, pine: ['#ffffff', '#dfe9e4', '#c3d3cb'], leaf: [] },
+/** How many of what. Snow on them all, or none */
+const WOODS: Partial<Record<MapType, Partial<Record<Species, number>>>> = {
+    [MapType.COUNTRYSIDE]: { spruce: 300, oak: 130, birch: 90 },
+    [MapType.ARCHIPELAGO]: { palm: 150, oak: 190 },
+    [MapType.WINTER]: { snowSpruce: 400, bareBirch: 60 },
 };
 
 const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channel[], rail?: Rail }) => {
-    const plan = WOODS[mapType]!;
-    const pineRef = useRef<THREE.InstancedMesh>(null!), broadRef = useRef<THREE.InstancedMesh>(null!);
+    const plan = WOODS[mapType]!, group = useRef<THREE.Group>(null!);
+    const made = useMemo(() => ({ paint: foliage({ solid: true }), shade: foliageShadow() }), []);
+    const kinds = useMemo(() => (Object.keys(plan) as Species[]).flatMap(kind => Array.from({ length: VARIANTS }, (_, v) => ({ kind, v, n: Math.ceil(plan[kind]! / VARIANTS), shape: farTree(kind, v) }))), [plan]);
+    useEffect(() => () => made.paint.dispose(), [made]);
+    useEffect(() => () => kinds.forEach(k => k.shape.dispose()), [kinds]);
     useEffect(() => {
         const rnd = lcg(777 + mapType.length);
         const dummy = new THREE.Object3D(), col = new THREE.Color();
-        const plant = (mesh: THREE.InstancedMesh | null, count: number, tones: string[], scale: number) => {
-            if (!mesh) return;
+        const grow = (mesh: THREE.InstancedMesh, count: number) => {
             let n = 0;
             for (let tries = 0; tries < count * 14 && n < count; tries++) {
                 // Thickest just behind the field, thinning out into the hills
@@ -474,26 +455,25 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
                 if (rail && Math.abs(x - railX(rail, z)) < 34) continue;
                 const y = countryHeight(mapType, x, z, channels, rail);
                 if (y > 210 || (mapType === MapType.ARCHIPELAGO && y < 3)) continue;
-                const s = scale * (0.6 + rnd() * 0.65);
+                const s = 0.6 + rnd() * 0.6;
                 dummy.position.set(x, y - 2, z);
                 dummy.rotation.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08);
                 dummy.scale.set(s, s * (0.85 + rnd() * 0.4), s);
                 dummy.updateMatrix();
                 mesh.setMatrixAt(n, dummy.matrix);
-                mesh.setColorAt(n, col.set(tones[Math.floor(rnd() * tones.length)]).offsetHSL(0, 0, (rnd() - 0.5) * 0.07));
+                const k = 0.8 + rnd() * 0.3;
+                mesh.setColorAt(n, col.setRGB(k * (0.92 + rnd() * 0.16), k, k * (0.92 + rnd() * 0.12)));
                 n++;
             }
             mesh.count = n;
             mesh.instanceMatrix.needsUpdate = true;
             if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         };
-        plant(pineRef.current, plan.pines, plan.pine, 0.95);
-        plant(broadRef.current, plan.broad, plan.leaf, 1);
-    }, [mapType, plan, channels, rail]);
+        kinds.forEach((k, i) => grow(group.current.children[i] as THREE.InstancedMesh, k.n));
+    }, [mapType, kinds, channels, rail]);
     return (
-        <group>
-            <instancedMesh ref={pineRef} args={[woodTree('pine', mapType === MapType.WINTER), MAT_WOOD, plan.pines]} frustumCulled={false} customDepthMaterial={DEPTH.tinted} castShadow />
-            {plan.broad > 0 && <instancedMesh ref={broadRef} args={[woodTree('broadleaf', false), MAT_WOOD, plan.broad]} frustumCulled={false} customDepthMaterial={DEPTH.tinted} castShadow />}
+        <group ref={group}>
+            {kinds.map(k => <instancedMesh key={k.kind + k.v} args={[k.shape, made.paint, k.n]} frustumCulled={false} raycast={() => {}} customDepthMaterial={made.shade} castShadow />)}
         </group>
     );
 };
