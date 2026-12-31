@@ -21,6 +21,8 @@ interface FlameAnchor { obj: THREE.Object3D; size: number; seed: number }
 const ANCHORS = new Set<FlameAnchor>();
 let anchorSeq = 0;
 
+/** A fire that catches or dies down: `obj.userData.heat`, 0 to 1, is how much of its size it has */
+const heatOf = (a: FlameAnchor) => a.size * (a.obj.userData.heat ?? 1);
 /** Sets fire to a spot that moves with `obj`. Returns what puts it out. */
 export const burnAt = (obj: THREE.Object3D, size: number) => {
     const a: FlameAnchor = { obj, size, seed: (anchorSeq++ * 0.618034) % 1 };
@@ -193,9 +195,10 @@ export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x
 
         // Glows first: they are the light the fire throws, everything else sits on top
         for (const a of ANCHORS) {
-            const e = a.obj.matrixWorld.elements;
+            const e = a.obj.matrixWorld.elements, size = heatOf(a);
+            if (size < 0.4) continue;
             const flick = 0.75 + 0.25 * Math.sin(time * 11 + a.seed * 40) * Math.sin(time * 7.3 + a.seed * 9);
-            put(e[12], e[13] + a.size * 0.4, e[14], a.size * 4.2, KIND_GLOW, 0.17 * flick, a.seed);
+            put(e[12], e[13] + size * 0.4, e[14], size * 4.2, KIND_GLOW, 0.17 * flick, a.seed);
         }
         for (const p of particles) {
             if (!p.isFireball) continue;
@@ -242,9 +245,10 @@ export const FireLayer = ({ particles, lift }: { particles: Particle[], lift: (x
         }
 
         for (const a of ANCHORS) {
-            const e = a.obj.matrixWorld.elements;
-            put(e[12], e[13], e[14], a.size * 2.2, KIND_FLAME, 0, a.seed);
-            put(e[12] + a.size * 0.32, e[13], e[14] + a.size * 0.2, a.size * 1.5, KIND_FLAME, 0, (a.seed + 0.41) % 1);
+            const e = a.obj.matrixWorld.elements, size = heatOf(a);
+            if (size < 0.4) continue;
+            put(e[12], e[13], e[14], size * 2.2, KIND_FLAME, 0, a.seed);
+            put(e[12] + size * 0.32, e[13], e[14] + size * 0.2, size * 1.5, KIND_FLAME, 0, (a.seed + 0.41) % 1);
         }
 
         for (const p of particles) {

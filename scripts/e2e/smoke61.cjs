@@ -181,7 +181,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
       const lit = await p.evaluate(async () => {
         const t = __ewDebug.fastForward(0).tick; __ewDebug.fastForward(1200 - t);
         for (const o of __ewDebug.trees().filter(o => o.type === 'tree').slice(-12)) __ewDebug.ignite(o.x, o.y);
-        let n = 0; while (__ewDebug.fastForward(150).tick < 6000) { n = Math.max(n, __ewDebug.trees().filter(o => o.state === 'burning').length); await new Promise(r => setTimeout(r, 0)); }
+        // Counted at once: 150 ticks on, the rain has put some of them out
+        let n = __ewDebug.trees().filter(o => o.state === 'burning').length; while (__ewDebug.fastForward(150).tick < 6000) { n = Math.max(n, __ewDebug.trees().filter(o => o.state === 'burning').length); await new Promise(r => setTimeout(r, 0)); }
         return n;
       });
       await new Promise(r => setTimeout(r, 1500));

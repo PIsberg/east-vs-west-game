@@ -91,7 +91,7 @@ export interface TerrainObject {
   landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx
   wreckOf?: UnitType | 'locomotive' | 'wagon'; // 'wreck' only: which vehicle died here — picks the hulk silhouette
   wreckTeam?: Team;       // and whose it was: the two sides drive different ones
-  rot?: number; // 'wreck' only: the heading it died on (map radians). Drawn, never read by the sim
+  rot?: number; // map radians: the heading a 'wreck' died on, the way a felled 'tree' was pushed. Drawn, never read by the sim
   rail?: Rail; // 'rail' only: the gold train's line (goldTrain.ts), one per map
   // Occupiable buildings — infantry strongpoints. A house with `occupiable` set
   // can be garrisoned: the first team whose riflemen reach it captures it (a flag
@@ -243,7 +243,6 @@ export interface Particle {
   targetPos?: Vector2D; // A bolt from `position` to here, from the height `alt` to `altTo` (Arc in GameScene.tsx)
   altTo?: number;
   isGroundDecal?: boolean;
-  isSkid?: boolean; // Faint vehicle tread marks; rot gives the travel direction
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)

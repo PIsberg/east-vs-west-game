@@ -44,6 +44,41 @@ const tools = () => {
     await t.wait(200);
     return { on: Math.abs(x() - a[0]), wheel: (a[1] - w.rotation.z) * r, up: runs.up, down: runs.down };
   };
+  // The picture itself: a square of it round the spot `up` above the field at x, y, r field
+  // units to each side, as [red, green, blue] per pixel. For what only the graphics card knows
+  t.snap = (x, y, up, r) => new Promise(done => {
+    const gl = __ewGL, own = gl.render, cam = __ewCamObj, V = cam.position.constructor;
+    gl.render = function (scene, camera) {
+      own.call(this, scene, camera);
+      if (gl.getRenderTarget()) return;
+      gl.render = own;
+      const el = gl.domElement, p = new V(x, up, y).project(cam), q = new V(x, up + r, y).project(cam);
+      const px = (p.x + 1) / 2 * el.width, py = (1 - p.y) / 2 * el.height, half = Math.max(3, Math.round(Math.abs((1 - q.y) / 2 * el.height - py))), n = half * 2;
+      const c = document.createElement('canvas'); c.width = c.height = n;
+      const g = c.getContext('2d'); g.drawImage(el, px - half, py - half, n, n, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n).data, out = [];
+      for (let i = 0; i < d.length; i += 4) out.push([d[i], d[i + 1], d[i + 2]]);
+      done(out);
+    };
+  });
+  // How much of a snapshot differs from another one, 0 to 1
+  t.differs = (a, b, by = 30) => a.filter((c, i) => Math.abs(c[0] - b[i][0]) + Math.abs(c[1] - b[i][1]) + Math.abs(c[2] - b[i][2]) > by).length / a.length;
+  // How much of a snapshot does not look like bare ground, by the ground at `bare` in the same light
+  t.covered = async (x, y, up, r, bare, by = 60) => {
+    const seen = await t.snap(x, y, up, r), g = await t.snap(bare[0], bare[1], 0, 4), mean = [0, 1, 2].map(k => g.reduce((s, c) => s + c[k], 0) / g.length);
+    return seen.filter(c => Math.abs(c[0] - mean[0]) + Math.abs(c[1] - mean[1]) + Math.abs(c[2] - mean[2]) > by).length / seen.length;
+  };
+  // Looks at a spot from nearby: from [ahead, up, side] of it, that far away. look() gives the camera back
+  t.look = async (x, y, from, far = 60) => {
+    const cam = __ewCamObj, V = cam.position.constructor;
+    delete cam.updateMatrixWorld;
+    if (from) {
+      const eye = cam.clone(), k = far / Math.hypot(...from);
+      eye.position.set(x + from[0] * k, 3 + from[1] * k, y + from[2] * k); eye.near = 1; eye.updateProjectionMatrix(); eye.lookAt(new V(x, 3, y)); eye.updateMatrixWorld(true);
+      cam.updateMatrixWorld = function () { this.projectionMatrix.copy(eye.projectionMatrix); this.projectionMatrixInverse.copy(eye.projectionMatrixInverse); this.matrixWorld.copy(eye.matrixWorld); this.matrixWorldInverse.copy(eye.matrixWorld).invert(); };
+    }
+    await t.frame(); await t.frame();
+  };
   t.clear = async () => { await t.until(() => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); return !__ewDebug.roster().length; }, 9000); }; // a medic brings them back otherwise
 };
 

@@ -16,7 +16,7 @@ Regular particles and projectiles render through two `InstancedMesh`es
 `isSpecialParticle`.
 
 Two more instanced paths carry the rest: `InstancedDecals` (scorch marks,
-crater rims, tread marks) and `InstancedUnitOverlays` (team ring, health bar,
+crater rims) and `InstancedUnitOverlays` (team ring, health bar,
 aircraft shadow) — four draw calls for the whole army instead of one per unit.
 These read `units` directly each frame, not React props.
 
@@ -99,6 +99,23 @@ design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
 sinks or falls out of the sky is shown a moment longer than the rules know it
 (`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
 draws a fighter in passes over the spot where the rules hold it (`STRAYS` says how far off).
+
+## Trees
+
+All trees of the field are one mesh in `components/Forest.tsx`; a small texture tells its
+shader what has become of each: bent, fallen, or how far the fire has got.
+
+`components/trees.ts` grows them from limbs, a dark core and cards of leaves. They lean in
+the wind the rules use for [[game-loop#Chain reactions]], fall the way they were pushed
+(`TerrainObject.rot`) and burn from the root up. smoke73 watches them.
+
+## Grass and trodden ground
+
+`components/Meadow.tsx` keeps a small map of the field: how flat, which way, how burnt. Grass, bushes and the land itself read it in their shaders.
+
+Hulls and boots press it down, fireballs and fires burn it, and an eighth of it recovers with
+each picture. It is fed from the units the player can see, so nobody leaves a trail in the fog.
+What grows comes from `sprig` in `components/trees.ts` and is painted like the [[rendering#Trees]].
 
 ## Drawn on demand
 
