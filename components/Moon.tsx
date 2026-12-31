@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import type { Particle, TerrainObject } from '../types';
 import { METEOR } from '../lunar';
 import { lcg, paintCrater } from './groundTexture';
-import { Kit } from './kit';
 import { ribbon, type Channel } from './River';
 
 // What the Moon looks like: the chasm, the sky over it with the Earth in it, and
@@ -185,34 +184,6 @@ export const MoonCrater = ({ item }: { item: TerrainObject }) => {
                     <meshStandardMaterial color="#8d8e93" roughness={1} />
                 </mesh>
             ))}
-        </group>
-    );
-};
-
-// ── What people have built ──────────────────────────────────────────────────
-
-const STEEL = '#8f96a1', DARK = '#4d535d', HAZARD = '#e0a526';
-// A pressure dome with an airlock, where another country has a farmhouse
-const habitat = () => {
-    const k = new Kit().add(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), '#e3e5ea', [0, 0.12, 0]).add(new THREE.CylinderGeometry(1.05, 1.1, 0.24, 28), '#9aa0aa', [0, 0.12, 0]);
-    for (let i = 0; i < 6; i++) k.add(new THREE.TorusGeometry(1.004, 0.022, 5, 20, Math.PI), '#a6acb6', [0, 0.12, 0], [0, i * Math.PI / 6, 0]);
-    k.add(new THREE.CylinderGeometry(0.3, 0.3, 0.62, 14).rotateX(Math.PI / 2), '#c4c8d0', [0, 0.3, 1.12]).add(new THREE.CylinderGeometry(0.33, 0.33, 0.08, 14).rotateX(Math.PI / 2), HAZARD, [0, 0.3, 1.4]).box(0.34, 0.44, 0.04, '#3b424d', [0, 0.28, 1.45]);
-    k.add(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10), '#b7bcc6', [-1.02, 0.3, 0.55]).ball(0.16, '#b7bcc6', [-1.02, 0.55, 0.55]).add(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10), '#b7bcc6', [-1.12, 0.3, 0.2]).ball(0.16, '#b7bcc6', [-1.12, 0.55, 0.2]);
-    return k.done();
-};
-const panes = () => {
-    const k = new Kit();
-    for (let i = 0; i < 9; i++) { const a = Math.PI * 0.5 + (i - 4) * 0.5; if (i !== 4) k.box(0.2, 0.13, 0.05, '#ffd58a', [Math.cos(a) * 0.93, 0.5, Math.sin(a) * 0.93], [0, Math.PI / 2 - a, 0]); }
-    return k.done();
-};
-let DOME: { shell: THREE.BufferGeometry; panes: THREE.BufferGeometry } | null = null;
-export const Habitat = ({ w, d, state }: { w: number, d: number, state?: string }) => {
-    DOME ??= { shell: habitat(), panes: panes() };
-    const r = Math.max(w, d) / 2 + 2;
-    return (
-        <group scale={[r, r * 0.86, r]}>
-            <mesh geometry={DOME.shell} castShadow receiveShadow><meshStandardMaterial vertexColors color={state === 'burning' ? '#5d5753' : state === 'broken' ? '#a39c94' : '#ffffff'} roughness={0.55} /></mesh>
-            <mesh geometry={DOME.panes}><meshBasicMaterial color={state === 'burning' ? '#ff7a2a' : state === 'broken' ? '#6b5a3a' : '#ffd58a'} toneMapped={false} /></mesh>
         </group>
     );
 };

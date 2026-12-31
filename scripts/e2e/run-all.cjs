@@ -66,7 +66,8 @@
  * and goes under, aircraft that lean where they go, never stand in the air and fall when they are hit, a drone that drops what hits (smoke72),
  * what stands and lies on the field: trees that sway, fall and burn, grass that
  * lies where a tank went (smoke73), bridges that arch, lose planks, fall and are laid
- * again (smoke74),
+ * again, houses with a man at a window for every man inside, which break where they
+ * are hit and come down to a ruin, city blocks a giant tank drives through (smoke74),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

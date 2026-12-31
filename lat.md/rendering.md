@@ -125,6 +125,13 @@ A blast knocks out the nearest, the river carries them off, and repair lays them
 both banks. The decks arch: they are part of `height` in `utils/relief.ts` (`SPANS`) and not of
 `land`, so units climb them and boats lie under them. smoke74 watches them.
 
+## Houses
+
+`components/Houses.tsx` draws every [[map-system#Occupiable buildings|house one can hold]] out of the same loose pieces (`components/loose.ts`), with a man at a window for every man inside, and the city's blocks of flats, which only a boss brings down.
+
+The stones that go are the ones that were hit, a collapse leaves corners over a heap, and
+nothing of it re-renders: `useFrame` asks the terrain object. smoke74 watches them too.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

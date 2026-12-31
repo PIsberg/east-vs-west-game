@@ -3320,6 +3320,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const damageBuilding = (b: TerrainObject, dmg: number, hx: number, hy: number) => {
       if (b.state === 'burnt') return;
       b.health = (b.health ?? 0) - dmg;
+      b.hit = { x: hx, y: hy };
       const n = 2 + Math.round(Math.min(dmg, 60) / 20);
       for (let k = 0; k < n; k++) {
         particlesRef.current.push({
@@ -5048,6 +5049,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
     };
     // What a heavy one meets, it drives over. `half`: how far that reaches from its middle
+    // What a house stirs up when it comes down
+    const rubbleDust = (b: TerrainObject, n: number) => {
+      for (let k = 0; k < n; k++) particlesRef.current.push({
+        id: generateId(), position: { x: b.x + (Math.random() - 0.5) * (b.width || 40), y: b.y + (Math.random() - 0.5) * (b.height || 30) },
+        velocity: { x: (Math.random() - 0.5) * 2.2, y: (Math.random() - 0.5) * 2.2 }, drag: 0.9, life: 40 + Math.random() * 50,
+        color: ['#a8a29a', '#8b857c', '#6f6a63', '#57534e'][k % 4], size: 7 + Math.random() * 11, alt: 2 + Math.random() * 18, altVel: 0.4 + Math.random() * 0.8,
+      });
+    };
     const rollOver = (unit: Unit, foes: Unit[], half: number) => {
       const { x, y } = unit.position, tick = tickCountRef.current;
       for (const u of foes) {
@@ -5071,7 +5080,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
         } else if (o.type === 'building' && o.state !== 'burnt') {
           if (o.occupiable) damageBuilding(o, 45, o.x, o.y);
-          else { o.state = 'burnt'; fireball(o.x, o.y, 24); soundService.playLargeExplosion(o.x); }
+          else { o.state = 'burnt'; fireball(o.x, o.y, 24); rubbleDust(o, 40); soundService.playLargeExplosion(o.x); }
         }
       }
     };
@@ -7167,8 +7176,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 damage: BUILDING_GARRISON_DAMAGE, maxRange: BUILDING_FIRE_RANGE, distanceTraveled: 0,
                 targetType: 'ground', sourceType: UnitType.SOLDIER,
               });
+              climb(Math.max(40, best), 17, 11); // out of the window
             }
-            particlesRef.current.push({ id: generateId(), position: { x: ex, y: ey }, life: 6, color: '#fde68a', size: 3 });
             soundService.playRifleShot(ex);
             bld.fireCooldown = BUILDING_FIRE_COOLDOWN;
           }
@@ -7202,16 +7211,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         soundService.playLargeExplosion(bld.x);
         shakeRef.current = Math.max(shakeRef.current, 6);
-        for (let k = 0; k < 18; k++) {
-          particlesRef.current.push({
-            id: generateId(),
-            position: { x: bld.x + (Math.random() - 0.5) * (bld.width || 40), y: bld.y + (Math.random() - 0.5) * (bld.height || 30) },
-            velocity: { x: (Math.random() - 0.5) * 2.2, y: (Math.random() - 0.5) * 2.2 },
-            drag: 0.9, life: 40 + Math.random() * 30,
-            color: k % 3 === 0 ? '#78716c' : k % 3 === 1 ? '#57534e' : '#292524',
-            size: 5 + Math.random() * 8, alt: 4 + Math.random() * 14, altVel: 0.8 + Math.random() * 0.8,
-          });
-        }
+        rubbleDust(bld, 26);
         particlesRef.current.push({ id: generateId(), position: { x: bld.x, y: bld.y }, life: 600, color: '#292524', size: (bld.width || 40) * 0.7, isGroundDecal: true });
       } else {
         const frac = (bld.health ?? 0) / (bld.maxHealth || 1);

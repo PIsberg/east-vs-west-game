@@ -10,7 +10,7 @@ import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, V
 import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, SINK_TICKS, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth, STEEL, type Design } from './machines';
-import { ROLL, ROLL_PIVOT, rolled, trooper, UNIFORM, type Ground, type Role } from './soldier';
+import { ROLL, ROLL_PIVOT, rolled, statueOf, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { bumpTexture, lcg } from './groundTexture';
@@ -18,13 +18,14 @@ import { GEO_BOULDER } from './flora';
 import { Forest } from './Forest';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
-import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
+import { houseOf, Houses, type Rifleman } from './Houses';
+import { Country, HillMesh, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
-import { Atmosphere, Clouds, getDayFactor, Precipitation, SkyDome, type WeatherKind } from './Weather';
+import { Atmosphere, Clouds, Precipitation, SkyDome, type WeatherKind } from './Weather';
 import { railX, type GoldTrain } from '../goldTrain';
 import type { Wind } from '../wildfire';
 import type { Force } from '../forces';
@@ -36,7 +37,7 @@ import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
-import { Habitat, MeteorFall, MoonCrater, MoonSky } from './Moon';
+import { MeteorFall, MoonCrater, MoonSky } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
 import { channelsOf, RiverRenderer } from './River';
 import { Landmarks } from './Landmarks';
@@ -701,13 +702,6 @@ const FieldLabel = ({ y, material }: { y: number, material: THREE.SpriteMaterial
     });
     return <sprite ref={ref} position={[0, y, 0]} material={material} />;
 };
-// The wall under a gable: a prism one long, two deep, one high, ridge along X
-const GEO_GABLE = (() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([0.5, 0, 1, 0.5, 0, -1, 0.5, 1, 0, -0.5, 0, -1, -0.5, 0, 1, -0.5, 1, 0], 3));
-    g.computeVertexNormals();
-    return g;
-})();
 const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial => {
     const key = `${text}|${color}`;
     let m = LABEL_CACHE.get(key);
@@ -961,6 +955,19 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             {man.welds && <sprite ref={seam} name="arc" visible={false} material={arcMaterial()} />}
         </group>
     );
+};
+
+// The men at the windows of a house are riflemen, too: one still picture of them per side
+const STATUES = new Map<string, Rifleman>();
+const Strongpoints = (props: { terrain: TerrainObject[], units: Unit[], particles: Particle[], mapType: MapType, fx: 'high' | 'low' }) => {
+    const { scene, animations } = useGLTF(MODEL_URL.soldier), vac = GROUND === 'vac' ? 'vac' : 'green';
+    const man = (team: Team): Rifleman => {
+        const side = team === Team.WEST ? 'W' : 'E', key = side + vac + teamTint(team);
+        let m = STATUES.get(key);
+        if (!m) { const t = trooper(scene, animations, 'rifleman', side, GROUND); STATUES.set(key, m = { geometry: statueOf(t, 'Fire', 0.75), muzzle: t.muzzle.Fire, material: tintedMaterial(UNIFORM, { materials: ['*'], color: teamTint(team), strength: 0.8, rim: 0.7, camo: 7 }, false) }); }
+        return m;
+    };
+    return <Houses {...props} ground={groundAt} men={{ W: man(Team.WEST), E: man(Team.EAST) }} scale={SOLDIER_SCALE} flash={{ geometry: GEO_FLASH_LIGHT, material: flashMaterial('orange') }} paint={t => t === Team.WEST ? '#3b82f6' : eastColor('#ef4444')} />;
 };
 
 const TMP_AHEAD = new THREE.Vector3();
@@ -2342,59 +2349,6 @@ const RepairMarker = () => {
     );
 };
 
-// Shared fittings of an occupiable strongpoint: ground objective ring,
-// sandbag ring, rooftop flag, the "5/30" readout and roofline fire. Used by
-// both the urban block and the rural farmhouse.
-const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, poleY, labelY }: {
-    w: number, d: number, h: number, flagColor: string, occupant: Team | null, burning: boolean,
-    label: THREE.SpriteMaterial | null, poleY: number, labelY: number,
-}) => {
-    const markR = Math.max(w, d) * 0.5;
-    const bw = w / 2 + 3, bd = d / 2 + 3, gy = -h / 2 + 2;
-    const spots: [number, number][] = [[-bw, -bd], [0, -bd], [bw, -bd], [bw, 0], [bw, bd], [0, bd], [-bw, bd], [-bw, 0]];
-    return (
-        <group>
-            {/* Objective marker ring on the ground — neutral grey while it's up
-                for grabs, the holder's colour once taken */}
-            <mesh position={[0, -h / 2 + 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <ringGeometry args={[markR + 4, markR + 8, 40]} />
-                <meshBasicMaterial color={flagColor} transparent opacity={occupant ? 0.5 : 0.26} toneMapped={false} depthWrite={false} />
-            </mesh>
-            {/* Sandbag barricade ringing the base — reads as a fortified position */}
-            {!burning && spots.map(([sx, sz], i) => (
-                <group key={`sb${i}`} position={[sx, gy, sz]} rotation={[0, ((i * 37) % 7) * 0.15, 0]}>
-                    <mesh position={[0, 2, 0]} scale={[1.2, 0.5, 0.9]} castShadow>
-                        <sphereGeometry args={[4, 8, 6]} />
-                        <meshStandardMaterial color="#7c6142" roughness={1} />
-                    </mesh>
-                    <mesh position={[0.8, 4.4, 0]} scale={[1, 0.45, 0.8]} castShadow>
-                        <sphereGeometry args={[4, 8, 6]} />
-                        <meshStandardMaterial color="#6b5238" roughness={1} />
-                    </mesh>
-                </group>
-            ))}
-            {/* Flag on a rooftop pole — team colours when held, a pale neutral
-                pennant when the house is still up for grabs */}
-            <group position={[w * 0.34, poleY, d * 0.3]}>
-                <mesh position={[0, 9, 0]} castShadow>
-                    <cylinderGeometry args={[0.5, 0.5, 18]} />
-                    <meshStandardMaterial color="#57534e" />
-                </mesh>
-                <mesh position={[3.6, 15, 0]}>
-                    <boxGeometry args={[7, 4.5, 0.4]} />
-                    <meshStandardMaterial color={flagColor} emissive={flagColor} emissiveIntensity={occupant ? 0.35 : 0} side={THREE.DoubleSide} />
-                </mesh>
-            </group>
-            {/* Occupancy readout, e.g. "5/30", above the roof */}
-            {label && <FieldLabel y={labelY} material={label} />}
-            {/* Fire licking the roofline once the house is burning */}
-            {burning && [[-w * 0.25, d * 0.1], [w * 0.2, -d * 0.15], [0, d * 0.2]].map(([lx, lz], i) => (
-                <Flame key={`f${i}`} position={[lx, h / 2 + (i % 2 ? 1 : 0), lz]} size={i === 2 ? 14 : 11} />
-            ))}
-        </group>
-    );
-};
-
 // Boulders belong to their country: field stone, concrete, sandstone, slate
 const ROCK_TONES: Record<MapType, [string, string, string]> = {
     [MapType.COUNTRYSIDE]: ['#7d766c', '#6f685e', '#8a8378'],
@@ -2574,221 +2528,19 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
             </ClickableGroup>
         );
     } else if (item.type === 'building') {
-        const seed = Math.abs((item.x * 73856093) ^ (item.y * 19349663));
-        const h = 30 + (seed % 40); // Varied height 30-70
-        const w = item.width || 30;
-        const d = item.height || 30;
-        const occ = !!item.occupiable;
-        const occupant = item.occupant ?? null;
-        const filled = item.garrisonUnits?.length ?? 0;
-        const capv = item.capacity ?? 0;
-        const flagColor = occupant === Team.WEST ? '#3b82f6' : occupant === Team.EAST ? eastColor('#ef4444') : '#d6d3d1';
-
-        // A collapsed strongpoint: a low pile of rubble where the house stood.
-        // First collapse leaves a LIVE mound (isRubble, still occupiable — it
-        // keeps its objective fittings at ground level); the second collapse
-        // ('burnt') is the dead pile.
-        const isRubblePile = item.state === 'burnt' || !!item.isRubble;
-        if (isRubblePile) {
-            const rh = Math.min(14, h * 0.28);
-            const live = occ && item.state !== 'burnt';
-            const rubbleLabel = live ? labelMaterial(`${filled}/${capv}`, flagColor) : null;
-            // The key: a city block's wall is a shared geometry, and taking that from a mesh
-            // React keeps leaves it with none. The pile was there and nobody saw it.
-            return (
-                <ClickableGroup key="rubble" position={[item.x, rh / 2, item.y]} onCanvasClick={onCanvasClick}>
-                    <mesh castShadow receiveShadow>
-                        <boxGeometry args={[w, rh, d]} />
-                        <meshStandardMaterial color="#292524" roughness={1} />
-                    </mesh>
-                    {/* Broken wall stubs poking out of the debris */}
-                    {[[-w * 0.32, -d * 0.28], [w * 0.3, d * 0.22], [w * 0.1, -d * 0.3]].map(([lx, lz], i) => (
-                        <mesh key={i} position={[lx, rh * 0.5 + 3 + (seed % 5), lz]} rotation={[0, (seed + i) % 3, (i % 2 ? 0.3 : -0.25)]} castShadow>
-                            <boxGeometry args={[w * 0.22, 8 + (seed % 6), d * 0.2]} />
-                            <meshStandardMaterial color="#1c1917" roughness={1} />
-                        </mesh>
-                    ))}
-                    {/* Rubble chunks */}
-                    {[0.5, 1.8, 3.1, 4.4, 5.6].map((a, i) => (
-                        <mesh key={`r${i}`} position={[Math.cos(a) * w * 0.34, rh * 0.5 + 1, Math.sin(a) * d * 0.34]} rotation={[a, a * 2, 0]} castShadow>
-                            <dodecahedronGeometry args={[3 + (seed + i) % 3, 0]} />
-                            <meshStandardMaterial color="#44403c" roughness={1} />
-                        </mesh>
-                    ))}
-                    {live && (
-                        <group>
-                            {/* Objective ring survives the collapse — the ground still matters */}
-                            <mesh position={[0, -rh / 2 + 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                                <ringGeometry args={[Math.max(w, d) * 0.5 + 4, Math.max(w, d) * 0.5 + 8, 40]} />
-                                <meshBasicMaterial color={flagColor} transparent opacity={occupant ? 0.5 : 0.26} toneMapped={false} depthWrite={false} />
-                            </mesh>
-                            {/* A stubborn flag jammed into the debris */}
-                            <group position={[w * 0.2, rh / 2, d * 0.15]}>
-                                <mesh position={[0, 7, 0]} castShadow>
-                                    <cylinderGeometry args={[0.5, 0.5, 14]} />
-                                    <meshStandardMaterial color="#57534e" />
-                                </mesh>
-                                <mesh position={[3.4, 11.5, 0]}>
-                                    <boxGeometry args={[6.5, 4, 0.4]} />
-                                    <meshStandardMaterial color={flagColor} emissive={flagColor} emissiveIntensity={occupant ? 0.35 : 0} side={THREE.DoubleSide} />
-                                </mesh>
-                            </group>
-                            {rubbleLabel && (
-                                <sprite position={[0, rh / 2 + 18, 0]} scale={[rubbleLabel.userData.w, rubbleLabel.userData.h, 1]} material={rubbleLabel} />
-                            )}
-                            {item.state === 'burning' && [[-w * 0.2, d * 0.1], [w * 0.15, -d * 0.12]].map(([lx, lz], i) => (
-                                <Flame key={`rf${i}`} position={[lx, rh / 2, lz]} size={9} />
-                            ))}
-                        </group>
-                    )}
-                </ClickableGroup>
-            );
-        }
-
-        // Battle damage darkens and scorches the walls as HP falls
-        const wallColor = item.state === 'burning' ? '#4a433e'
-            : item.state === 'broken' ? '#626775'
-            : ['#a3aab5', '#b59a86', '#8f97a5', '#c2b9a8'][seed % 4];
-        const roofProp = seed % 4; // 0 water tank, 1 AC units, 2 antenna, 3 bare
-        const hasSetback = h > 52;
-        // Always show the counter on a strongpoint (pale when it's still neutral),
-        // so a house you can take reads as an objective at a glance — even amid a
-        // block of ordinary buildings.
-        const occLabel = occ ? labelMaterial(`${filled}/${capv}`, flagColor) : null;
-
-        // Rural maps: a farmhouse — plaster or stone walls under a pitched
-        // roof with a chimney — instead of the city's office block (the same
-        // slate tower used to stand in every countryside field).
-        if (mapType === MapType.MOON) {
-            const r = Math.max(w, d) / 2 + 2, top = r * 0.96;
-            return (
-                <ClickableGroup position={[item.x, top / 2, item.y]} onCanvasClick={onCanvasClick}>
-                    <group position={[0, -top / 2, 0]}><Habitat w={w} d={d} state={item.state} /></group>
-                    {occ && <StrongpointFittings w={w} d={d} h={top} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={top / 2 - 2} labelY={top / 2 + 24} />}
-                </ClickableGroup>
-            );
-        }
-        if (mapType !== MapType.URBAN) {
-            const winter = mapType === MapType.WINTER;
-            const fh = 22 + (seed % 14); // lower than a city block
-            const walls = item.state === 'burning' ? '#4a403a' : item.state === 'broken' ? '#8a7f72'
-                : (winter ? ['#d8d1c4', '#c9c2b6', '#bdb3a4'] : ['#d9c9a8', '#c7b089', '#b8a48c'])[seed % 3];
-            // Winter roofs stay a blue-grey slate under their snow: at the
-            // near-white they used to be, a house vanished into the snowfield
-            const roof = item.state === 'burnt' ? '#292524' : winter ? '#b9c7d3' : ['#9a4a34', '#5b5f68', '#6b4a2b'][(seed >> 2) % 3];
-            const span = Math.max(w, d);
-            const alongX = w >= d; // ridge runs along the longer side
-            const half = Math.min(w, d) / 2;
-            const pane = getDayFactor() < 0.35 && item.state !== 'burnt' ? '#fbbf24' : '#1f2a37';
-            return (
-                <ClickableGroup position={[item.x, fh / 2, item.y]} onCanvasClick={onCanvasClick}>
-                    <mesh castShadow receiveShadow>
-                        <boxGeometry args={[w, fh, d]} />
-                        <meshStandardMaterial color={walls} roughness={0.95} />
-                    </mesh>
-                    {/* Gable roof: two slabs over a wall that runs up into the gable. It was
-                        a box turned on edge, which from the driver's seat was a red diamond. */}
-                    {item.state !== 'burnt' && (
-                        <group position={[0, fh / 2, 0]} rotation={[0, alongX ? 0 : Math.PI / 2, 0]}>
-                            <mesh geometry={GEO_GABLE} scale={[span, half, half]}>
-                                <meshStandardMaterial color={walls} roughness={0.95} />
-                            </mesh>
-                            {[1, -1].map(s => (
-                                <mesh key={s} position={[0, half / 2 - 0.6, s * (half / 2 + 1.6)]} rotation={[s * Math.PI / 4, 0, 0]} castShadow>
-                                    <boxGeometry args={[span + 7, 1.8, half * Math.SQRT2 + 5]} />
-                                    <meshStandardMaterial color={roof} roughness={1} />
-                                </mesh>
-                            ))}
-                        </group>
-                    )}
-                    {/* Chimney */}
-                    {item.state !== 'burnt' && (
-                        <mesh position={[alongX ? span * 0.25 : Math.min(w, d) * 0.18, fh / 2 + Math.min(w, d) * 0.38, alongX ? Math.min(w, d) * 0.18 : span * 0.25]} castShadow>
-                            <boxGeometry args={[4, 10, 4]} />
-                            <meshStandardMaterial color="#6b5244" roughness={1} />
-                        </mesh>
-                    )}
-                    {/* Door on the camera-facing wall + a couple of windows */}
-                    <mesh position={[-w * 0.25, -fh / 2 + 5, d / 2 + 0.2]}>
-                        <boxGeometry args={[6, 10, 0.4]} />
-                        <meshStandardMaterial color="#4a2e1a" roughness={1} />
-                    </mesh>
-                    {/* Windows go right through the house, so every wall has some */}
-                    {[[w * 0.1, 5, d + 0.8, 0], [w * 0.32, 5, d + 0.8, 0], [0, w + 0.8, 5, d * 0.22], [0, w + 0.8, 5, -d * 0.22]].map(([wx, bw, bd, wz], i) => (
-                        <mesh key={`w${i}`} position={[wx, fh * 0.1, wz]}>
-                            <boxGeometry args={[bw, 5, bd]} />
-                            <meshBasicMaterial color={pane} toneMapped={!(getDayFactor() < 0.35)} />
-                        </mesh>
-                    ))}
-                    {/* Packed-earth apron */}
-                    <mesh position={[0, -fh / 2 + 0.4, 0]} receiveShadow>
-                        <boxGeometry args={[w + 10, 0.8, d + 10]} />
-                        <meshStandardMaterial color={winter ? '#c9d1d8' : '#8a7553'} roughness={1} />
-                    </mesh>
-                    {occ && <StrongpointFittings w={w} d={d} h={fh} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={fh / 2 + Math.min(w, d) * 0.3} labelY={fh / 2 + Math.min(w, d) * 0.5 + 18} />}
-                </ClickableGroup>
-            );
-        }
-
+        // The house itself is one of <Houses>. What is left for here: the ring that says it can
+        // be taken, how many are in it, the lamp on a mast, and something to click on
+        const w = item.width || 57, d = item.height || 44, { high, mound, mast } = houseOf(item, mapType), over = item.state === 'burnt', tall = over || item.isRubble ? mound : high;
+        const color = item.occupant === Team.WEST ? '#3b82f6' : item.occupant === Team.EAST ? eastColor('#ef4444') : '#d6d3d1', r = Math.max(w, d) * 0.5 + 9;
         return (
-            <ClickableGroup position={[item.x, h / 2, item.y]} onCanvasClick={onCanvasClick}>
-                {/* Walls and windows are one mesh in the city's own facade. Every
-                    window used to be a mesh of its own, on one wall only. */}
-                <mesh castShadow receiveShadow position={[0, -h / 2, 0]} scale={[w, h, d]} geometry={cityBlock(h)}>
-                    <meshStandardMaterial color={wallColor} map={facadeTexture()} roughness={0.85} />
-                </mesh>
-
-                {/* ── Occupiable strongpoint fittings ─────────────────────── */}
-                {occ && <StrongpointFittings w={w} d={d} h={h} flagColor={flagColor} occupant={occupant} burning={item.state === 'burning'} label={occLabel} poleY={h / 2 + (hasSetback ? 13 : 1)} labelY={h / 2 + 26} />}
-                {/* Sidewalk base */}
-                <mesh position={[0, -h / 2 + 0.4, 0]} receiveShadow>
-                    <boxGeometry args={[w + 10, 0.8, d + 10]} />
-                    <meshStandardMaterial color="#6b7280" roughness={1} />
-                </mesh>
-                {/* Roof — concrete, a shade lighter than the walls: the camera
-                    looks down on roofs, so near-black roofs made the whole city
-                    read as a night scene */}
-                <mesh position={[0, h / 2 + 1, 0]} receiveShadow>
-                    <boxGeometry args={[w + 2, 2, d + 2]} />
-                    <meshStandardMaterial color={['#6b7280', '#5b6472', '#7b8491'][(seed >> 3) % 3]} roughness={0.95} />
-                </mesh>
-                {/* Upper-floor setback on taller buildings */}
-                {hasSetback && (
-                    <mesh position={[0, h / 2 + 7, 0]} castShadow>
-                        <boxGeometry args={[w - 8, 12, d - 8]} />
-                        <meshStandardMaterial color={wallColor} roughness={0.85} />
-                    </mesh>
-                )}
-                {/* Rooftop props (seeded) */}
-                {item.state !== 'burnt' && roofProp === 0 && (
-                    <group position={[w * 0.22, h / 2 + (hasSetback ? 13 : 0), -d * 0.2]}>
-                        <mesh position={[0, 6, 0]} castShadow>
-                            <cylinderGeometry args={[4, 4, 7, 10]} />
-                            <meshStandardMaterial color="#7c5f46" roughness={1} />
-                        </mesh>
-                        {[[-2.5, -2.5], [2.5, 2.5], [-2.5, 2.5], [2.5, -2.5]].map(([lx, lz], i) => (
-                            <mesh key={i} position={[lx, 1.5, lz]}>
-                                <cylinderGeometry args={[0.4, 0.4, 5]} />
-                                <meshStandardMaterial color="#44403c" />
-                            </mesh>
-                        ))}
-                    </group>
-                )}
-                {item.state !== 'burnt' && roofProp === 1 && [[-w * 0.2, d * 0.15], [w * 0.18, -d * 0.18]].map(([lx, lz], i) => (
-                    <mesh key={i} position={[lx, h / 2 + 3.5, lz]} castShadow>
-                        <boxGeometry args={[6, 3.5, 5]} />
-                        <meshStandardMaterial color="#9ca3af" roughness={0.8} />
-                    </mesh>
-                ))}
-                {item.state !== 'burnt' && roofProp === 2 && (
-                    <group position={[-w * 0.2, h / 2 + (hasSetback ? 13 : 0), d * 0.15]}>
-                        <mesh position={[0, 7, 0]}>
-                            <cylinderGeometry args={[0.3, 0.5, 14]} />
-                            <meshStandardMaterial color="#71717a" />
-                        </mesh>
-                        <Blinker position={[0, 14, 0]} />
-                    </group>
-                )}
+            <ClickableGroup position={[item.x, 0, item.y]} onCanvasClick={onCanvasClick}>
+                <mesh visible={false} position={[0, tall / 2, 0]}><boxGeometry args={[w, tall, d]} /></mesh>
+                {mast && !over && <group userData={{ moves: true }}><Blinker position={[mast[0], mast[1] + 15, mast[2]]} /></group>}
+                {item.occupiable && !over && <mesh position={[0, 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <ringGeometry args={[r, r + 3.5, 48]} />
+                    <meshBasicMaterial color={color} transparent opacity={item.occupant ? 0.5 : 0.26} toneMapped={false} depthWrite={false} />
+                </mesh>}
+                {item.occupiable && !over && <FieldLabel y={tall + 24} material={labelMaterial(`${item.garrisonUnits?.length ?? 0}/${item.capacity ?? 0}`, color)} />}
             </ClickableGroup>
         );
     }
@@ -2823,8 +2575,7 @@ const Seated = (props: TerrainItemProps) => {
 };
 
 // Terrain only changes on state/health transitions — memoize aggressively.
-// Fire is <Flame> anchors animated on the GPU, so a burning house no longer opts
-// out: it used to re-render on every frame just to swap two oranges.
+// Fire is <Flame> anchors animated on the GPU, so what burns does not opt out.
 const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
     prev.item === next.item &&
     prev.mapType === next.mapType &&
@@ -2837,9 +2588,9 @@ const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
 // Health as the renderer cares about it. Burning trees and wrecks use health as
 // a burn timer that moves every tick; feeding that raw into the memo compare
 // re-rendered them constantly for a number nothing draws. Wrecks only animate
-// their final sink (last 300 ticks); trees are <Forest>'s, which looks for itself.
+// their final sink (last 300 ticks); trees are <Forest>'s and houses <Houses>', which look for themselves.
 const renderedHealth = (t: TerrainObject) =>
-    t.type === 'tree' || t.type === 'bush' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
+    t.type === 'tree' || t.type === 'bush' || t.type === 'building' ? undefined : t.type === 'wreck' ? Math.min(300, t.health ?? 0) : t.health;
 
 // The engine changes the ground in place, and this renders with every tick: two
 // hundred items are looked over here for less than React needs to do nothing.
@@ -3526,6 +3277,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
+                <Suspense fallback={null}><Strongpoints terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} /></Suspense>
                 <Bridges terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} marker={<RepairMarker />} />
                 {/* Dirt roads leading up to each bridge */}
                 {terrain.filter(t => t.type === 'bridge' && !t.breach).flatMap(b => [-1, 1].map(s => (

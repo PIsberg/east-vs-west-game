@@ -514,7 +514,7 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
 
 const FLOORS = [5, 9, 15];
 let FACADE: THREE.CanvasTexture | null | undefined;
-export const facadeTexture = () => {
+const facadeTexture = () => {
     if (FACADE !== undefined) return FACADE;
     FACADE = null;
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
@@ -552,9 +552,6 @@ const blockGeo = (floors: number) => {
     return g;
 };
 const BLOCK_GEOS = FLOORS.map(blockGeo);
-
-// A house of the size the engine asked for, wearing the city's facade
-export const cityBlock = (h: number) => BLOCK_GEOS[h < 48 ? 0 : 1];
 
 const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
     const refs = [useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!), useRef<THREE.InstancedMesh>(null!)];

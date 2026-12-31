@@ -7,7 +7,8 @@ import { SPANS, Span } from '../utils/relief';
 import { burnAt } from './FireFx';
 import { lcg } from './groundTexture';
 import { channelsOf } from './River';
-import { DEPTH, type V3 } from './kit';
+import { DEPTH } from './kit';
+import { AFLOAT, AIR, Bit, bitOf, Blasts, carry, COMING, fly, GEO, GONE, HOME, hurl, isThere, LIES, lost, Piece, recall, seedOf, settle, show, thick } from './loose';
 
 // ── Bridges, plank by plank ─────────────────────────────────────────────────
 // A bridge is a kit of stiff pieces, and what the rules know as its health is how many of
@@ -16,19 +17,15 @@ import { DEPTH, type V3 } from './kit';
 // left. Mended, it is laid again from both banks, piece by piece. Planks give under whoever
 // crosses, and an old timber bridge smokes before it goes.
 //
-// All pieces of all bridges are two instanced meshes, boxes and round posts. A piece that
-// lies still costs nothing. The deck arches (SPANS in relief.ts), and whoever is on it is
+// All pieces of all bridges are two instanced meshes, boxes and round posts (loose.ts). A piece
+// that lies still costs nothing. The deck arches (SPANS in relief.ts), and whoever is on it is
 // drawn up there. For the eye only: the rules know a rectangle and a number.
 
-type Shape = 'box' | 'log';
-interface Piece {
-    shape: Shape; size: V3; at: V3; rot: V3; color: string;
-    skin?: boolean;  // counts for the health one sees: planks, or the blocks of a gate
-    firm?: boolean;  // stays whatever happens
+interface Part extends Piece {
     back: number;    // a broken bridge gets it back once this share of its skin is there
     t: number;       // where along it, -1 to 1
 }
-interface Style { rise: number; pieces: Piece[]; burns?: boolean }
+interface Style { rise: number; pieces: Part[]; burns?: boolean }
 
 const TIMBER: Partial<Record<MapType, { plank: string[]; rail: string; pile: string; stone: string; rope?: boolean; snow?: boolean }>> = {
     [MapType.COUNTRYSIDE]: { plank: ['#a87c50', '#96693f', '#b98d5d', '#8d633c'], rail: '#7a5636', pile: '#5b4128', stone: '#8d867a' },
@@ -40,12 +37,12 @@ const TIMBER: Partial<Record<MapType, { plank: string[]; rail: string; pile: str
 /** How high the deck is over the banks, at t from -1 to 1 along it */
 export const archOf = (rise: number, t: number) => rise * 0.5 * (1 + Math.cos(Math.PI * Math.max(-1, Math.min(1, t))));
 const build = (map: MapType, w: number, h: number, seed: number): Style => {
-    const rnd = lcg(seed), p: Piece[] = [], put = (o: Partial<Piece> & Pick<Piece, 'size' | 'at' | 'color' | 't'>) => { p.push({ shape: 'box', rot: [0, 0, 0], back: 0, ...o }); };
+    const rnd = lcg(seed), p: Part[] = [], put = (o: Partial<Part> & Pick<Part, 'size' | 'at' | 'color' | 't'>) => { p.push({ shape: 'box', rot: [0, 0, 0], back: 0, ...o }); };
     const pick = (l: string[]) => l[Math.floor(rnd() * l.length)], half = w / 2;
     const metal = map === MapType.VOLCANO || map === MapType.MOON, rise = map === MapType.URBAN || map === MapType.MOON ? 0 : metal ? 5 : 7;
     const y = (t: number) => archOf(rise, t) + 0.6, lean = (t: number) => Math.atan2(y(t + 0.02) - y(t - 0.02), 0.04 * half);
     // A run of short pieces along the curve
-    const run = (n: number, z: number, up: number, thick: number, deep: number, color: string, back: (t: number) => number, o: Partial<Piece> = {}) => {
+    const run = (n: number, z: number, up: number, thick: number, deep: number, color: string, back: (t: number) => number, o: Partial<Part> = {}) => {
         for (let i = 0; i < n; i++) { const t = -1 + (2 * i + 1) / n; put({ size: [w / n / Math.cos(lean(t)) + 0.4, thick, deep], at: [t * half, y(t) + up, z], rot: [0, 0, lean(t)], color, back: back(t), t, ...o }); }
     };
 
@@ -110,14 +107,7 @@ const build = (map: MapType, w: number, h: number, seed: number): Style => {
 
 // ── What becomes of a piece ─────────────────────────────────────────────────
 
-const HOME = 0, AIR = 1, AFLOAT = 2, LIES = 3, GONE = 4, COMING = 5;
-interface Bit {
-    p: Piece; mesh: Shape; i: number; mode: number; wait: number; age: number;
-    pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; home: THREE.Quaternion; from: THREE.Vector3; fromQ: THREE.Quaternion; size: number;
-    dip: number; dv: number; // how far a plank gives, and how fast
-    dark: number;
-}
-interface Bridge { t: TerrainObject; style: Style; bits: Bit[]; skin: number; broken: boolean; span: Span; fell: number; flames: { obj: THREE.Object3D; out: () => void }[]; busy: number }
+interface Bridge { t: TerrainObject; style: Style; bits: Bit<Part>[]; skin: number; broken: boolean; span: Span; fell: number; flames: { obj: THREE.Object3D; out: () => void }[]; busy: number }
 type Below = 'water' | 'ground' | 'lava' | 'void';
 
 const GRAIN = (() => { let tex: THREE.CanvasTexture | null = null; return () => {
@@ -128,9 +118,6 @@ const GRAIN = (() => { let tex: THREE.CanvasTexture | null = null; return () => 
     for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(70,70,70,0.55)'; g.beginPath(); g.ellipse(r() * 128, r() * 128, 3, 6, 0, 0, 7); g.fill(); }
     tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
 }; })();
-const GEO = { box: new THREE.BoxGeometry(1, 1, 1), log: new THREE.CylinderGeometry(0.46, 0.5, 1, 9) };
-const M = new THREE.Matrix4(), V = new THREE.Vector3(), E = new THREE.Euler(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), C = new THREE.Color();
-const seedOf = (t: TerrainObject) => 1 + Math.abs(Math.round(t.x * 7919 + t.y * 104729)) % 100000;
 
 export const Bridges = ({ terrain, units, particles, mapType, fx, marker }: { terrain: TerrainObject[], units: Unit[], particles: Particle[], mapType: MapType, fx: 'high' | 'low', marker: React.ReactNode }) => {
     const live = useRef({ units, particles }); live.current = { units, particles };
@@ -139,15 +126,15 @@ export const Bridges = ({ terrain, units, particles, mapType, fx, marker }: { te
     const made = useMemo(() => {
         const n = { box: 0, log: 0 }, list: Bridge[] = mine.map(t => {
             const w = t.width || 85, h = t.height || 40, style = build(mapType, w, h, seedOf(t));
-            const bits = style.pieces.map((p): Bit => ({ p, mesh: p.shape, i: n[p.shape]++, mode: HOME, wait: 0, age: 0, pos: new THREE.Vector3(...p.at), vel: new THREE.Vector3(), q: new THREE.Quaternion().setFromEuler(E.set(...p.rot)), home: new THREE.Quaternion().setFromEuler(E.set(...p.rot)), spin: new THREE.Vector3(), from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), size: 1, dip: 0, dv: 0, dark: 0 }));
+            const bits = style.pieces.map(p => bitOf(p, n[p.shape as 'box' | 'log']++));
             // The scene is built anew when somebody changes the effects: what has fallen by then has fallen
             const broken = t.state === 'broken';
-            if (broken) for (const o of bits) if (!o.p.firm && Math.abs(o.p.t) < 0.8) { o.mode = GONE; o.size = 0; }
+            if (broken) for (const o of bits) if (!o.p.firm && Math.abs(o.p.t) < 0.8) lost(o);
             return { t, style, bits, skin: bits.filter(b => b.p.skin).length, broken, span: { x: t.x, z: t.y, w: w / 2, d: h / 2, rise: style.rise, level: broken ? 0 : 1 }, fell: broken ? 9 : 0, flames: [], busy: 2 };
         });
         return { list, n };
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-    const my = useRef({ heard: new Set<string>(), blast: { x: 0, y: 0, r: 0, age: 9 } }).current;
+    const blast = useRef(new Blasts()).current;
     const channels = useMemo(() => channelsOf(terrain), [terrain]);
     // What a piece falls into: ice thaws and rivers run dry, so ask the river as it is now
     const beds = useMemo(() => new Map(mine.map(b => {
@@ -159,54 +146,39 @@ export const Bridges = ({ terrain, units, particles, mapType, fx, marker }: { te
     // How high the deck is belongs to whoever asks for the height of the ground. An old scene is
     // cleared away after the new one is up, so it may only take back what is its own.
     useEffect(() => { for (const b of made.list) SPANS.set(b.t.id, b.span); return () => { for (const b of made.list) { if (SPANS.get(b.t.id) === b.span) SPANS.delete(b.t.id); b.flames.forEach(f => f.out()); } }; }, [made]);
-    const draw = (b: Bridge, o: Bit) => {
-        const mesh = meshes[o.mesh].current; if (!mesh) return;
-        V.set(b.t.x + o.pos.x, o.pos.y + o.dip, b.t.y + o.pos.z); S.set(...o.p.size).multiplyScalar(o.size);
-        mesh.setMatrixAt(o.i, M.compose(V, o.q, S)); mesh.instanceMatrix.needsUpdate = true;
-        if (o.dark >= 0) { mesh.setColorAt(o.i, C.set(o.p.color).multiplyScalar(1 - 0.85 * Math.min(1, o.dark))); mesh.instanceColor!.needsUpdate = true; if (!o.dark) o.dark = -1; }
-    };
-    useEffect(() => { for (const b of made.list) for (const o of b.bits) { o.dark = Math.max(0, o.dark); draw(b, o); } }, [made, fx]); // eslint-disable-line react-hooks/exhaustive-deps
+    const draw = (b: Bridge, o: Bit<Part>) => show(meshes[o.p.shape as 'box' | 'log'].current, o, b.t.x, 0, b.t.y);
+    useEffect(() => { for (const b of made.list) for (const o of b.bits) { o.shown = -1; draw(b, o); } }, [made, fx]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useFrame((_, delta) => {
         const dt = Math.min(0.05, delta);
-        my.blast.age += dt;
-        for (const p of live.current.particles) if (p.isFireball && !my.heard.has(p.id)) {
-            my.heard.add(p.id); if (my.heard.size > 300) my.heard = new Set([...my.heard].slice(-100));
-            if ((p.alt ?? 0) > 30) continue;
-            my.blast = { x: p.position.x, y: p.position.y, r: p.size, age: 0 };
+        blast.hear(live.current.particles, dt, p => {
             for (const b of made.list) for (const o of b.bits) { // the whole deck jumps
-                const d = Math.hypot(b.t.x + o.p.at[0] - p.position.x, b.t.y + o.p.at[2] - p.position.y);
-                if (o.mode === HOME && !o.p.firm && d < p.size * 2.6 + 12) { o.dv += (1 - d / (p.size * 2.6 + 12)) * (6 + p.size * 0.5); b.busy = 2; }
+                const d = Math.hypot(b.t.x + o.p.at[0] - p.x, b.t.y + o.p.at[2] - p.y);
+                if (o.mode === HOME && !o.p.firm && d < p.r * 2.6 + 12) { o.dv += (1 - d / (p.r * 2.6 + 12)) * (6 + p.r * 0.5); b.busy = 2; }
             }
-        }
+        });
         for (const b of made.list) {
             const { t, bits, span } = b, below = beds.get(t.id) ?? 'ground', g = below === 'void' ? 14 : 78, health = Math.max(0, Math.min(1, (t.health ?? 320) / 320)), broken = t.state === 'broken';
-            const knock = (o: Bit, hard: number) => {
-                const near = my.blast.age < 1.2, dx = near ? b.t.x + o.p.at[0] - my.blast.x : Math.random() - 0.5, dz = near ? b.t.y + o.p.at[2] - my.blast.y : Math.random() - 0.5, d = Math.hypot(dx, dz) || 1, k = hard * (0.5 + Math.random());
-                o.mode = AIR; o.age = 0; o.dip = o.dv = 0; o.vel.set(dx / d * 16 * k, (12 + 22 * Math.random()) * k, dz / d * 16 * k);
-                o.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(11 * k);
-            };
-            const recall = (o: Bit, wait: number) => { o.mode = COMING; o.wait = wait; o.age = 0; o.dark = o.dark > 0 ? 0 : -1; o.dip = o.dv = 0; if (o.size < 1 || o.pos.y < -4) { o.from.set(o.p.at[0], o.p.at[1] + 10, o.p.at[2]); o.fromQ.copy(o.home).multiply(Q.setFromEuler(E.set(0.5, 0.3, 0.2))); } else { o.from.copy(o.pos); o.fromQ.copy(o.q); } o.size = 1; };
+            const knock = (o: Bit<Part>, hard: number) => blast.age < 1.2 ? hurl(o, t.x + o.p.at[0] - blast.x, t.y + o.p.at[2] - blast.y, hard) : hurl(o, Math.random() - 0.5, Math.random() - 0.5, hard);
             if (broken && !b.broken) { // the span goes
                 b.fell = 0; b.busy = 3;
                 for (const o of bits) if (o.mode === HOME && !o.p.firm && (Math.abs(o.p.t) < 0.74 + Math.random() * 0.2)) knock(o, 0.35 + 0.65 * Math.random() * (1 - Math.abs(o.p.t)));
             }
             b.broken = broken;
-            const there = (o: Bit) => o.mode === HOME || o.mode === COMING;
-            const have = bits.reduce((s, o) => s + (o.p.skin && there(o) ? 1 : 0), 0), want = Math.round(b.skin * (broken ? 0.2 + 1.1 * Math.min(0.5, health) : 0.5 + 0.5 * health));
+            const have = bits.reduce((s, o) => s + (o.p.skin && isThere(o) ? 1 : 0), 0), want = Math.round(b.skin * (broken ? 0.2 + 1.1 * Math.min(0.5, health) : 0.5 + 0.5 * health));
             if (!broken && have > want) { // what the last shell was next to
-                const at = my.blast.age < 1.5 ? my.blast : { x: t.x + (Math.random() - 0.5) * span.w, y: t.y + (Math.random() - 0.5) * span.d };
-                const d = (o: Bit) => Math.hypot(t.x + o.p.at[0] - at.x, t.y + o.p.at[2] - at.y) + Math.random() * 14;
+                const at = blast.age < 1.5 ? blast : { x: t.x + (Math.random() - 0.5) * span.w, y: t.y + (Math.random() - 0.5) * span.d };
+                const d = (o: Bit<Part>) => Math.hypot(t.x + o.p.at[0] - at.x, t.y + o.p.at[2] - at.y) + Math.random() * 14;
                 for (const [, o] of bits.filter(o => o.p.skin && o.mode === HOME).map(o => [d(o), o] as const).sort((p, q) => p[0] - q[0]).slice(0, have - want)) knock(o, 0.8);
                 b.busy = 3;
             } else if (have < want && (!broken || b.fell > 1.2)) { // from the banks inwards
-                bits.filter(o => o.p.skin && !there(o)).sort((p, q) => Math.abs(q.p.t) - Math.abs(p.p.t)).slice(0, want - have).forEach((o, k) => recall(o, k * 0.09));
+                bits.filter(o => o.p.skin && !isThere(o)).sort((p, q) => Math.abs(q.p.t) - Math.abs(p.p.t)).slice(0, want - have).forEach((o, k) => recall(o, k * 0.09));
                 b.busy = 3;
             }
             const share = have / b.skin;
-            if (b.fell > 1.2 || !broken) for (const o of bits) if (!o.p.skin && !there(o) && share >= o.p.back * (broken ? 0.8 : 0)) { recall(o, Math.random() * 0.3); b.busy = 3; }
+            if (b.fell > 1.2 || !broken) for (const o of bits) if (!o.p.skin && !isThere(o) && share >= o.p.back * (broken ? 0.8 : 0)) { recall(o, Math.random() * 0.3); b.busy = 3; }
             // A handrail with nothing under it goes too
-            if (!broken && share < 0.8) for (const o of bits) if (o.mode === HOME && !o.p.skin && !o.p.firm && o.p.back > 0.6 && 1 - share > 0.6 * (0.2 + o.p.back % 0.07 / 0.07) && my.blast.age < 0.5 && Math.hypot(t.x + o.p.at[0] - my.blast.x, t.y + o.p.at[2] - my.blast.y) < my.blast.r + 9) { knock(o, 0.7); b.busy = 3; }
+            if (!broken && share < 0.8) for (const o of bits) if (o.mode === HOME && !o.p.skin && !o.p.firm && o.p.back > 0.6 && 1 - share > 0.6 * (0.2 + o.p.back % 0.07 / 0.07) && blast.age < 0.5 && Math.hypot(t.x + o.p.at[0] - blast.x, t.y + o.p.at[2] - blast.y) < blast.r + 9) { knock(o, 0.7); b.busy = 3; }
             b.fell += dt;
             const level = broken ? Math.max(0, 1 - b.fell * b.fell * 4.5) : Math.min(1, span.level + dt * 4);
             span.level = level;
@@ -227,40 +199,21 @@ export const Bridges = ({ terrain, units, particles, mapType, fx, marker }: { te
                     if (!press && Math.abs(o.dip) < 0.01 && Math.abs(o.dv) < 0.2) o.dip = o.dv = 0;
                     o.dip = Math.max(-1.6, Math.min(6, o.dip));
                 } else if (o.mode === AIR) {
-                    b.busy = Math.max(b.busy, 1); o.age += dt;
-                    o.vel.y -= g * dt; o.pos.addScaledVector(o.vel, dt);
-                    o.q.premultiply(Q.setFromEuler(E.set(o.spin.x * dt, o.spin.y * dt, o.spin.z * dt)));
-                    const floor = Math.min(o.p.size[0], o.p.size[1], o.p.size[2]) / 2 + 0.2;
-                    if (below === 'void' ? o.pos.y < -120 : o.pos.y < floor && o.vel.y < 0) { // down
-                        o.age = 0;
-                        if (below === 'void') o.mode = GONE;
-                        else {
-                            o.pos.y = below === 'ground' ? floor : 0.35; o.mode = below === 'ground' ? LIES : AFLOAT;
-                            // On its flat side, whichever way it points
-                            E.setFromQuaternion(o.q, 'YXZ'); o.fromQ.copy(o.q); const flat = o.p.shape === 'log' ? Math.PI / 2 : o.p.size[1] > Math.max(o.p.size[0], o.p.size[2]) ? Math.PI / 2 : 0; const yaw = E.y; o.from.set(0, 0, 0); Q.setFromEuler(E.set(0, yaw, flat)); o.spin.set(Q.x, Q.y, Q.z); o.wait = Q.w;
-                        }
-                    }
+                    b.busy = Math.max(b.busy, 1);
+                    if (fly(o, dt, g, below === 'void' ? -120 : thick(o))) { if (below === 'void') lost(o); else { o.pos.y = below === 'ground' ? thick(o) : 0.35; o.mode = below === 'ground' ? LIES : AFLOAT; } }
                 } else if (o.mode === AFLOAT || o.mode === LIES) {
                     if (o.mode === LIES && o.age > 0.6) continue;
-                    b.busy = Math.max(b.busy, 0.5); o.age += dt;
-                    o.q.copy(o.fromQ).slerp(Q.set(o.spin.x, o.spin.y, o.spin.z, o.wait), Math.min(1, o.age * 2.6));
+                    b.busy = Math.max(b.busy, 0.5); settle(o, dt);
                     if (o.mode === AFLOAT) {
                         const ch = channels.reduce((a, c) => !a || Math.abs(c.xAt(t.y) - t.x) < Math.abs(a.xAt(t.y) - t.x) ? c : a, channels[0]), z = t.y + o.pos.z, v = below === 'lava' ? 5 : 15;
                         if (ch) o.pos.x += ch.xAt(z + v * dt) - ch.xAt(z);
                         o.pos.z += v * dt * (0.8 + 0.4 * ((o.i * 0.618) % 1)); o.pos.y = 0.35 + Math.sin(o.age * 2.4 + o.i) * 0.22;
-                        if (below === 'lava') { o.dark = Math.min(1, o.age * 0.9); o.pos.y -= o.age * 0.5; if (o.age > 3) o.mode = GONE; }
-                        else { const left = Math.min(1, (13 + (o.i % 7) - o.age) / 3, (CANVAS_HEIGHT + 60 - z) / 40); o.pos.y -= (1 - left) * 1.6; if (left <= 0) o.mode = GONE; }
+                        if (below === 'lava') { o.dark = Math.min(1, o.age * 0.9); o.pos.y -= o.age * 0.5; if (o.age > 3) lost(o); }
+                        else { const left = Math.min(1, (13 + (o.i % 7) - o.age) / 3, (CANVAS_HEIGHT + 60 - z) / 40); o.pos.y -= (1 - left) * 1.6; if (left <= 0) lost(o); }
                     }
-                } else if (o.mode === COMING) {
-                    b.busy = Math.max(b.busy, 0.5);
-                    if (o.wait > 0) { o.wait -= dt; continue; }
-                    o.age += dt; const k = Math.min(1, o.age / 0.42), e = 1 - (1 - k) ** 3;
-                    V.set(...o.p.at); o.pos.lerpVectors(o.from, V, e); o.pos.y += Math.sin(Math.PI * k) * 5; o.q.copy(o.fromQ).slerp(o.home, e);
-                    if (k >= 1) { o.mode = HOME; o.pos.set(...o.p.at); o.q.copy(o.home); o.dv = -9; }
-                }
-                if (o.mode === GONE) o.size = 0;
+                } else if (o.mode === COMING) { b.busy = Math.max(b.busy, 0.5); if (carry(o, dt)) o.dv = -9; }
                 draw(b, o);
-                if (o.mode === GONE) { o.pos.y = -20; }
+                if (o.mode === GONE) o.pos.y = -20;
             }
         }
         // Timber that has had enough burns before it falls
