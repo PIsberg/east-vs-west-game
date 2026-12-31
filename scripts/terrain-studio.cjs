@@ -55,6 +55,20 @@ const SHEETS = {
     t.state = 'broken'; t.health = 0; for (const ms of [120, 250, 450]) { await S.wait(ms); await look('falls', 8); } S.row();
     await S.wait(6000); await look('down'); t.health = 80; await S.wait(1200); await look('half mended');
     t.health = 170; t.state = 'normal'; await S.wait(900); await look('open again'); t.health = 320; await S.wait(3500); await look('whole again');`,
+  // Three sizes, under fire, scarred, beside a blast and driven over
+  rock: `
+    D().flatten(); D().setWeather('clear', 9999); D().stance('WEST', 'hold'); D().stance('EAST', 'hold');
+    const spots = []; for (let i = 0; i < 8; i++) { const x = 130 + (i % 4) * 60, y = 220 + (i >> 2) * 90; D().plant('rock', x, y); spots.push([x, y]); }
+    await S.wait(600); const yard = () => __ewScene.getObjectByName('rocks').userData.yard, all = [...yard().stones.keys()];
+    all.forEach((t, i) => { t.size = 10 + i * 2.6; }); yard().stones.clear(); await S.wait(500);
+    for (const i of [0, 4, 7]) await S.shot('size ' + Math.round(10 + i * 2.6), spots[i][0], spots[i][1], [0.5, 0.55, 1], 62, 6);
+    const [rx, ry] = spots[3], t = all[3]; D().spawn('WEST', 'SOLDIER', rx - 15, ry); await S.wait(300); for (const d of [-10, 10]) D().spawn('EAST', 'JEEP', rx + 62, ry + d);
+    for (let i = 0; i < 60 && !t.hit; i++) await S.wait(60); await S.shot('under fire', rx, ry, [0.7, 0.4, 0.8], 80, 7); D().kill('EAST');
+    for (let i = 0; i < 14; i++) { t.hit = { x: rx + 11, y: ry }; await S.wait(80); } await S.shot('scars', rx, ry, [1, 0.45, 0.5], 50, 6); S.row();
+    const [bx, by] = spots[6], n = D().fxStats.fireballs; D().plant('barrel', bx + 16, by + 12); await S.wait(200); D().ignite(bx + 16, by + 12); for (let i = 0; i < 300 && D().fxStats.fireballs === n; i++) await S.wait(30);
+    for (const ms of [350, 2500]) { await S.wait(ms); await S.shot('a blast', bx, by, [0.5, 0.5, 1], 70, 6); }
+    const [lx, ly] = spots[1]; D().stance('WEST', 'advance'); D().spawn('WEST', 'LEVIATHAN', lx - 60, ly); for (let i = 0; i < 90 && yard().stones.has(all[1]); i++) await S.wait(100);
+    for (const u of D().roster()) D().shove(u.id, 40, 420); for (const ms of [150, 2000]) { await S.wait(ms); await S.shot('driven over', lx, ly, [0.4, 0.6, 1], 95, 5); }`,
   // --map=URBAN: a shell in the street, and the giant tank straight through
   city: `
     D().setWeather('clear', 9999); const L = __ewScene.getObjectByName('houses').userData.houses.filter(b => !b.t.occupiable);

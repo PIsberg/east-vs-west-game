@@ -103,7 +103,7 @@ export interface TerrainObject {
   capacity?: number;         // max troops it can hold (by size)
   occupant?: Team | null;    // holding team, null = empty/neutral
   garrisonUnits?: Unit[];    // off-field soldiers sheltering inside
-  hit?: { x: number, y: number }; // where it was hit last, for the eye only (Houses.tsx)
+  hit?: { x: number, y: number }; // where it was hit last, for the eye only (Houses.tsx, Rocks.tsx)
   maxHealth?: number;        // structural HP at full integrity (health = current)
   fireCooldown?: number;     // ticks until the garrison's next defensive volley
 }

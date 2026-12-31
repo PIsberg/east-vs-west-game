@@ -13,9 +13,9 @@ import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth,
 import { ROLL, ROLL_PIVOT, rolled, statueOf, trooper, UNIFORM, type Ground, type Role } from './soldier';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
-import { bumpTexture, lcg } from './groundTexture';
-import { GEO_BOULDER } from './flora';
+import { lcg } from './groundTexture';
 import { Forest } from './Forest';
+import { Rocks, naturalArch } from './Rocks';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
 import { houseOf, Houses, type Rifleman } from './Houses';
@@ -363,29 +363,10 @@ const FogOverlay = ({ grid }: { grid: Uint8Array }) => {
 };
 
 // -- Assets & Materials --
-const MAT_WEST = new THREE.MeshStandardMaterial({ color: '#1d4ed8' });
-const MAT_EAST = new THREE.MeshStandardMaterial({ color: '#b91c1c' });
-const MAT_GROUND = new THREE.MeshStandardMaterial({ color: '#365314' });
-const MAT_SKY_GROUND = new THREE.MeshStandardMaterial({ color: '#7dd3fc' }); // For the horizon background
-const MAT_TREE_TRUNK = new THREE.MeshStandardMaterial({ color: '#451a03' });
-const MAT_TREE_LEAVES = new THREE.MeshStandardMaterial({ color: '#14532d' });
-const MAT_HILL = new THREE.MeshStandardMaterial({ color: '#4d7c0f' });
 
-// Shared prop geometries — every tree/rock reuses these, scaled at the mesh,
-// instead of allocating its own vertex buffers (trees alone were ~4 each)
 // Cached standard materials keyed by color/emissive — safe to share since
 // props never animate their materials (burning flicker swaps cache entries)
 const MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
-// Same cache, for geometry that carries baked vertex colours (foliage, boulders)
-const shadedMat = (color: string, emissive = '#000000') => {
-    const key = `v|${color}|${emissive}`;
-    let m = MAT_CACHE.get(key);
-    if (!m) {
-        m = new THREE.MeshStandardMaterial({ color, emissive, roughness: 0.95, vertexColors: true });
-        MAT_CACHE.set(key, m);
-    }
-    return m;
-};
 const stdMat = (color: string, emissive = '#000000') => {
     const key = `${color}|${emissive}`;
     let m = MAT_CACHE.get(key);
@@ -2349,38 +2330,16 @@ const RepairMarker = () => {
     );
 };
 
-// Boulders belong to their country: field stone, concrete, sandstone, slate
-const ROCK_TONES: Record<MapType, [string, string, string]> = {
-    [MapType.COUNTRYSIDE]: ['#7d766c', '#6f685e', '#8a8378'],
-    [MapType.URBAN]: ['#6f747c', '#5f646c', '#83888f'],
-    [MapType.DESERT]: ['#b0794a', '#97623a', '#c08c5c'],
-    [MapType.ARCHIPELAGO]: ['#857f72', '#746e61', '#968f80'],
-    [MapType.WINTER]: ['#7f8b99', '#6e7a88', '#93a0ad'],
-    [MapType.VOLCANO]: ['#393334', '#2b2627', '#514745'],
-    [MapType.MOON]: ['#7f838c', '#6b6f78', '#959aa3'],
-};
+const ARCH_ROCK = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+let arch: { of: string, g: THREE.BufferGeometry } | null = null; // there is one on the field
+const archOf = (w: number, d: number) => (arch?.of === `${w},${d}` ? arch : arch = { of: `${w},${d}`, g: naturalArch(w, d) }).g;
 interface TerrainItemProps { item: TerrainObject, itemState?: TerrainObject['state'], itemHealth?: number, itemOccupant?: Team | null, itemGarrison?: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }
 const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => {
     if (item.type === 'bridge') {
         const width = item.width || 85;
         const height = item.height || 40;
 
-        // An arch of basalt nobody built, with boulders for a parapet
-        if (item.natural) {
-            return (
-                <group position={[item.x, 0.5, item.y]}>
-                    <mesh castShadow receiveShadow>
-                        <boxGeometry args={[width, 1.4, height]} />
-                        <meshStandardMaterial color="#5a504c" roughness={1} bumpMap={bumpTexture()} bumpScale={0.8} />
-                    </mesh>
-                    {[-1, 1].map(s => [-0.42, -0.2, 0.02, 0.23, 0.43].map((k, i) => (
-                        <mesh key={`${s}${i}`} position={[k * width, -0.6, s * (height / 2 + 1 + (i % 2) * 2)]} rotation={[0, i * 1.7 + s, 0]}
-                            scale={[8.5 + (i * 3) % 4, 4 + (i * 5 + s) % 3, 5 + (i % 3)]} castShadow receiveShadow geometry={GEO_BOULDER} material={shadedMat(i % 2 ? '#3a3333' : '#4a403d')} />
-                    )))}
-                </group>
-            );
-        }
-
+        if (item.natural) return <mesh position={[item.x, 0.5, item.y]} geometry={archOf(width, height)} material={ARCH_ROCK} castShadow receiveShadow />;
         return null; // <Bridges> has the rest of them
     }
 
@@ -2511,22 +2470,6 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
                 <HillMesh hill={item} relief={RELIEF} mapType={mapType} />
             </ClickableGroup>
         );
-    } else if (item.type === 'rock') {
-        const rockSeed = Math.abs((item.x * 73856093) ^ (item.y * 19349663));
-        const [tone, tone2, tone3] = ROCK_TONES[mapType];
-        return (
-            <ClickableGroup position={[item.x, item.size / 2, item.y]} onCanvasClick={onCanvasClick}>
-                <mesh castShadow receiveShadow rotation={[0, item.x, 0]} scale={[item.size * 1.05, item.size * 0.6, item.size * 0.95]} geometry={GEO_BOULDER} material={shadedMat(tone)} />
-                {/* Smaller companion boulders */}
-                <mesh position={[item.size * 0.9, -item.size * 0.25, item.size * 0.4]} rotation={[0, rockSeed % 5, 0]} scale={item.size * 0.45} castShadow geometry={GEO_BOULDER} material={shadedMat(tone2)} />
-                {rockSeed % 2 === 0 && (
-                    <mesh position={[-item.size * 0.8, -item.size * 0.3, -item.size * 0.35]} rotation={[0, rockSeed % 4, 0]} scale={item.size * 0.35} castShadow geometry={GEO_BOULDER} material={shadedMat(tone3)} />
-                )}
-                {mapType === MapType.WINTER && (
-                    <mesh receiveShadow rotation={[0, item.x, 0]} position={[0, item.size * 0.2, 0]} scale={[item.size * 0.86, item.size * 0.46, item.size * 0.78]} geometry={GEO_BOULDER} material={shadedMat('#e9eff5')} />
-                )}
-            </ClickableGroup>
-        );
     } else if (item.type === 'building') {
         // The house itself is one of <Houses>. What is left for here: the ring that says it can
         // be taken, how many are in it, the lamp on a mast, and something to click on
@@ -2609,7 +2552,7 @@ const useTerrainNews = (terrain: TerrainObject[]): number => {
 };
 const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain: TerrainObject[], news: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }) => <>
     {terrain.map(t => {
-        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest and Landmarks
+        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.type === 'rock' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest and Landmarks
         return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
     })}
 </>);
@@ -3311,6 +3254,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
 
+                <Rocks key={`rocks-${mapType}`} terrain={terrain} particles={particles} mapType={mapType} ground={groundAt} />
                 <Forest key={`forest-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} windRef={windRef} lift={groundAt} fx={fx} />
 
                 {units.map(u => <Unit3D key={u.id} unit={u} onCanvasClick={onCanvasClick} onUnitClick={onUnitClick} focused={focusIds?.includes(u.id)} selected={selectedIds?.includes(u.id)} />)}

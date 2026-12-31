@@ -132,6 +132,13 @@ both banks. The decks arch: they are part of `height` in `utils/relief.ts` (`SPA
 The stones that go are the ones that were hit, a collapse leaves corners over a heap, and
 nothing of it re-renders: `useFrame` asks the terrain object. smoke74 watches them too.
 
+## Rocks
+
+`components/Rocks.tsx` draws all rocks as one mesh that remembers what hit it, as wide as the rules have them and as high as their `size` says.
+
+Rounds that the [[movement#Movement model]]'s cover soaks take chips off, blasts knock pieces out,
+and one a boss drives over leaves a heap. smoke73 watches them.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

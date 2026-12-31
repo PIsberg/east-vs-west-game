@@ -6,15 +6,26 @@
  *     turned brown, burnt out it turned grey and kept every leaf.
  *   - Grass and bushes were there for nobody: a tank drove through them and they stood
  *     as before, and what it left on the ground was gone six seconds later.
+ *   - Rocks were drawn up to twice as wide as the rules have them, so a man in cover stood
+ *     inside one. Nothing ever left a mark on them, and one driven over was gone without a trace.
  */
 const field = require('./field.cjs');
 
 field({
+  // The field as it was dealt, so this comes first: the others clear it
+  whole: async ({ until }) => {
+    const out = {}, wood = () => __ewScene.getObjectByName('forest')?.userData.wood, yard = () => __ewScene.getObjectByName('rocks')?.userData.yard;
+    await until(() => wood()?.list.length && yard()?.stones.size, 9000);
+    out.trees = [wood().list.length, __ewDebug.trees().filter(t => t.type === 'tree').length];
+    out.rocks = [yard().stones.size, __ewDebug.solids().filter(o => o.type === 'rock').length];
+    // A hull keeps 13 px off its middle and a man in its cover stands at 15, whatever its size
+    const all = [...yard().stones.values()].map(s => { let wide = 0, tall = 0; for (let i = 0; i < s.pos.length; i += 3) { const y = s.pos[i + 1] - s.y; if (y > 4) wide = Math.max(wide, Math.hypot(s.pos[i] - s.t.x, s.pos[i + 2] - s.t.y)); tall = Math.max(tall, y); } return [s.t.size, wide, tall]; }).sort((a, b) => a[0] - b[0]);
+    out.wide = [Math.min(...all.map(a => a[1])), Math.max(...all.map(a => a[1]))]; out.tall = [all[0][2], all[all.length - 1][2]];
+    return out;
+  },
   tree: async ({ until, wait, snap, differs, covered, frame, skip, men, clear }) => {
     // Snow behind them, so that a crown stands out from the ground
     const out = {}, wood = () => __ewScene.getObjectByName('forest').userData.wood, air = () => __ewScene.getObjectByName('forest').userData.air.uBreeze.value;
-    await until(() => wood().list.length, 9000);
-    out.standing = [wood().list.length, __ewDebug.trees().filter(t => t.type === 'tree').length];
     __ewDebug.flatten();
     await until(() => wood().list.every(o => o.cleared), 9000); await skip(1);
     // A spruce, not a birch: the species goes by the place
@@ -86,17 +97,17 @@ field({
     for (const team of ['WEST', 'EAST']) {
       const f = out.trod[team] = {}, s = team === 'WEST' ? 1 : -1, o = await first(...(team === 'WEST' ? [200, 320, 180, 400] : [480, 600, 180, 400]));
       await look(o.x, o.y, SIDE); const up = async () => { const p = await snap(o.x, o.y, o.tall * 0.5, 0.9); return p.filter(c => c[0] - c[2] > 22).length / p.length; }; // straw is yellow, snow and what is pressed into it are not
-      let bit = null; // of its track, where nothing stands
+      const bare = []; // spots under its tracks where nothing stands. It does not pass over the middle of the tuft every time
       const trail = ([d, w]) => covered(o.x - s * d, o.y + w, 0, 2, [o.x - s * d, o.y + 24], 24);
-      f.stood = await up(); f.fresh = 1;
-      for (const d of [8, 13, 18, 23]) for (const w of [7, -7]) { const v = await trail([d, w]); if (v < f.fresh) { f.fresh = v; bit = [d, w]; } }
+      f.stood = await up(); f.fresh = 0;
+      for (const d of [8, 13, 18, 23]) for (const w of [9, 6, -6, -9]) { const v = await trail([d, w]); if (v < 0.1) { bare.push([d, w]); f.fresh = Math.max(f.fresh, v); } }
       f.clean = treadAt(o.x, o.y).flat;
       __ewDebug.stance(team, 'advance'); __ewDebug.spawn(team, 'TANK', o.x - s * 34, o.y);
       for (let i = 0; i < 80 && !(men(team, 'TANK')[0]?.x * s > (o.x + s * 34) * s); i++) await skip(6);
       const at = men(team, 'TANK')[0], t = treadAt(o.x, o.y); f.flat = t.flat; f.way = t.x * s;
       __ewDebug.shove(at.id, 400 - s * 340, 60); await skip(1); await clear(); await skip(120);
       f.stands = await up();
-      f.trail = await trail(bit ?? [8, 7]);
+      f.trail = 0; for (const b of bare) f.trail = Math.max(f.trail, await trail(b));
     }
 
     // Men only bend it
@@ -119,7 +130,75 @@ field({
     await look();
     return out;
   },
+  rock: async ({ until, wait, skip, men, clear }) => {
+    const out = {}, yard = () => __ewScene.getObjectByName('rocks')?.userData.yard, of = (x, y) => [...yard().stones.values()].find(s => s.t.x === x && s.t.y === y);
+    const lying = (x, y, r) => yard().chips.filter(o => o.mode === 3 && Math.hypot(o.pos.x - x, o.pos.z - y) < r).length, flying = () => yard().chips.filter(o => o.mode === 1).length;
+    const each = (s, f) => { for (let i = 0; i < s.pos.length; i += 3) f(s.pos[i] - s.t.x, s.pos[i + 1] - s.y, s.pos[i + 2] - s.t.y, i); };
+    await until(yard, 9000);
+    __ewDebug.flatten(); __ewDebug.setWeather('clear', 900); await until(() => !yard().stones.size, 9000);
+    const plant = async (x, y) => { __ewDebug.plant('rock', x, y); return until(() => of(x, y), 9000); };
+
+    // Rounds for the man behind it take chips off it, on the side they come from
+    out.fire = {};
+    for (const [team, foe, s, X] of [['WEST', 'EAST', 1, 260], ['EAST', 'WEST', -1, 560]]) {
+      const f = out.fire[team] = {}, Y = 300, r = await plant(X, Y), was = r.col.slice();
+      __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold'); await wait(300); f.calm = r.col.every((c, i) => c === was[i]);
+      for (const dy of [-12, 12]) __ewDebug.spawn(foe, 'JEEP', X + s * 62, Y + dy); // no grenades
+      for (let i = 0; i < 90 && !r.dents; i++) { if (!men(team).length) __ewDebug.spawn(team, 'MEDIC', X - s * 15, Y); await skip(8); }
+      await clear(); await until(() => !flying(), 9000);
+      let n = 0, side = 0; each(r, (x, y, z, i) => { if (Math.abs(r.col[i] - was[i]) > 0.02) { n++; side += x * s; } });
+      f.marks = n; f.of = was.length / 3; f.side = side / (n || 1); f.chips = lying(X, Y, 60);
+    }
+
+    return out;
+  },
+  rubble: async ({ until, wait, look, snap, differs, skip, men, clear }) => {
+    const out = {}, yard = () => __ewScene.getObjectByName('rocks')?.userData.yard, of = (x, y) => [...yard().stones.values()].find(s => s.t.x === x && s.t.y === y);
+    const lying = (x, y, r) => yard().chips.filter(o => o.mode === 3 && Math.hypot(o.pos.x - x, o.pos.z - y) < r).length, flying = () => yard().chips.filter(o => o.mode === 1).length;
+    const each = (s, f) => { for (let i = 0; i < s.pos.length; i += 3) f(s.pos[i] - s.t.x, s.pos[i + 1] - s.y, s.pos[i + 2] - s.t.y, i); };
+    await until(yard, 9000); __ewDebug.flatten(); __ewDebug.setWeather('clear', 900); await until(() => !yard().stones.size, 9000);
+    const plant = async (x, y) => { __ewDebug.plant('rock', x, y); return until(() => of(x, y), 9000); };
+
+    // A blast to its east: a piece out of that side, black, and the piece lies about
+    const [bx, by] = [220, 390], r = await plant(bx, by), reach = w => { let far = 0; each(r, (x, y, z) => { if (y > r.high * 0.3 && y < r.high * 0.75 && Math.abs(z) < 5) far = Math.max(far, x * w); }); return far; };
+    const shaped = r.pos.slice(), had = lying(bx, by, 70), before = [reach(1), reach(-1)], n = __ewDebug.fxStats.fireballs;
+    __ewDebug.plant('barrel', bx + 20, by); __ewDebug.ignite(bx + 20, by); await until(() => __ewDebug.fxStats.fireballs > n, 9000); await until(() => r.dents, 9000); await until(() => !flying(), 9000);
+    let foot = 0; each(r, (x, y, z, i) => { if (shaped[i + 1] - r.y < 1) foot = Math.max(foot, y); }); // what stood on the ground still does
+    out.blast = { east: before[0] - reach(1), west: before[1] - reach(-1), chips: lying(bx, by, 70) - had, foot };
+
+    // Other effects build the scene anew, and it is as it was
+    const mesh = () => __ewScene.getObjectByName('rocks').children[0], old = mesh(), chips = lying(bx, by, 70), dents = r.dents, shape = r.pos.slice();
+    const switchFx = async () => { const o = mesh(); document.querySelector('button[title*="graphics"]').click(); await until(() => __ewScene.getObjectByName('rocks') && mesh() !== o, 15000); await wait(1000); };
+    await switchFx(); const s = of(bx, by), drawn = mesh().geometry.getAttribute('position').array, stones = __ewScene.getObjectByName('rocks').children[1].instanceMatrix.array;
+    out.anew = { flying: flying(), dents: s.dents - dents, same: shape.every((v, i) => Math.abs(drawn[s.from + i] - v) < 1e-3), chips: [chips, yard().chips.filter(o => o.mode === 3 && Math.hypot(o.pos.x - bx, o.pos.z - by) < 70 && Math.abs(stones[o.i * 16 + 12] - o.pos.x) < 0.1).length] };
+    await switchFx();
+
+    // The giant tank goes straight over it, and there is a heap
+    const [lx, ly] = [250, 250], big = await plant(lx, ly); await look(lx, ly, [0.3, 0.5, 1], 90); const eye = () => snap(lx, ly, big.high * 0.6, 5), stood = await eye();
+    __ewDebug.stance('WEST', 'advance'); __ewDebug.spawn('WEST', 'LEVIATHAN', lx - 70, ly);
+    for (let i = 0; i < 90 && of(lx, ly); i++) await skip(10);
+    const giant = men('WEST', 'LEVIATHAN')[0]; out.over = { gone: !of(lx, ly) }; await until(() => !flying(), 9000); out.over.heap = lying(lx, ly, 26);
+    __ewDebug.shove(giant.id, 60, 420); await skip(1); await wait(300); out.over.seen = differs(stood, await eye());
+    await clear(); await look();
+    return out;
+  },
 }, {
+  whole: (w, check) => {
+    for (const k of ['trees', 'rocks']) check(w[k][0] === w[k][1] && w[k][0] > 3, `${w[k][1]} ${k} in the rules, ${w[k][0]} in the picture`);
+    check(w.wide[0] > 8 && w.wide[1] < 14.5, `a man in the cover of a rock, at 15 px, stands in it, or it is no cover: ${w.wide} wide`);
+    check(w.tall[1] > w.tall[0] + 3, `the biggest rock is no higher than the smallest: ${w.tall}`);
+  },
+  rock: (r, check) => {
+    for (const team of ['WEST', 'EAST']) {
+      const f = r.fire[team];
+      check(f.calm && f.marks > 0 && f.marks < f.of * 0.4 && f.side > 2 && f.chips > 0, `the rounds for ${team}'s man behind it leave no marks on the side they come from: ${JSON.stringify(f)}`);
+    }
+  },
+  rubble: (r, check) => {
+    check(r.blast.east > 1 && Math.abs(r.blast.west) < 0.2 && r.blast.chips > 1 && r.blast.foot < 1.01, `a blast takes nothing out of the side it is on, or lifts it off the ground: ${JSON.stringify(r.blast)}`);
+    check(r.anew.flying === 0 && r.anew.dents === 0 && r.anew.same && r.anew.chips[0] > 0 && r.anew.chips[1] === r.anew.chips[0], `with other effects it is whole again, or hit once more: ${JSON.stringify(r.anew)}`);
+    check(r.over.gone && r.over.heap > 7 && r.over.seen > 0.4, `driven over, it leaves nothing or still stands: ${JSON.stringify(r.over)}`);
+  },
   grass: (g, check) => {
     check(g.grows > 200 && g.again === 0, `the grass is sown again in the middle of a battle: ${g.grows} tufts, ${g.again} times`);
     for (const team of ['WEST', 'EAST']) {
@@ -134,7 +213,6 @@ field({
     check(g.burnt > 0.7 && g.far < 0.05 && g.black > 0.6, `a blast does not blacken the ground, or all of it: ${g.burnt}, ${g.far}, ${g.black}`);
   },
   tree: (t, check) => {
-    check(t.standing[0] === t.standing[1] && t.standing[0] > 5, `${t.standing[1]} trees in the rules, ${t.standing[0]} in the picture`);
     check(t.crown > 0.5 && t.bare < 0.05, `there is no crown to see: ${t.crown}, and ${t.bare} without a tree`);
     check(t.sway > 0.2, `the trees stand still in the wind: ${t.sway}`);
     check(t.wind[0] > 0.8 && t.wind[1] < -0.8, `they do not know where the wind blows: ${t.wind}`);

@@ -7468,8 +7468,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
             // Scaled by the damage that ACTUALLY landed — after cover and after the
             // AA multipliers — so a soaked round visibly lands softer than a clean one.
-            impactFx(p.position.x, p.position.y, damage,
-              Math.atan2(p.velocity.y, p.velocity.x), isMechanical(target.type), climbOf(p));
+            // What the cover soaks one can see it soak: chips off the rock, sparks off the wreck
+            const shield = !ignoresCover && target.isInCover && Math.random() < 0.6 ? terrainRef.current.find(o => (o.type === 'rock' || o.type === 'wreck') && Math.hypot(o.x - target.position.x, o.y - target.position.y) < 24) : undefined;
+            if (shield) {
+              const at = { x: shield.x - Math.cos(roundDir) * 11, y: shield.y - Math.sin(roundDir) * 11 };
+              shield.hit = at; impactFx(at.x, at.y, p.damage, roundDir, shield.type === 'wreck');
+            } else impactFx(p.position.x, p.position.y, damage, roundDir, isMechanical(target.type), climbOf(p));
           }
         }
       }

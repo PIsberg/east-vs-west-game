@@ -17,7 +17,9 @@ import { DEPTH, type V3 } from './kit';
 // a flag; there is a man at a window for every man in the house, he looks for whom to shoot
 // at, and the shots come out of his window. For the eye only.
 
+type HouseShape = Exclude<Shape, 'stone'>;
 interface HousePiece extends Piece {
+    shape: HouseShape;
     stub?: boolean; // still stands when the house has come down, but not when the ruin has
     gear?: boolean; // brought by whoever moves in
     heap?: boolean; // what is left lying there
@@ -29,7 +31,7 @@ export interface House { pieces: HousePiece[]; windows: Opening[]; high: number;
 
 const STOREY = 22; // a man is 19 high
 type Put = (o: Partial<HousePiece> & Pick<HousePiece, 'size' | 'at' | 'color'>) => void;
-interface Masonry { row: number; col: number; run: [number, number]; thick: number; tones: string[]; trim: string; glass: string; door: string; shape?: Shape; shutter?: string; bond?: number }
+interface Masonry { row: number; col: number; run: [number, number]; thick: number; tones: string[]; trim: string; glass: string; door: string; shape?: HouseShape; shutter?: string; bond?: number }
 
 // The four sides: which way they look, and where a point of the wall is
 const SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
