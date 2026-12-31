@@ -43,6 +43,18 @@ const SHEETS = {
     const from = performance.now(); while (performance.now() - from < 9000 && !D().fxStats.fireballs) await S.frame();
     for (let i = 0; i < 3; i++) { await S.shot('blast', 430, 265, [0, 0.5, 1], 190, 5); await S.wait(110); }
     D().spawn('WEST', 'HELICOPTER', 200, 180); await S.wait(1400); const u = D().roster().find(u => u.type === 'HELICOPTER'); await S.shot('wash', u.x, u.y, [0, 0.45, 1], 190, 10);`,
+  // Crossed, shot to pieces, down and laid again; the terrain object is the rules' own
+  bridge: `
+    D().setWeather('clear', 9999); const t = __ewScene.getObjectByName('bridges').userData.bridges[0].t;
+    const look = (label, high = 3) => S.shot(label, t.x, t.y, [0.25, 0.55, 1], 190, high);
+    await S.home('the field'); await look('whole');
+    D().spawn('WEST', 'TANK', t.x - 80, t.y); for (let i = 0; i < 200 && !(D().roster()[0]?.x > t.x - 22); i++) await S.wait(60);
+    await S.shot('crossed', t.x, t.y, [0.25, 0.4, 1], 170, 5); await S.wait(6000);
+    t.health = 200; await S.wait(2500); await look('200 of 320'); S.row();
+    t.health = 70; await S.wait(700); await look('70 of 320');
+    t.state = 'broken'; t.health = 0; for (const ms of [120, 250, 450]) { await S.wait(ms); await look('falls', 8); } S.row();
+    await S.wait(6000); await look('down'); t.health = 80; await S.wait(1200); await look('half mended');
+    t.health = 170; t.state = 'normal'; await S.wait(900); await look('open again'); t.health = 320; await S.wait(3500); await look('whole again');`,
 };
 
 const page = async ({ plan, W, H, cols }) => {

@@ -30,7 +30,7 @@ by a per-instance alpha. The billboard is a vertex-shader patch
 wrap `onBeforeCompile`, and each calls whatever was set before it — assigning
 it outright silently drops the other patch.
 
-Module-level texture builders (puff, planks, grass) run at import time and use
+Module-level texture builders (puff, grass) run at import time and use
 `lcg`, the seeded generator, from `components/groundTexture.ts`. Inside that
 file, anything called at import must be declared below it.
 
@@ -116,6 +116,14 @@ the wind the rules use for [[game-loop#Chain reactions]], fall the way they were
 Hulls and boots press it down, fireballs and fires burn it, and an eighth of it recovers with
 each picture. It is fed from the units the player can see, so nobody leaves a trail in the fog.
 What grows comes from `sprig` in `components/trees.ts` and is painted like the [[rendering#Trees]].
+
+## Bridges
+
+`components/Bridges.tsx` builds every bridge out of loose pieces in two instanced meshes, and how many are in place is the health the rules keep.
+
+A blast knocks out the nearest, the river carries them off, and repair lays them again from
+both banks. The decks arch: they are part of `height` in `utils/relief.ts` (`SPANS`) and not of
+`land`, so units climb them and boats lie under them. smoke74 watches them.
 
 ## Drawn on demand
 

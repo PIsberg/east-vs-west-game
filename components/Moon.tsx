@@ -192,31 +192,6 @@ export const MoonCrater = ({ item }: { item: TerrainObject }) => {
 // ── What people have built ──────────────────────────────────────────────────
 
 const STEEL = '#8f96a1', DARK = '#4d535d', HAZARD = '#e0a526';
-const truss = (w: number, h: number) => {
-    const k = new Kit().box(w, 1.6, h, '#70767f', [0, 0, 0]).box(w, 1.4, h * 0.34, '#7f8690', [0, 0.2, 0]);
-    const bays = 6, step = (w - 6) / bays;
-    for (let i = 0; i <= bays; i++) k.box(1.1, 0.5, h - 3, DARK, [-w / 2 + 3 + i * step, 0.75, 0]);
-    for (const s of [-1, 1]) {
-        const z = s * (h / 2 - 0.8);
-        k.box(w, 1.3, 1.3, STEEL, [0, 0.8, z]).box(w - 10, 1.2, 1.2, STEEL, [0, 11, z]);
-        for (let i = 0; i <= bays; i++) if (i > 0 && i < bays) k.box(1, 10.5, 1, STEEL, [-w / 2 + 3 + i * step, 5.8, z]);
-        for (let i = 0; i < bays; i++) {
-            const up = i % 2 ? -1 : 1, len = Math.hypot(step, 10.2);
-            k.box(len, 0.9, 0.9, DARK, [-w / 2 + 3 + (i + 0.5) * step, 5.9, z], [0, 0, up * Math.atan2(10.2, step)]);
-        }
-        for (const e of [-1, 1]) k.box(5, 1.7, 1.8, HAZARD, [e * (w / 2 - 2.6), 1, z]);
-        // Struts down into the wall of the chasm
-        for (const e of [-1, 1]) k.box(20, 1.4, 1.4, DARK, [e * (w / 2 - 14), -4.5, z], [0, 0, e * 0.5]);
-    }
-    return k.done();
-};
-const TRUSS = new Map<string, THREE.BufferGeometry>();
-export const TrussBridge = ({ w, h, damaged }: { w: number, h: number, damaged: boolean }) => {
-    const key = w + ':' + h;
-    if (!TRUSS.has(key)) TRUSS.set(key, truss(w, h));
-    return <mesh geometry={TRUSS.get(key)} castShadow receiveShadow><meshStandardMaterial vertexColors color={damaged ? '#a08a80' : '#ffffff'} roughness={0.7} /></mesh>;
-};
-
 // A pressure dome with an airlock, where another country has a farmhouse
 const habitat = () => {
     const k = new Kit().add(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), '#e3e5ea', [0, 0.12, 0]).add(new THREE.CylinderGeometry(1.05, 1.1, 0.24, 28), '#9aa0aa', [0, 0.12, 0]);

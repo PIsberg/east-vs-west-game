@@ -25,7 +25,7 @@ the middle of the field and on their own stream, see [[game-loop#Chain reactions
 
 ## Relief and country
 
-Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`.
+Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`. Bridge decks are added on top, see [[rendering#Bridges]].
 
 The hill mesh, units, props, decals, rounds and blasts all read it, so nothing
 floats over a slope or vanishes inside it. It is presentation only: the sim's

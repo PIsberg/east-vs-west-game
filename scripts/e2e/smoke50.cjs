@@ -8,7 +8,7 @@
  *     Going back across has to work as well, which water never asked for.
  *   - A blown bridge that leaves its column standing on nothing: the
  *     tank on it burns.
- *   - The arch of rock going the same way as a timber bridge.
+ *   - The arch of rock going the same way as an iron bridge.
  *   - Paratroopers who survive being dropped into it, a gunboat that floats on
  *     it, a bunker poured into it.
  *   - Lava on any other map.
@@ -100,7 +100,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     return res;
   });
   out.blown = blown;
-  check(blown.timber.state === 'broken' && blown.timber.burntAt !== null, `the timber bridge was shot from under a tank: ${JSON.stringify(blown.timber)}`);
+  check(blown.timber.state === 'broken' && blown.timber.burntAt !== null, `the iron bridge was shot from under a tank: ${JSON.stringify(blown.timber)}`);
   check(blown.rock.state !== 'broken' && blown.rock.burntAt === null, `the arch of rock was shot at: ${JSON.stringify(blown.rock)}`);
 
   const others = await p.evaluate(() => {

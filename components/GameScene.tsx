@@ -17,6 +17,7 @@ import { bumpTexture, lcg } from './groundTexture';
 import { GEO_BOULDER } from './flora';
 import { Forest } from './Forest';
 import { Meadow } from './Meadow';
+import { Bridges } from './Bridges';
 import { Country, HillMesh, cityBlock, facadeTexture, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
@@ -35,7 +36,7 @@ import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
 import { volcanoX } from './Lava';
-import { Habitat, MeteorFall, MoonCrater, MoonSky, TrussBridge } from './Moon';
+import { Habitat, MeteorFall, MoonCrater, MoonSky } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
 import { channelsOf, RiverRenderer } from './River';
 import { Landmarks } from './Landmarks';
@@ -102,7 +103,7 @@ interface GameSceneProps {
 // bloom instead of a light (see GroundGlow: no light may come and go).
 const MineWorks = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
     <Baked>
-        <group position={[x, lift(x, y), y]}>
+        <group position={[x, groundAt(x, y), y]}>
             <Drape cx={x} cz={y} r0={r - 3} r1={r} y={0.3} segs={32}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
             </Drape>
@@ -145,7 +146,7 @@ const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
     return <>
         <MineWorks x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} />
         {pct > 0.02 && (
-            <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
                 <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
                     <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
                 </Drape>
@@ -161,7 +162,7 @@ const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) 
     return <>
         <FlagSite x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} small={!!small} />
         {pct > 0.02 && (
-            <group position={[cap.x, lift(cap.x, cap.y), cap.y]}>
+            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
                 <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
                     <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
                 </Drape>
@@ -190,7 +191,7 @@ const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, 
     // Sandbag ring around the foot: the objective reads as a dug-in position
     const bags = small ? 6 : 8;
     return (
-        <Baked><group position={[x, lift(x, y), y]}>
+        <Baked><group position={[x, groundAt(x, y), y]}>
             {/* Held ground: a faint owner-tinted wash inside the zone */}
             <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
                 <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
@@ -565,7 +566,8 @@ const lift = (x: number, z: number) => RELIEF.height(x, z);
 // Ordnance and smoke ride over a hill instead of through it. The effect fades
 // with altitude, so a plane's contrail does not bump along with the terrain.
 const liftAt = (x: number, z: number, alt: number) => alt >= 120 ? 0 : RELIEF.height(x, z) * (1 - Math.max(0, alt) / 120);
-const groundAt = (x: number, z: number) => RELIEF.height(x, z);
+const groundAt = (x: number, z: number) => RELIEF.land(x, z); // without the bridges: for what is part of the land
+const standsAt = (u: Unit, x = u.position.x, z = u.position.y) => (u.type === UnitType.GUNBOAT ? groundAt : lift)(x, z); // a boat lies under a bridge, not on it
 const UP = new THREE.Vector3(0, 1, 0);
 const MOVE_CLASS_LEANS = new Set(['wheeled', 'tracked']);
 const TMP_NORMAL = new THREE.Vector3();
@@ -580,8 +582,8 @@ const Drape = ({ cx, cz, r0, r1, y, segs = 48, start = 0, sweep = Math.PI * 2, c
     const relief = RELIEF;
     const geo = useMemo(() => {
         const g = new THREE.RingGeometry(r0, r1, segs, r1 - r0 > 12 ? 6 : 1, start, sweep).rotateX(-Math.PI / 2);
-        const pos = g.getAttribute('position'), base = relief.height(cx, cz);
-        for (let i = 0; i < pos.count; i++) pos.setY(i, relief.height(cx + pos.getX(i), cz + pos.getZ(i)) - base + y);
+        const pos = g.getAttribute('position'), base = relief.land(cx, cz);
+        for (let i = 0; i < pos.count; i++) pos.setY(i, relief.land(cx + pos.getX(i), cz + pos.getZ(i)) - base + y);
         return g;
     }, [relief, cx, cz, r0, r1, y, segs, start, sweep]);
     useEffect(() => () => geo.dispose(), [geo]);
@@ -1168,7 +1170,7 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
     const list = (unit.lamedUntil ?? 0) > SIM_NOW && !isBuilt(unit.type) ? 0.16 : 0; // a track off: it leans on that side
     return (
         <ClickableGroup
-            position={[unit.position.x, lift(unit.position.x, unit.position.y) + altitudeOf(unit), unit.position.y + (unit.type === UnitType.AIRBORNE ? drift(SIM_NOW - (unit.spawnTime || 0), unit.position.y) : 0)]}
+            position={[unit.position.x, standsAt(unit) + altitudeOf(unit), unit.position.y + (unit.type === UnitType.AIRBORNE ? drift(SIM_NOW - (unit.spawnTime || 0), unit.position.y) : 0)]}
             rotation={fall ? [fall * 1.9, turn, fall * 2.6] : [list, turn, 0]}
             scale={fall ? Math.max(0.02, 1 - fall * fall * 0.55 - fall * 0.42) : 1}
             onCanvasClick={onUnitClick ? () => onUnitClick(unit) : onCanvasClick}
@@ -1180,7 +1182,7 @@ const Unit3D = ({ unit, onCanvasClick, onUnitClick, focused, selected }: { unit:
 
 const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused: boolean, selected: boolean, looks: string }) => {
     const config = UNIT_CONFIG[unit.type] as any;
-    const terrainH = lift(unit.position.x, unit.position.y);
+    const terrainH = standsAt(unit);
     const isHit = !!(unit.lastHitTime && (SIM_NOW - unit.lastHitTime) < 140);
     const yOffset = altitudeOf(unit);
 
@@ -1773,7 +1775,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             if (buried(u)) continue; // the Mole, of which there is only a mound to see
             const cfg = UNIT_CONFIG[u.type] as any;
             const stray = STRAYS.get(u.id), ux = u.position.x + (stray?.x ?? 0), uz = u.position.y + (stray?.y ?? 0);
-            const groundY = lift(ux, uz);
+            const groundY = standsAt(u, ux, uz);
             const yOff = unitYOffset(u);
 
             // Team ring (hidden traps have none)
@@ -1781,7 +1783,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM) {
                 const s = u.width * 0.5 + 4;
                 dummy.position.set(ux, groundY + 0.5, uz);
-                dummy.quaternion.copy(seat(ux, uz));
+                if (u.type === UnitType.GUNBOAT) dummy.quaternion.identity(); else dummy.quaternion.copy(seat(ux, uz));
                 dummy.scale.set(s, 1, s);
                 dummy.updateMatrix();
                 ring.setMatrixAt(r, dummy.matrix);
@@ -2223,7 +2225,7 @@ const Downed = React.memo(({ p }: { p: Particle }) => {
     const m = useMemo(() => assemble(planOf(type as Design, team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(team), true), DEPTH.skinned), [type, team]);
     useEffect(() => () => m.mesh.skeleton.dispose(), [m]);
     useFrame((_, dt) => {
-        const g = ref.current, age = life - p.life, ground = lift(p.position.x, p.position.y);
+        const g = ref.current, age = life - p.life, ground = (p.alt === undefined ? groundAt : lift)(p.position.x, p.position.y);
         if (p.alt === undefined) {
             const t = age / SINK_TICKS;
             g.position.set(p.position.x, ground - 27 * smooth(0.12, 1, t), p.position.y);
@@ -2393,62 +2395,6 @@ const StrongpointFittings = ({ w, d, h, flagColor, occupant, burning, label, pol
     );
 };
 
-// Bridge deck planks: a small tileable canvas (boards across the span with
-// dark seams and grain), repeated along the deck. Cached per width.
-const PLANK_CACHE = new Map<number, THREE.CanvasTexture | null>();
-const plankTexture = (width: number): THREE.CanvasTexture | null => {
-    const key = Math.round(width);
-    if (PLANK_CACHE.has(key)) return PLANK_CACHE.get(key)!;
-    let tex: THREE.CanvasTexture | null = null;
-    if (typeof document !== 'undefined') {
-        const W = 128, H = 32;
-        const cv = document.createElement('canvas');
-        cv.width = W; cv.height = H;
-        const ctx = cv.getContext('2d');
-        if (ctx) {
-            const rnd = lcg(4242);
-            const boards = 8;
-            for (let i = 0; i < boards; i++) {
-                const l = 150 + rnd() * 60;
-                ctx.fillStyle = `rgb(${l},${l * 0.72},${l * 0.46})`;
-                ctx.fillRect(i * (W / boards), 0, W / boards, H);
-                ctx.fillStyle = 'rgba(40,25,10,0.9)';
-                ctx.fillRect(i * (W / boards), 0, 1.5, H); // seam
-                // grain streaks
-                ctx.fillStyle = 'rgba(60,40,20,0.25)';
-                for (let g = 0; g < 3; g++) ctx.fillRect(i * (W / boards) + 2 + rnd() * (W / boards - 4), 0, 1, H);
-            }
-            tex = new THREE.CanvasTexture(cv);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-            tex.repeat.set(Math.max(1, Math.round(key / 32)), 1);
-            tex.anisotropy = 4;
-        }
-    }
-    PLANK_CACHE.set(key, tex);
-    return tex;
-};
-const GEO_POST = new THREE.BoxGeometry(1.4, 5, 1.4);
-const MAT_POST = new THREE.MeshStandardMaterial({ color: '#4b3a2a', roughness: 1 });
-const BridgePosts = ({ width, height }: { width: number, height: number }) => {
-    const ref = useRef<THREE.InstancedMesh>(null!);
-    const n = Math.max(2, Math.round(width / 18)) + 1;
-    useEffect(() => {
-        const m = ref.current;
-        if (!m) return;
-        const dummy = new THREE.Object3D();
-        let i = 0;
-        for (const s of [-1, 1]) for (let k = 0; k < n; k++) {
-            dummy.position.set(-width / 2 + (k / (n - 1)) * width, 2.5, s * (height / 2 - 1.2));
-            dummy.updateMatrix();
-            m.setMatrixAt(i++, dummy.matrix);
-        }
-        m.count = i;
-        m.instanceMatrix.needsUpdate = true;
-    }, [width, height, n]);
-    return <instancedMesh ref={ref} args={[GEO_POST, MAT_POST, n * 2]} castShadow customDepthMaterial={DEPTH.instanced} frustumCulled={false} />;
-};
-
 // Boulders belong to their country: field stone, concrete, sandstone, slate
 const ROCK_TONES: Record<MapType, [string, string, string]> = {
     [MapType.COUNTRYSIDE]: ['#7d766c', '#6f685e', '#8a8378'],
@@ -2464,23 +2410,6 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
     if (item.type === 'bridge') {
         const width = item.width || 85;
         const height = item.height || 40;
-
-        // Collapsed: two charred halves sagging into the water
-        if (item.state === 'broken') {
-            return (
-                <group position={[item.x, 0.5, item.y]}>
-                    <mesh position={[-width * 0.28, -1.5, 0]} rotation={[0, 0, 0.35]} castShadow>
-                        <boxGeometry args={[width * 0.42, 1, height]} />
-                        <meshStandardMaterial color="#292524" roughness={1} />
-                    </mesh>
-                    <mesh position={[width * 0.28, -1.5, 0]} rotation={[0, 0, -0.35]} castShadow>
-                        <boxGeometry args={[width * 0.42, 1, height]} />
-                        <meshStandardMaterial color="#292524" roughness={1} />
-                    </mesh>
-                    <RepairMarker />
-                </group>
-            );
-        }
 
         // An arch of basalt nobody built, with boulders for a parapet
         if (item.natural) {
@@ -2498,30 +2427,7 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
             );
         }
 
-        const damaged = (item.health ?? 320) < 320;
-        if (mapType === MapType.MOON) return <group position={[item.x, 0.5, item.y]}><TrussBridge w={width} h={height} damaged={damaged} /></group>;
-        return (
-            <group position={[item.x, 0.5, item.y]}>
-                {/* Bridge deck: planked timber (darkens when damaged) */}
-                <mesh castShadow receiveShadow>
-                    <boxGeometry args={[width, 1.4, height]} />
-                    <meshStandardMaterial color={damaged ? '#7a5a3a' : '#b48a5c'} roughness={0.95} map={plankTexture(width)} />
-                </mesh>
-                {/* Stringers under the deck, dark, so the bridge reads as a structure */}
-                <mesh position={[0, -1, 0]}>
-                    <boxGeometry args={[width, 1.2, height - 6]} />
-                    <meshStandardMaterial color="#3f2d1c" roughness={1} />
-                </mesh>
-                {/* Rails + posts (one instanced mesh for the posts) */}
-                {[-1, 1].map(s => (
-                    <mesh key={s} position={[0, 3.2, s * (height / 2 - 1.2)]} castShadow>
-                        <boxGeometry args={[width, 0.9, 0.9]} />
-                        <meshStandardMaterial color="#5a4634" roughness={1} />
-                    </mesh>
-                ))}
-                <BridgePosts width={width} height={height} />
-            </group>
-        );
+        return null; // <Bridges> has the rest of them
     }
 
     if (item.type === 'wreck') {
@@ -3620,16 +3526,17 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
+                <Bridges terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} marker={<RepairMarker />} />
                 {/* Dirt roads leading up to each bridge */}
-                {terrain.filter(t => t.type === 'bridge' && !t.breach).map(b => (
-                    <mesh key={'road-' + b.id} position={[b.x, 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-0.6}>
-                        <planeGeometry args={[(b.width || 85) + 240, (b.height || 40) * 0.6]} />
+                {terrain.filter(t => t.type === 'bridge' && !t.breach).flatMap(b => [-1, 1].map(s => (
+                    <mesh key={'road' + s + b.id} position={[b.x + s * ((b.width || 85) / 2 + 57), 0.25, b.y]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-0.6}>
+                        <planeGeometry args={[126, (b.height || 40) * 0.6]} />
                         <meshStandardMaterial
                             color={mapType === MapType.URBAN ? '#3f3f46' : mapType === MapType.DESERT ? '#a16207' : mapType === MapType.WINTER ? '#9fb0bc' : mapType === MapType.VOLCANO ? '#6a5d56' : mapType === MapType.MOON ? '#94959a' : '#6b4f2a'}
                             transparent opacity={0.5} depthWrite={false}
                         />
                     </mesh>
-                ))}
+                )))}
                 {capture && <CapturePoint3D cap={capture} />}
                 {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
