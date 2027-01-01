@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { DEPTH } from './kit';
-import { AIR, GEO, LIES, bitOf, fly, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
+import { AIR, GEO, LIES, bitOf, fly, isThere, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
 import { NOISE } from './Water';
 
 // ── What a landmark is made of ──────────────────────────────────────────────
@@ -12,6 +12,17 @@ import { NOISE } from './Water';
 export interface Block extends Piece { tag?: string }
 export type Bits = Bit<Block>[];
 const SHAPES = ['box', 'log', 'bag', 'stone', 'spire'] as const satisfies readonly Shape[];
+
+/** Knocks pieces out of it until `want` of them are gone, one at a time and the nearest to `hit` first */
+export const wear = (shell: Bits, want: number, hit: readonly [x: number, y: number, z: number], out: (o: Bits[number]) => void) => {
+    let gone = shell.reduce((n, o) => n + (isThere(o) ? 0 : 1), 0);
+    for (; gone < want; gone++) {
+        const far = (o: Bits[number]) => Math.hypot(o.p.at[0] - hit[0], (o.p.at[1] - hit[1]) * 0.6, o.p.at[2] - hit[2]) + 14 * luck(o.i * 7 + gone);
+        out(shell.filter(isThere).reduce((a, c) => far(c) < far(a) ? c : a));
+    }
+};
+/** The same number for the same piece, 0 to 1 */
+export const luck = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 
 /** Built things out in the weather: blotches, streaks down the walls, damp and moss at the foot */
 const weathered = (damp: number) => {
@@ -30,8 +41,8 @@ const weathered = (damp: number) => {
     return m;
 };
 
-export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works' }: {
-    plan: Block[]; x: number; z: number; floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string;
+export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', tell }: {
+    plan: Block[]; x: number; z: number; floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string; tell?: Record<string, unknown>;
 }) => {
     const made = useMemo(() => {
         const n = Object.fromEntries(SHAPES.map(s => [s, 0])) as Record<Shape, number>;
@@ -49,7 +60,7 @@ export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works' }: {
             show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0);
         }
     });
-    return <group position={[x, 0, z]} name={name} userData={{ bits: made.bits }}>
+    return <group position={[x, 0, z]} name={name} userData={{ bits: made.bits, ...tell }}>
         {SHAPES.map(s => made.n[s] > 0 && <instancedMesh key={s} name={s} ref={m => { mesh.current[s] = m; }} args={[GEO[s], mat, made.n[s]]} frustumCulled={false} raycast={() => {}} castShadow receiveShadow customDepthMaterial={DEPTH.tinted} />)}
     </group>;
 };

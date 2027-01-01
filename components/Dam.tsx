@@ -6,12 +6,12 @@ import { CANVAS_HEIGHT, HORIZON_Y } from '../constants';
 import { FLOOD, LANDMARK_HP, Landmark, floodAt } from '../landmarks';
 import type { Rail } from '../goldTrain';
 import { BACK, DAM_H, EMPTY, FULL, basinOf, type Basin } from '../utils/reservoir';
-import { Blasts, GONE, HOME, LIES, hurl, isThere, lost } from './loose';
+import { Blasts, GONE, HOME, LIES, hurl, lost } from './loose';
 import { landMaterial, worldUV } from './Landscape';
 import { TIDE, ribbon, type Channel } from './River';
 import { LOOK, NOISE, spill } from './Water';
 import { MOOD } from './Weather';
-import { Works, type Bits, type Block } from './Works';
+import { Works, luck as noise, wear, type Bits, type Block } from './Works';
 
 // ── The dam ─────────────────────────────────────────────────────────────────
 //
@@ -22,7 +22,6 @@ import { Works, type Bits, type Block } from './Works';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const ease = (v: number) => { const p = clamp01(v); return p * p * (3 - 2 * p); };
-const noise = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 
 const ROWS = 8, RH = (DAM_H + 1) / ROWS;
 const GATES = [-17, 0, 17], GATE_Y = 6.5;
@@ -273,12 +272,10 @@ export const Dam = ({ channel, rail, mapType, lmRef, tickRef, particles, ground 
         const shell = bits.filter(o => o.p.skin && o.p.tag === 'mid'), want = Math.floor(shell.length * WORN * (1 - hp)), b = mem.blasts;
         if (t < FLOOD.from) {
             // One stone at a time, the one nearest to where it was hit last
-            let gone = shell.reduce((n, o) => n + (isThere(o) ? 0 : 1), 0);
-            for (; gone < want && t < 0; gone++) {
-                const near = b.age < 3 ? b.x - x : (Math.random() - 0.5) * 60, o = shell.filter(isThere).reduce((a, c) => { const d = (k: Bits[number]) => Math.abs(k.p.at[0] - near) + Math.abs(k.p.at[1] - 22) * 0.5 + 16 * noise(k.i * 7 + gone); return d(c) < d(a) ? c : a; });
+            if (t < 0) wear(shell, want, [b.age < 3 ? b.x - x : (Math.random() - 0.5) * 60, 22, 8], o => {
                 if (mem.fresh) lost(o); else hurl(o, o.p.at[0] * 0.12, 9, 0.8);
                 if (mem.holes.length < JETS - GATES.length) mem.holes.push({ x: o.p.at[0], y: o.p.at[1], z: faceAt(o.p.at[1]) - 2, w: Math.min(6, o.p.size[0] * 0.6), on: 0 });
-            }
+            });
             // It gives: the middle is pushed out, and it spurts from every joint
             if (t >= 0) for (const o of bits) if (o.mode === HOME && goes(o)) { const k = ease(t / FLOOD.from); o.pos.z = o.p.at[2] + k * (1.5 + 3 * noise(o.i)) * (1 - Math.abs(o.p.at[0]) / 60); o.pos.x = o.p.at[0] + k * (noise(o.i + 9) - 0.5); }
         } else if (!mem.burst) {

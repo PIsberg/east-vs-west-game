@@ -3,10 +3,11 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Particle, Team, TerrainObject } from '../types';
 import { CANVAS_HEIGHT, HORIZON_Y } from '../constants';
-import { BLAZE_TICKS, CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, TOPPLE, floodAt } from '../landmarks';
+import { BLAZE_TICKS, CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, floodAt } from '../landmarks';
 import type { Rail } from '../goldTrain';
 import { Dam } from './Dam';
 import { Flame } from './FireFx';
+import { Tower } from './Tower';
 import { Kit } from './kit';
 import { landMaterial, worldUV } from './Landscape';
 import { TIDE, channelsOf, ribbon, type Channel } from './River';
@@ -65,50 +66,6 @@ const Sluice = ({ x, y, width, ...p }: LmProps & { x: number, y: number, width: 
     });
     useEffect(() => () => { TIDE.cool = TIDE.crack = 0; }, []);
     return <group position={[x, 0, y]}><Part geo={frame} /><group ref={door}><Part geo={gate} /></group></group>;
-};
-
-// ── The tower on the wall ───────────────────────────────────────────────────
-
-const TOWER_H = 138;
-const towerKit = () => {
-    const k = new Kit(), c = '#8f959c', d = '#6d737a';
-    k.box(38, 15, 34, d, [0, 7, 0]); k.box(32, 5, 29, c, [0, 17, 0]);
-    k.post(8.5, 12.5, 78, c, [0, 57, 0], 8);
-    for (const y of [32, 52, 72]) k.post(12.2 - y * 0.05, 12.6 - y * 0.05, 2.4, '#b9402f', [0, y, 0], 8);
-    k.post(17, 9, 8, d, [0, 98, 0], 8); k.post(17.5, 17.5, 9, '#33414c', [0, 106, 0], 8); k.post(18.6, 18.6, 1.6, '#d9dde0', [0, 111, 0], 8); k.post(15, 17, 4, c, [0, 113.5, 0], 8);
-    k.post(1.2, 1.8, 24, '#c7cbd0', [0, TOWER_H - 11, 0], 6); k.ball(1.9, '#ff5648', [0, TOWER_H + 1, 0]);
-    k.box(0.8, 12, 0.8, '#c7cbd0', [7, 121, 0]); k.box(7, 0.7, 0.7, '#c7cbd0', [0, 126, 0]); k.box(5, 0.7, 0.7, '#c7cbd0', [0, 131, 0]);
-    for (const s of [-1, 1]) { k.box(5, 5, 4, '#2c3137', [s * 12, 118, 5]); k.box(4, 4, 0.6, '#fff2c2', [s * 12, 118, 7.3]); }
-    return k.done();
-};
-const Tower = ({ x, y, ...p }: LmProps & { x: number, y: number }) => {
-    const [whole, stump, body] = useMemo(() => {
-        const s = new Kit(), c = '#8f959c', d = '#6d737a';
-        s.box(38, 11, 34, d, [0, 4, 0], [0, 0, 0.04]);
-        s.box(13, 9, 11, c, [-9, 12, 8], [0.4, 0.5, 0.3]); s.box(10, 8, 9, d, [8, 12, -9], [0.2, 0.9, 0.5]);
-        // The body, flat on the ground in pieces and low enough to walk over
-        const b = new Kit();
-        for (let i = 0; i < 5; i++) b.box(23, 2.6, 17 - i, i % 2 ? c : '#7d838a', [40 + i * 25, 0.7, (i % 2 ? 1.6 : -1.4)], [0.05 * (i % 3 - 1), 0.12 * (i % 2 ? 1 : -1), 0.03]);
-        b.box(13, 3, 17, '#33414c', [165, 1, 1], [0, 0.4, 0.06]); b.box(30, 0.9, 0.9, '#c7cbd0', [184, 1, 5], [0, 0.35, 0]);
-        for (let i = 0; i < 12; i++) b.box(4 + i % 3, 2.4, 3 + i % 4, i % 2 ? d : '#a2a8ae', [30 + i * 13, 0.8, (i % 2 ? 13 : -14) + (i % 3) * 2], [0.3, i, 0.2]);
-        return [towerKit(), s.done(), b.done()];
-    }, []);
-    const lean = useRef<THREE.Group>(null!), lying = useRef<THREE.Group>(null!);
-    useFrame(() => {
-        const l = p.lmRef.current, t = since(p), dir = l?.dir ?? 1;
-        const k = clamp01(t / TOPPLE.ticks);
-        // It hangs for a moment, then goes with all its weight
-        lean.current.rotation.z = t < 0 ? 0 : -dir * (Math.PI / 2) * (0.08 * ease(k / 0.35) + 0.92 * Math.pow(k, 3.2));
-        lean.current.position.x = t < 0 ? 0 : dir * 10 * k * k;
-        lean.current.visible = t < TOPPLE.ticks;
-        lying.current.rotation.y = dir > 0 ? 0 : Math.PI;
-    });
-    return (
-        <group position={[x, 0, y]}>
-            <group ref={lean}><Part geo={whole} /></group>
-            <Fate {...p} at={TOPPLE.ticks} stand={null} ruin={<><Part geo={stump} /><group ref={lying}><Part geo={body} /></group></>} />
-        </group>
-    );
 };
 
 // ── The refinery ────────────────────────────────────────────────────────────
@@ -325,7 +282,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, partic
         <group name="landmark">
             {kind === 'dam' && ch && <Dam lmRef={p.lmRef} tickRef={p.tickRef} particles={particles} ground={lift} mapType={mapType} channel={ch} rail={rail} />}
             {kind === 'sluice' && ch && <Sluice {...p} x={x} y={y} width={ch.width} />}
-            {kind === 'tower' && <Tower {...p} x={x} y={y} />}
+            {kind === 'tower' && <Tower {...p} particles={particles} ground={lift} rail={rail} x={x} y={y} />}
             {kind === 'refinery' && <Refinery {...p} x={x} y={y} lift={lift} />}
             {kind === 'ship' && <Ship {...p} x={x} y={y} lift={lift} />}
             {kind === 'depot' && <Depot {...p} x={x} y={y} lift={lift} moon={mapType === MapType.MOON} />}

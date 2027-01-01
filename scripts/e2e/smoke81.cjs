@@ -6,6 +6,9 @@
  * The dam: stones that are knocked out where it was hit, water out of every hole, a lake that
  * runs out through the gap. Its wall stood across the railway.
  *
+ * The tower: plates that go on the side it is hit from, a lean towards the side it will fall to, a
+ * shaft that breaks on its way down and lies where the rules' blasts were, off the tracks.
+ *
  * Every part is a battlefield of its own, because each map has one landmark. Names on the
  * command line run only those.
  */
@@ -20,7 +23,7 @@ const HELP = `
 `;
 const page = f => { const s = String(f), at = s.indexOf('{') + 1; return s.slice(0, at) + HELP + s.slice(at); };
 const say = f => JSON.stringify(f, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v);
-const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = async (name, map, look, judge, more = {}) => { if (!only.length || only.includes(name)) await field({ [name]: page(look) }, { [name]: judge }, { map, ...more }); };
+const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = async (name, map, look, judge, more = {}) => { if (!only.length || only.includes(name)) await field({ [name]: page(more.swap ? String(look).replace(...more.swap) : look) }, { [name]: judge }, { map, ...more }); };
 
 (async () => {
   await part('dam', 'COUNTRYSIDE', async t => {
@@ -45,6 +48,23 @@ const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = asyn
     check(out.levels.every((v, i) => !i || v <= out.levels[i - 1]) && out.levels[0] > 30 && out.levels.at(-1) < 5, 'the lake: ' + say(out.levels)); check(out.lie.n > 15 && !out.lie.behind && !out.lie.tracks && out.lie.far > 60 && !out.lie.chute, 'what is left of it: ' + say(out.lie));
     check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
   });
+
+  for (const by of ['WEST', 'EAST']) await part('tower', 'URBAN', async t => {
+    const out = {}, by = '@BY'; await t.wait(1200); for (const k of ['WEST', 'EAST']) __ewDebug.stance(k, 'hold'); const l = L(), bits = () => works('tower'), skin = () => bits().filter(o => o.p.skin), out_ = () => skin().filter(o => o.mode !== HOME), old = programs();
+    const top = () => bits().find(o => o.p.tag === 'lamp').pos; await pics(3); out.whole = { out: out_().length, of: skin().length, lean: top().x - 5 };
+    __ewDebug.razeLandmark(by, 0.9); await pics(2); __ewDebug.plant('barrel', l.x + 30, l.y); __ewDebug.ignite(l.x + 30, l.y); await t.until(() => __ewDebug.fxStats.fireballs > 0 && L().hp < 1620, 9000); await pics(2); const first = out_().length; __ewDebug.razeLandmark(by, 0.3); await pics(2); const hit = out_(); out.hit = { first, n: hit.length };
+    await t.wait(2500); await t.until(() => Math.abs(top().x - 5) > 4, 9000); out.worn = { lean: top().x - 5 };
+    __ewDebug.razeLandmark(by); __ewDebug.spawn(by, 'MISSILE_STRIKE', l.x, Math.max(101, l.y)); for (let n = 0; n < 600 && !L().fell; n++) __ewDebug.fastForward(1); const dir = out.dir = L().dir, seen = []; await t.frame(); const shot = new Set(out_()); // what came off while it still stood may lie on any side
+    for (let i = 0; i < 9; i++) { __ewDebug.fastForward(9); await t.frame(); const p = bits().filter(o => o.mode === HOME && o.p.tag === 'cabin'), q = bits().filter(o => o.mode === HOME && o.p.tag === 'shaft' && o.p.at[1] < 50); if (p.length && q.length) { const mean = a => a.reduce((s, o) => { const r = o.q.clone().multiply(o.home.clone().invert()); return s - dir * 2 * Math.atan2(r.z, r.w); }, 0) / a.length; /* how far they have turned */ seen.push([mean(p), mean(q), Math.max(...p.map(o => o.pos.y))]); } } out.seen = seen;
+    __ewDebug.fastForward(40); await t.until(() => bits().every(o => o.mode !== AIR && !(o.p.tag && o.mode === HOME && o.p.tag !== 'stump')), 40000); await t.wait(4000); await pics(4);
+    const rail = __ewScene.getObjectByName('tower').userData.line, lie = bits().filter(o => o.mode === LIES && ['shaft', 'cabin'].includes(o.p.tag) && !shot.has(o)); out.lie = { n: lie.length, wrong: lie.filter(o => o.pos.x * dir < -30).length, far: Math.max(...lie.map(o => o.pos.x * dir)), high: Math.max(...lie.map(o => o.pos.y)), tracks: lie.filter(o => Math.abs(o.pos.x - rail(o.pos.z)) < 11).length, stump: bits().filter(o => o.p.tag === 'stump' && o.mode === HOME).length };
+    out.compiled = [...programs()].filter(k => !old.has(k)).length; return out;
+  }, (out, check) => {
+    check(!out.whole.out && Math.abs(out.whole.lean) < 0.3, 'as it stands: ' + say(out.whole)); check(out.hit.n >= 15 && out.hit.n > out.hit.first, 'hit: ' + say(out.hit)); const dir = by === 'WEST' ? 1 : -1;
+    check(out.dir === dir && out.worn.lean * dir > 4, `shot at by ${by} it leans by ${say(out.worn)} and falls to ${out.dir}`);
+    check(out.seen.length > 5 && out.seen.some(([top, low]) => low > top + 0.05) && out.seen.at(-1)[2] < 70 && out.seen.every(([top], i, a) => top > (i ? a[i - 1][0] : 0) - 0.005), 'on its way down: ' + say(out.seen)); check(out.lie.n > 60 && !out.lie.wrong && out.lie.far > 80 && out.lie.high < 24 && !out.lie.tracks && out.lie.stump > 8, 'what lies there: ' + say(out.lie));
+    check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
+  }, { swap: ['@BY', by] });
 
   // It stops short of the railway, on whichever side and however far off that is
   for (const seed of [7, 2, 3, 4, 5]) await part('tracks', 'COUNTRYSIDE', async t => {
