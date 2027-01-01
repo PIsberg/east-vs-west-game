@@ -29,7 +29,8 @@ import { Country, landMaterial, setPlainLand, worldUV } from './Landscape';
 import { Heights, HillMesh } from './Hills';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
-import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
+import { Derailment, GoldHeap, Railway, Train, TrainWreck } from './Railway';
+import { Crossings } from './Crossings';
 import { Headquarters } from './Headquarters';
 import { Wildlife } from './Wildlife';
 import { Atmosphere, Clouds, Precipitation, SkyDome, type WeatherKind } from './Weather';
@@ -2149,7 +2150,7 @@ const TerrainItemBody = ({ item, onCanvasClick, mapType }: TerrainItemProps) => 
         const fade = Math.min(1, life / 300); // sink + flatten over the last ~5s
         if (item.wreckOf === 'locomotive' || item.wreckOf === 'wagon') return (
             <group position={[item.x, (fade - 1) * s, item.y]} rotation={[0, (seed % 100) / 100 - 0.5, 0]} scale={[1, fade, 1]}>
-                <TrainWreck of={item.wreckOf} />
+                <TrainWreck of={item.wreckOf} item={item} turn={(seed % 100) / 100 - 0.5} />
                 {burning && <Flame position={[0, s * 0.5, s * 0.7]} size={s * 0.9} />}
                 {burning && <Flame position={[s * 0.4, s * 0.4, -s * 0.6]} size={s * 0.6} />}
                 <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -2924,6 +2925,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
+                {trainRef && <Derailment key={`derail-${mapType}`} trainRef={trainRef} mapType={mapType} rail={RELIEF.rail} ground={groundAt} />}
+                {trainRef && <Crossings key={`crossings-${mapType}`} terrain={terrain} mapType={mapType} trainRef={trainRef} particles={particles} ground={groundAt} />}
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} terrain={terrain} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
                 {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} particles={particles} rail={RELIEF.rail} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
