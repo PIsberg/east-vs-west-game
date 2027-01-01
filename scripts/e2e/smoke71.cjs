@@ -116,7 +116,8 @@ field({
       await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return taken(u.id) === 4; }, 12000);
       k.full = [taken(u.id), 4 - men(team, 'ENGINEER').length];
       await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return k.gate > 2; }, 3000);
-      k.shut = !!await until(() => bone(u.id, 'Gate').rotation.z < 0.1, 9000);
+      k.shut = false; // by ticks: a slow machine takes over half a minute for these seconds
+      for (let i = 0; i < 80 && !(k.shut = bone(u.id, 'Gate').rotation.z < 0.1); i++) await skip(10);
       await clear();
     }
     return out;

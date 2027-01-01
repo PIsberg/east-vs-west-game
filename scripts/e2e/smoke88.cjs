@@ -80,6 +80,7 @@ field({
       }
       return Math.round(n / 12);
     };
+    __ewDebug.fastForward(260); // the salvo of the part before this one has to come down first
     // Somebody by himself close by, and a knot of men behind him
     for (let i = 0; i < 4; i++) __ewDebug.spawn(foe, 'ENGINEER', 400 + s * 90 + (i % 2) * 14 * s, 340 + (i >> 1) * 14);
     __ewDebug.spawn(foe, 'ENGINEER', 400, 230); __ewDebug.spawn(team, 'ROCKET_LAUNCHER', 400 - s * 150, 300);
