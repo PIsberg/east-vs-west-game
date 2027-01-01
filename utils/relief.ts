@@ -1,6 +1,7 @@
 import { MapType, TerrainObject } from '../types';
 import { Rail, railX } from '../goldTrain';
 import { channelsOf, type Channel } from './channels';
+import { CUT_EDGE, CUT_FLOOR, hillOf, type Hill } from './hills';
 
 // The shape of the high ground, in one place. The renderer used to know it
 // twice (a cone mesh here, a plateau formula there), so units floated over the
@@ -8,32 +9,9 @@ import { channelsOf, type Channel } from './channels';
 // scorch marks, trees) was drawn at ground level, inside the hill.
 //
 // Presentation only: the sim's hill rule is "within `size` of the centre" and
-// does not care how tall it looks.
-
-export const HILL_HEIGHT = 40;
-
-interface HillShape {
-    x: number; z: number; r: number;
-    // phases of the lobes that keep the foot of the hill from being a circle
-    c2: number; s2: number; c3: number; s3: number; ph: number;
-}
+// does not care how tall it looks. What a hill looks like is in hills.ts.
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
-
-const heightOf = (h: HillShape, x: number, z: number): number => {
-    const dx = x - h.x, dz = z - h.z;
-    const d = Math.sqrt(dx * dx + dz * dz);
-    if (d >= h.r * 1.1) return 0;
-    const c = d > 0.001 ? dx / d : 1, s = d > 0.001 ? dz / d : 0;
-    const lobe2 = (c * c - s * s) * h.c2 + 2 * c * s * h.s2;
-    const lobe3 = c * (4 * c * c - 3) * h.c3 + s * (3 - 4 * s * s) * h.s3;
-    const t = d / (h.r * (1 + 0.05 * lobe2 + 0.05 * lobe3));
-    if (t >= 1) return 0;
-    const dome = t <= 0.28 ? 1 : 1 - smooth((t - 0.28) / 0.72);
-    // A crown that is not a billiard table, fading out toward the foot
-    const roll = 1 + 0.07 * dome * Math.sin(x * 0.085 + h.ph) * Math.sin(z * 0.1 + h.ph * 1.7);
-    return HILL_HEIGHT * dome * roll;
-};
 
 /** The decks of the bridges that stand (Bridges.tsx): middle, half length, half width, how high they arch, and how much of that is left while one falls */
 export interface Span { x: number; z: number; w: number; d: number; rise: number; level: number }
@@ -65,9 +43,19 @@ export const pitAt = (x: number, z: number): number => {
     return low + high * Math.max(0, 1 + low / 3);
 };
 
+/** How much of what stood there a pit has taken along: the ledges of a hill, for one */
+const pitTook = (x: number, z: number): number => {
+    let k = 0;
+    for (const p of PITS) { const far = p.r * PIT_EDGE; if (Math.abs(x - p.x) > far || Math.abs(z - p.z) > far) continue; const t = intoPit(p, x, z); k = Math.max(k, p.level * (t <= 0.9 ? 1 : t >= 1.3 ? 0 : 1 - smooth((t - 0.9) / 0.4))); }
+    return k;
+};
+
 export interface Relief {
     key: string;
     rail?: Rail; // the line that is cut through it
+    hills: Hill[];
+    crag: (x: number, z: number) => boolean;  // bare rock there: nothing grows on it
+    swell: (x: number, z: number) => number;  // the hills without their ledges: for what flies over them
     bank: (x: number, z: number) => number;   // what of it is the river's bank
     wade: (x: number, z: number) => number;   // how deep one stands in the river there, 0 on land and on a bridge
     water: (x: number, z: number) => number;  // the same, where it is water and not the sand of a wadi
@@ -77,9 +65,6 @@ export interface Relief {
     // Upward surface normal, written into `out`
     normal: (x: number, z: number, out: { x: number; y: number; z: number }, reach?: number) => void; // `reach`: how far apart its feet are
 }
-
-// The railway goes through a hill in a cutting, not over it
-const CUT_FLOOR = 14, CUT_EDGE = 40;
 
 // ── Banks and shallows ──────────────────────────────────────────────────────
 // A river lies between banks that stand up a little from the land, and whoever is in it stands
@@ -99,11 +84,8 @@ const streamsOf = (terrain: TerrainObject[], map?: MapType): Stream[] => {
     return channelsOf(terrain).map(ch => ({ ch, kind: map === MapType.WINTER ? 'ice' : !terrain.some(t => t.type === 'river' && Math.abs(t.x - ch.xAt(t.y)) < 5) ? 'dry' : map === MapType.DESERT ? 'sand' : 'water', coast: map === MapType.ARCHIPELAGO }));
 };
 
-const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined, streams: Stream[], bridges: TerrainObject[]): Relief => {
-    const shapes: HillShape[] = hills.map(h => {
-        const p = Math.abs(Math.sin(h.x * 12.9898 + h.y * 78.233) * 43758.5453) % (Math.PI * 2);
-        return { x: h.x, z: h.y, r: h.size, c2: Math.cos(p), s2: Math.sin(p), c3: Math.cos(p * 2.3), s3: Math.sin(p * 2.3), ph: p };
-    });
+const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined, streams: Stream[], bridges: TerrainObject[], map?: MapType, stands: TerrainObject[] = [], rings: { x: number; y: number; r: number }[] = []): Relief => {
+    const shapes = hills.map(h => hillOf(h, map, rail, stands, rings));
     const bank = (x: number, z: number) => {
         let top = 0;
         for (const { ch, coast } of streams) {
@@ -124,30 +106,32 @@ const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined
         }
         return 0;
     };
+    const near = (h: Hill, x: number, z: number) => Math.abs(x - h.x) <= h.r * 1.1 && Math.abs(z - h.z) <= h.r * 1.1;
+    const cutting = (top: number, x: number, z: number) => {
+        if (top <= 0 || !rail) return top;
+        const off = Math.abs(railX(rail, z) - x);
+        return off >= CUT_EDGE ? top : off <= CUT_FLOOR ? 0 : top * smooth((off - CUT_FLOOR) / (CUT_EDGE - CUT_FLOOR));
+    };
     const bare = (x: number, z: number) => {
         let top = streams.length ? bank(x, z) : 0;
-        for (const h of shapes) {
-            const dx = x - h.x, dz = z - h.z, reach = h.r * 1.1;
-            if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
-            top = Math.max(top, heightOf(h, x, z));
-        }
-        if (top > 0 && rail) {
-            const off = Math.abs(railX(rail, z) - x);
-            if (off < CUT_EDGE) top *= off <= CUT_FLOOR ? 0 : smooth((off - CUT_FLOOR) / (CUT_EDGE - CUT_FLOOR));
-        }
-        return top;
+        for (const h of shapes) if (near(h, x, z)) top = Math.max(top, h.height(x, z));
+        return cutting(top, x, z);
     };
+    const swell = (x: number, z: number) => { let top = 0; for (const h of shapes) if (near(h, x, z)) top = Math.max(top, h.swell(x, z)); return cutting(top, x, z); };
     const land = (x: number, z: number) => {
         if (!PITS.length) return bare(x, z);
-        const pit = pitAt(x, z); if (!pit) return bare(x, z);
+        const pit = pitAt(x, z), took = shapes.length ? pitTook(x, z) : 0; if (!pit && !took) return bare(x, z);
         const off = rail ? Math.abs(railX(rail, z) - x) : 99; // nobody drives a train over a hole
-        return bare(x, z) + pit * (off < 12 ? 0 : off < 24 ? smooth((off - 12) / 12) : 1);
+        return bare(x, z) * (1 - took) + (took ? Math.max(swell(x, z), streams.length ? bank(x, z) : 0) * took : 0) + pit * (off < 12 ? 0 : off < 24 ? smooth((off - 12) / 12) : 1);
     };
     // Whatever arches over it hides the hole: a deck is only asked where there is one
     const height = (x: number, z: number) => { const deck = deckAt(x, z), ground = land(x, z); return deck > 0 ? Math.max(ground, deck) : ground; };
     return {
         key,
         rail,
+        hills: shapes,
+        crag: (x, z) => shapes.some(h => near(h, x, z) && h.crag(x, z)),
+        swell,
         bank,
         wade,
         water: (x, z) => streams[0]?.kind === 'sand' ? 0 : wade(x, z),
@@ -168,14 +152,16 @@ const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined
 // handed back for as long as the hills are the same ones.
 const BY_ARRAY = new WeakMap<TerrainObject[], Relief>();
 let last: Relief = buildRelief('', [], undefined, [], []);
-export const reliefOf = (terrain: TerrainObject[], map?: MapType): Relief => {
+/** `rings`: circles one fights over. What is painted on the ground there needs ground, so no ledge of a hill reaches in */
+export const reliefOf = (terrain: TerrainObject[], map?: MapType, rings: { x: number; y: number; r: number }[] = []): Relief => {
+    const round = rings.map(c => `${Math.round(c.x)},${Math.round(c.y)}`).join();
     let r = BY_ARRAY.get(terrain);
-    if (r) return r;
+    if (r && r.key.endsWith(round)) return r;
     const hills = terrain.filter(t => t.type === 'hill');
     const rail = terrain.find(t => t.type === 'rail')?.rail;
     const streams = streamsOf(terrain, map), bridges = terrain.filter(t => t.type === 'bridge');
-    const key = streams.map(s => `${s.kind}${s.ch.xAt(200).toFixed(1)}`).join() + bridges.map(b => Math.round(b.y)).join() + hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|') + (rail ? `/${rail.x.toFixed(1)},${rail.swing}` : '');
-    if (key !== last.key) last = buildRelief(key, hills, rail, streams, bridges);
+    const key = `${map}:` + streams.map(s => `${s.kind}${s.ch.xAt(200).toFixed(1)}`).join() + bridges.map(b => Math.round(b.y)).join() + hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|') + (rail ? `/${rail.x.toFixed(1)},${rail.swing}` : '') + '/' + round;
+    if (key !== last.key) last = buildRelief(key, hills, rail, streams, bridges, map, terrain.filter(t => t.type === 'tree' || t.type === 'rock' || t.type === 'barrel' || t.type === 'crate' || t.type === 'building'), rings);
     r = last;
     // An array that is still being filled must not pin an empty answer
     if (terrain.length) BY_ARRAY.set(terrain, r);

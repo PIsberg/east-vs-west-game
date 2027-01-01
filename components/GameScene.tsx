@@ -24,7 +24,8 @@ import { cutByPits, dig } from './pits';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
 import { houseOf, Houses, type Rifleman } from './Houses';
-import { Country, HillMesh, landMaterial, setPlainLand, worldUV } from './Landscape';
+import { Country, landMaterial, setPlainLand, worldUV } from './Landscape';
+import { Heights, HillMesh } from './Hills';
 import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
 import { GoldHeap, Railway, Train, TrainWreck } from './Railway';
@@ -423,7 +424,8 @@ let RELIEF: Relief = reliefOf([]);
 const lift = (x: number, z: number) => RELIEF.height(x, z);
 // Ordnance and smoke ride over a hill instead of through it. The effect fades
 // with altitude, so a plane's contrail does not bump along with the terrain.
-const liftAt = (x: number, z: number, alt: number) => alt >= 120 ? 0 : RELIEF.height(x, z) * (1 - Math.max(0, alt) / 120);
+// Over the ledges of a hill (hills.ts) it goes in one line, not in steps.
+const liftAt = (x: number, z: number, alt: number) => { if (alt >= 120) return 0; const k = Math.min(1, Math.max(0, alt) / 12); return ((k < 1 ? RELIEF.height(x, z) * (1 - k) : 0) + (k > 0 ? RELIEF.swell(x, z) * k : 0)) * (1 - Math.max(0, alt) / 120); };
 const groundAt = (x: number, z: number) => RELIEF.land(x, z); // without the bridges: for what is part of the land
 // A boat lies under a bridge, not on it. A man goes down into a hole; a hull rides on its ends, and noses into it bit by bit
 const reachOf = (u: Unit) => Math.min(17, u.width * 0.36);
@@ -432,7 +434,7 @@ const standsAt = (u: Unit, x = u.position.x, z = u.position.y) => {
     const y = lift(x, z);
     // On foot he goes into the river up to his hips, and into the sand of a wadi over his ankles
     if (getMoveClass(u.type) === 'foot') return ROLE_OF[u.type] ? y - RELIEF.wade(x, z) : y;
-    if (!PITS.length) return y;
+    if (!PITS.length && !RELIEF.hills.length) return y;
     const e = reachOf(u); return Math.max(y, (lift(x + e, z) + lift(x - e, z) + lift(x, z + e) + lift(x, z - e)) / 4);
 };
 const UP = new THREE.Vector3(0, 1, 0);
@@ -637,10 +639,13 @@ const isPointing = (u: Unit) => u.aim !== undefined && (!!u.byHand || isShooting
 const POSTURE = new Map<string, { clip: string, flat: boolean, face: number }>();
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 const TMP_FACE = new THREE.Quaternion();
+/** How steep it is ahead of him, more than 0 uphill */
+const climb = (u: Unit, way: number) => { const { x, y } = u.position, dx = Math.cos(way) * 5, dy = Math.sin(way) * 5; return (RELIEF.swell(x + dx, y + dy) - RELIEF.swell(x - dx, y - dy)) / 10; };
+const ACROSS = new THREE.Vector3(0, 0, 1);
 /** Turns `hull` to the unit's heading, seated on the slope, and returns the gun's angle against the hull. */
 const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: number } => {
     const gunYaw = useRef(0);
-    const at = useRef<{ hull: number, gun: number } | null>(null);
+    const at = useRef<{ hull: number, gun: number, lean: number } | null>(null);
     useFrame((_, dt) => {
         const g = hull.current;
         if (!g || (UNIT_CONFIG[unit.type] as any).isFlying) return; // aircraft carry their own heading
@@ -651,14 +656,16 @@ const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: 
         let want = BOLTED_DOWN.has(unit.type) ? home : facingOf(unit);
         // Without a turret the whole man (or gun carriage) turns; a car only when it stands
         if (shooting && !turret && !BOLTED_DOWN.has(unit.type) && (cls === 'foot' || want === home)) want = unit.aim!;
-        const s = at.current ??= { hull: want, gun: want };
+        const s = at.current ??= { hull: want, gun: want, lean: 0 };
         s.hull = turnToward(s.hull, want, HULL_TURN[cls] * step);
         s.gun = turret ? turnToward(s.gun, shooting ? unit.aim! : s.hull, GUN_TURN * step) : s.hull;
         if (pose) pose.face = s.hull;
         gunYaw.current = s.hull - s.gun; // map angles run clockwise seen from above, yaw the other way
         // The slope is in map space; East's units stand in a frame turned about
-        if (MOVE_CLASS_LEANS.has(cls) || unit.type === UnitType.MINE_PERSONAL || unit.type === UnitType.MINE_TANK) g.quaternion.copy(seat(unit.position.x, unit.position.y, TMP_TILT, PITS.length ? reachOf(unit) : 3)); else g.quaternion.identity();
+        if (MOVE_CLASS_LEANS.has(cls) || unit.type === UnitType.MINE_PERSONAL || unit.type === UnitType.MINE_TANK) g.quaternion.copy(seat(unit.position.x, unit.position.y, TMP_TILT, PITS.length || RELIEF.hills.length ? reachOf(unit) : 3)); else g.quaternion.identity();
         g.quaternion.multiply(TMP_FACE.setFromAxisAngle(UP, -s.hull));
+        // A man puts his weight into the slope, uphill and down
+        if (cls === 'foot') { const going = !pose?.flat && Math.hypot(unit.vel?.x ?? 0, unit.vel?.y ?? 0) > 0.05; s.lean += ((going ? THREE.MathUtils.clamp(climb(unit, s.hull) * 0.42, -0.16, 0.3) : 0) - s.lean) * Math.min(1, dt * 6); if (Math.abs(s.lean) > 0.005) g.quaternion.multiply(TMP_FACE.setFromAxisAngle(ACROSS, -s.lean)); }
         if (home) g.quaternion.premultiply(HALF_TURN);
     });
     return gunYaw;
@@ -937,8 +944,10 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         if (tick > 0) { const k = Math.min(1, tick / 130); s.speed += (go * 1000 / tick - s.speed) * k; s.slip += (side * 1000 / tick - s.slip) * k; s.now = SIM_NOW; }
         s.x = unit.position.x; s.y = unit.position.y; s.face = face;
         const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
+        // Uphill, wheels spin: they turn faster than it gets on. That is what the rules take off their speed
+        const up = go ? climb(unit, face) * Math.sign(go) : 0, spins = up > 0.12 ? 1 + Math.min(1.4, up * (getMoveClass(unit.type) === 'wheeled' ? 2.2 : 0.4)) : 1;
         run(m, {
-            dt, now: SIM_NOW, go, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
+            dt, now: SIM_NOW, go: go * spins, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
             alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
             built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown, age: SIM_NOW - (unit.spawnTime ?? -1e9),
         }, s.sway);
@@ -1535,7 +1544,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 // In a hole the ring lies on what the ground is like where it is, not in the middle
                 const rim = groundY < 0 && !PITS.length ? lift(ux, uz) : PITS.length && !cfg.isFlying ? Math.max(groundY, (lift(ux + s, uz) + lift(ux - s, uz)) / 2, (lift(ux, uz + s) + lift(ux, uz - s)) / 2) : groundY;
                 dummy.position.set(ux, rim + 0.5, uz);
-                if (u.type === UnitType.GUNBOAT) dummy.quaternion.identity(); else dummy.quaternion.copy(seat(ux, uz));
+                if (u.type === UnitType.GUNBOAT) dummy.quaternion.identity(); else dummy.quaternion.copy(seat(ux, uz, TMP_TILT, RELIEF.hills.length ? Math.max(6, reachOf(u)) : 3)); // on a ledge as level as whoever it belongs to
                 dummy.scale.set(s, 1, s);
                 dummy.updateMatrix();
                 ring.setMatrixAt(r, dummy.matrix);
@@ -2665,7 +2674,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
         if (g.id !== c.id) { g.id = c.id; from(); }
         const u = units.find(o => o.id === c.id);
         const rig = u ? chaseRig(u.type) : { up: 30, back: 74 };
-        if (u) pivot.current.set(u.position.x, lift(u.position.x, u.position.y) + unitYOffset(u) + rig.up, u.position.y);
+        if (u) pivot.current.set(u.position.x, standsAt(u) + unitYOffset(u) + rig.up, u.position.y);
         const p = pivot.current, cp = Math.cos(c.pitch);
         tmp.dir.set(Math.cos(c.yaw) * cp, -Math.sin(c.pitch), Math.sin(c.yaw) * cp);
         // A house at your back pushes the camera up to you instead of swallowing it
@@ -2736,7 +2745,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     setPlainLand(fx === 'low');
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
     if (simNow !== undefined) SIM_NOW = simNow;
-    RELIEF = reliefOf(terrain, mapType);
+    RELIEF = reliefOf(terrain, mapType, [capture, ...(flanks ?? []), ...(flagGrid ?? []), ...(mines ?? [])].flatMap(c => c ? [{ x: c.x, y: c.y, r: c.radius }] : []));
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
     const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
     // Where the flags stand in their circles; no shell digs under them
@@ -2855,7 +2864,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
             <ShakeRig shake={shake}>
               <SceneryLayer>
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />
-                <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
+                <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} rock={RELIEF.crag} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
                 <RiverRenderer terrain={terrain} mapType={mapType} relief={RELIEF} fx={fx} />
                 <Suspense fallback={null}><Strongpoints terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} /></Suspense>
@@ -2893,6 +2902,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
 
                 <Craters key={`craters-${mapType}`} mapType={mapType} relief={RELIEF} />
                 <Stores key={`stores-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} ground={groundAt} seat={seat} />
+                <Heights key={`heights-${mapType}`} relief={RELIEF} terrain={terrain} avoid={feet} units={units} particles={particles} mapType={mapType} paint={teamTint} />
                 <Rocks key={`rocks-${mapType}`} terrain={terrain} particles={particles} mapType={mapType} ground={groundAt} />
                 <Forest key={`forest-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} windRef={windRef} lift={groundAt} fx={fx} />
 

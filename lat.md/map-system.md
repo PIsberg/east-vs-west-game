@@ -25,11 +25,16 @@ the middle of the field and on their own stream, see [[game-loop#Chain reactions
 
 ## Relief and country
 
-Hills have one height function, `reliefOf(terrain)` in `utils/relief.ts`. Bridge decks are added on top, see [[rendering#Bridges]].
+Hills have one height function, `reliefOf(terrain, map, rings)` in `utils/relief.ts`, and one shape, `hillOf` in `utils/hills.ts`. Bridge decks are added on top, see [[rendering#Bridges]].
 
 The hill mesh, units, props, decals, rounds and blasts all read it, so nothing
 floats over a slope or vanishes inside it. It is presentation only: the sim's
-hill rule stays "within `size` of the centre".
+hill rule stays "within 0.7 of `size` of the centre".
+
+A hill has ramps to the west and the east and cliffs of blocks on the other sides.
+The blocks' corners are worked out once, and both the model (`components/Hills.tsx`)
+and the height read them, so a man stands on the ledge one sees. The same file has
+the stones that come loose and the telescope on a hill that is held. Covered by smoke82.
 
 `Country` in `components/Landscape.tsx` builds the land outside the playfield
 once per map. Rivers run through it because `channelsOf` in

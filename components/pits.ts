@@ -8,13 +8,13 @@ import { PITS, PIT_EDGE, type Pit } from '../utils/relief';
 // everything stands at (PITS in utils/relief.ts), the land, which is not drawn there (a small
 // map of the field that its shader reads), and the bowl in its place (Craters.tsx).
 
-const CELL = 3, W = Math.ceil(CANVAS_WIDTH / CELL), H = Math.ceil(CANVAS_HEIGHT / CELL);
+const CELL = 3, PAD = 90, W = Math.ceil((CANVAS_WIDTH + PAD * 2) / CELL), H = Math.ceil((CANVAS_HEIGHT + PAD * 2) / CELL); // PAD: a hill reaches out beyond the field, and one can aim there
 const inside = new Uint8Array(W * H), map = new THREE.DataTexture(inside, W, H, THREE.RedFormat); // how far inside a hole, 32 units over its range, half is the edge
 map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
 export const HOLES = { uPits: { value: map }, uDug: { value: 0 } }; // uDug: is there any? A field nobody has shot at pays nothing
 export const PIT_HEAD = 'uniform sampler2D uPits; uniform float uDug;';
 /** GLSL: is the place `at` (in field units) in a hole? Needs PIT_HEAD and the uniforms in HOLES */
-export const IN_PIT = (at: string) => `(uDug > 0.0 && ${at}.x > 0.0 && ${at}.x < ${CANVAS_WIDTH}.0 && ${at}.y > 0.0 && ${at}.y < ${CANVAS_HEIGHT}.0 && texture2D(uPits, ${at} / vec2(${W * CELL}.0, ${H * CELL}.0)).r > 0.5)`;
+export const IN_PIT = (at: string) => `(uDug > 0.0 && ${at}.x > -${PAD}.0 && ${at}.x < ${CANVAS_WIDTH + PAD}.0 && ${at}.y > -${PAD}.0 && ${at}.y < ${CANVAS_HEIGHT + PAD}.0 && texture2D(uPits, (${at} + ${PAD}.0) / vec2(${W * CELL}.0, ${H * CELL}.0)).r > 0.5)`;
 
 export interface Hole extends Pit { t: TerrainObject; natural: boolean; fresh: boolean; closing: boolean }
 const holes = new Map<TerrainObject, Hole>();
@@ -27,8 +27,8 @@ const paint = () => {
     inside.fill(0);
     for (const p of holes.values()) {
         const edge = p.r * PIT_EDGE - 1.2, far = edge + 17;
-        for (let j = Math.max(0, Math.floor((p.z - far) / CELL)); j <= Math.min(H - 1, Math.floor((p.z + far) / CELL)); j++) for (let i = Math.max(0, Math.floor((p.x - far) / CELL)); i <= Math.min(W - 1, Math.floor((p.x + far) / CELL)); i++) {
-            const v = 127.5 + (edge - Math.hypot((i + 0.5) * CELL - p.x, (j + 0.5) * CELL - p.z)) * 8, q = j * W + i;
+        for (let j = Math.max(0, Math.floor((p.z + PAD - far) / CELL)); j <= Math.min(H - 1, Math.floor((p.z + PAD + far) / CELL)); j++) for (let i = Math.max(0, Math.floor((p.x + PAD - far) / CELL)); i <= Math.min(W - 1, Math.floor((p.x + PAD + far) / CELL)); i++) {
+            const v = 127.5 + (edge - Math.hypot((i + 0.5) * CELL - PAD - p.x, (j + 0.5) * CELL - PAD - p.z)) * 8, q = j * W + i;
             if (v > inside[q]) inside[q] = Math.min(255, v);
         }
     }

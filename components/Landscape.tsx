@@ -1,26 +1,23 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HQ_OUT, HQ_Y } from '../constants';
-import { HILL_HEIGHT, Relief } from '../utils/relief';
 import { basinOf } from '../utils/reservoir';
 import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
 import { GROUND_TILE, bumpTexture, groundTexture, lcg } from './groundTexture';
-import { HOLES, IN_PIT, PIT_HEAD, cutByPits } from './pits';
+import { HOLES, IN_PIT, PIT_HEAD } from './pits';
 import { DEPTH } from './kit';
 import { VOLCANO, Volcano, volcanoHeight, volcanoX } from './Lava';
-import { GEO_BOULDER } from './flora';
 import { TREAD, foliage, foliageShadow } from './Forest';
 import { Species, VARIANTS, plant } from './trees';
 
 // ── The land ────────────────────────────────────────────────────────────────
 // The battlefield used to be a flat rectangle with cones on it, standing on an
-// endless flat plane. Now the hills are one smooth surface in the ground's own
-// texture, and the field lies in country of its own: rolling hills and
+// endless flat plane. Now the hills (Hills.tsx) are in the ground's own texture, and
+// the field lies in country of its own: rolling hills and
 // mountains, dunes and mesas, a city, or the sea.
 //
 // Everything here is built once per map and never touched again, so it costs a
@@ -32,7 +29,7 @@ const hash = (ix: number, iz: number) => {
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const vnoise = (x: number, z: number) => {
+export const vnoise = (x: number, z: number) => {
     const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
     const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
     const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
@@ -133,6 +130,7 @@ const LAND_MATS = new Map<string, THREE.MeshLambertMaterial | THREE.MeshStandard
 // remounts when the setting changes.
 let PLAIN = false;
 export const setPlainLand = (on: boolean) => { PLAIN = on; };
+export const plainLand = () => PLAIN;
 // Being able to leave something out costs the land half a millisecond on a weak machine, holes or
 // not. So it can only once there are any; `twin` is a second one that always can, drawn by nobody
 // (Craters.tsx mounts it), so the first shell finds its shader compiled.
@@ -179,104 +177,6 @@ export const landMaterial = (map: MapType, tinted: boolean, seep: number | null 
     if (twin || dug) m.defines = { ...m.defines, DUG: '' };
     LAND_MATS.set(key, m);
     return m;
-};
-
-// ── Hills on the field ──────────────────────────────────────────────────────
-
-const HILL_LOOK: Record<MapType, { crown: string; mix: number; flank: string; flankMix: number }> = {
-    [MapType.COUNTRYSIDE]: { crown: '#8fae48', mix: 0.42, flank: '#3a4f1c', flankMix: 0.3 },
-    [MapType.URBAN]:       { crown: '#7b746c', mix: 0.75, flank: '#4b4641', flankMix: 0.8 },
-    [MapType.DESERT]:      { crown: '#ecc386', mix: 0.55, flank: '#a56f36', flankMix: 0.35 },
-    [MapType.ARCHIPELAGO]: { crown: '#7fbf62', mix: 0.42, flank: '#1f5c30', flankMix: 0.3 },
-    [MapType.WINTER]:      { crown: '#ffffff', mix: 0.6, flank: '#a9bfd2', flankMix: 0.55 },
-    [MapType.VOLCANO]:     { crown: '#b09f93', mix: 0.72, flank: '#2b2120', flankMix: 0.72 },
-    [MapType.MOON]:        { crown: '#c3c4c9', mix: 0.55, flank: '#5f6066', flankMix: 0.5 },
-};
-
-const buildHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry => {
-    const rail = relief.rail;
-    // A hill with a railway cutting through it needs the finer mesh
-    const cut = !!rail && Math.abs(railX(rail, hill.y) - hill.x) < hill.size + 45;
-    const HILL_RINGS = cut ? (PLAIN ? 22 : 34) : 15, HILL_SEGS = cut ? (PLAIN ? 72 : 110) : 44;
-    const look = HILL_LOOK[map];
-    const crown = new THREE.Color(look.crown), flank = new THREE.Color(look.flank), c = new THREE.Color();
-    const pos: number[] = [], tint: number[] = [], idx: number[] = [];
-    const reach = hill.size * 1.12;
-    const put = (lx: number, lz: number) => {
-        const h = relief.bare(hill.x + lx, hill.y + lz);
-        // The foot dips under the ground plane (y -1), so the hill has no edge
-        pos.push(lx, h - 1.2 * (1 - Math.min(1, h / 4)), lz);
-        const k = h / HILL_HEIGHT;
-        const top = smoothstep(0.35, 0.95, k), side = smoothstep(0.02, 0.3, k) * (1 - smoothstep(0.45, 0.85, k));
-        const grain = 0.75 + 0.5 * vnoise((hill.x + lx) / 13, (hill.y + lz) / 13);
-        const wTop = top * look.mix * grain, wSide = side * look.flankMix * grain;
-        const w = Math.min(0.95, wTop + wSide);
-        c.copy(flank).lerp(crown, w > 0 ? wTop / (wTop + wSide) : 0);
-        tint.push(c.r, c.g, c.b, w);
-    };
-    put(0, 0);
-    for (let r = 1; r <= HILL_RINGS; r++) for (let s = 0; s < HILL_SEGS; s++) {
-        const a = (s / HILL_SEGS) * Math.PI * 2, d = reach * Math.pow(r / HILL_RINGS, 0.9);
-        put(Math.cos(a) * d, Math.sin(a) * d);
-    }
-    for (let s = 0; s < HILL_SEGS; s++) idx.push(0, 1 + (s + 1) % HILL_SEGS, 1 + s);
-    for (let r = 1; r < HILL_RINGS; r++) for (let s = 0; s < HILL_SEGS; s++) {
-        const a = 1 + (r - 1) * HILL_SEGS + s, b = 1 + (r - 1) * HILL_SEGS + (s + 1) % HILL_SEGS;
-        idx.push(a, b, a + HILL_SEGS, b, b + HILL_SEGS, a + HILL_SEGS);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    return worldUV(geo, hill.x, hill.y);
-};
-
-// What lies on a hill: boulders on the open maps, broken masonry in the city.
-// Merged, so a hill is two draw calls however much is strewn over it.
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const dressHill = (hill: TerrainObject, relief: Relief, map: MapType): THREE.BufferGeometry | null => {
-    const rail = relief.rail;
-    const urban = map === MapType.URBAN;
-    const rnd = lcg(Math.abs(Math.round(hill.x * 7919 + hill.y * 104729)));
-    const base = urban ? BOX.toNonIndexed() : GEO_BOULDER;
-    const tones = (urban ? ['#5f6168', '#4c4a49', '#7a5647', '#83878d'] : map === MapType.DESERT ? ['#a8794a', '#8d6238'] : map === MapType.WINTER ? ['#8995a3', '#aab6c2'] : map === MapType.VOLCANO ? ['#2f2a2a', '#4a413f'] : map === MapType.MOON ? ['#8b8c91', '#a0a1a6'] : ['#7d766c', '#6b655c']).map(t => new THREE.Color(t));
-    const parts: THREE.BufferGeometry[] = [];
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (let i = 0; i < (urban ? 34 : 7); i++) {
-        const a = rnd() * Math.PI * 2, d = hill.size * (urban ? 0.1 + rnd() * 0.75 : 0.42 + rnd() * 0.42);
-        const lx = Math.cos(a) * d, lz = Math.sin(a) * d, s = urban ? 3 + rnd() * 8 : 2.2 + rnd() * rnd() * 9;
-        if (rail && Math.abs(railX(rail, hill.y + lz) - hill.x - lx) < 16 + s) continue;
-        if (urban) sc.set(s * (1 + rnd()), s * (0.3 + rnd() * 0.5), s * (0.6 + rnd() * 0.6)); else sc.set(s, s * 0.7, s);
-        e.set(urban ? (rnd() - 0.5) * 1.1 : 0, rnd() * 6.28, urban ? (rnd() - 0.5) * 1.1 : 0);
-        v.set(lx, relief.bare(hill.x + lx, hill.y + lz) + sc.y * 0.12, lz);
-        const g = base.clone().applyMatrix4(m.compose(v, q.setFromEuler(e), sc));
-        const col = g.getAttribute('color'), n = g.getAttribute('position').count, t = tones[Math.floor(rnd() * tones.length)];
-        const out = new Float32Array(n * 3);
-        for (let k = 0; k < n; k++) {
-            out[k * 3] = t.r * (col ? col.getX(k) : 1); out[k * 3 + 1] = t.g * (col ? col.getY(k) : 1); out[k * 3 + 2] = t.b * (col ? col.getZ(k) : 1);
-        }
-        g.setAttribute('color', new THREE.BufferAttribute(out, 3));
-        parts.push(g);
-    }
-    const merged = parts.length ? mergeBufferGeometries(parts) : null;
-    parts.forEach(p => p.dispose());
-    return merged;
-};
-
-const MAT_DRESS = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-
-// Its shadow has the same holes as the hill, or it would lie in them
-const HILL_SHADOW = new THREE.MeshDepthMaterial(); HILL_SHADOW.onBeforeCompile = cutByPits; HILL_SHADOW.dispose = () => {};
-export const HillMesh = ({ hill, relief, mapType }: { hill: TerrainObject, relief: Relief, mapType: MapType }) => {
-    const [geo, dress] = useMemo(() => [buildHill(hill, relief, mapType), dressHill(hill, relief, mapType)], [hill, relief, mapType]);
-    useEffect(() => () => { geo.dispose(); dress?.dispose(); }, [geo, dress]);
-    return (
-        <group>
-            <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow castShadow customDepthMaterial={HILL_SHADOW} />
-            {dress && <mesh geometry={dress} material={MAT_DRESS} receiveShadow castShadow />}
-        </group>
-    );
 };
 
 // ── The country around the field ────────────────────────────────────────────
