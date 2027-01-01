@@ -9006,7 +9006,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         onLandmark={handleLandmark}
         throes={throesRef.current}
         tickRef={tickCountRef}
-        hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST] }}
+        hq={{ west: hqRef.current[Team.WEST], east: hqRef.current[Team.EAST], share: gameMode === 'flags' ? [0, 0] : [winProgress(Team.EAST), winProgress(Team.WEST)] }}
         finale={gameOver && !stillStands ? (gameOver === Team.WEST ? Team.EAST : Team.WEST) : null}
         smokes={smokesRef.current}
         selectedIds={selectedIds}
