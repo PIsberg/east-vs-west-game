@@ -2,113 +2,22 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Particle, Team, TerrainObject } from '../types';
-import { CANVAS_HEIGHT, HORIZON_Y } from '../constants';
-import { CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, floodAt } from '../landmarks';
+import { LANDMARK_HP, Landmark, landmarkText } from '../landmarks';
 import type { Rail } from '../goldTrain';
 import { Dam } from './Dam';
+import { Fuel } from './Fuel';
 import { Refinery } from './Refinery';
-import { Flame } from './FireFx';
 import { Ship } from './Ship';
 import { Sluice } from './Sluice';
 import { Tower } from './Tower';
-import { Kit } from './kit';
-import { landMaterial, worldUV } from './Landscape';
-import { TIDE, channelsOf, ribbon, type Channel } from './River';
+import { channelsOf } from './River';
 
-// What the landmarks (landmarks.ts) look like, standing, falling and fallen.
-// Everything reads the engine's ref against the sim's tick, so a pause stops it.
-// Both states are mounted from the start and only shown or hidden: the first
-// thing that blows up must not wait for a shader to compile.
+// What a battlefield's landmark (landmarks.ts) looks like: each has a file of its own, here is
+// only which one it is, the sign over it and what the pointer hits. All of them read the engine's
+// ref against the sim's tick, so a pause stops them, and all are loose pieces (Works.tsx).
 
 type LmProps = { lmRef: React.MutableRefObject<Landmark | null>; tickRef: React.MutableRefObject<number> };
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const ease = (v: number) => { const p = clamp01(v); return p * p * (3 - 2 * p); };
-/** Ticks since it went, or -1 while it stands */
-const since = (p: LmProps) => p.lmRef.current?.fell ? p.tickRef.current - p.lmRef.current.fell : -1;
-
-const PAINT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
-const Part = ({ geo, ...rest }: { geo: THREE.BufferGeometry } & Record<string, unknown>) => <mesh geometry={geo} material={PAINT} castShadow receiveShadow {...rest} />;
-
-// Shows one child while it stands and the other once it is gone (`at` ticks later)
-const Fate = ({ at = 1, stand, ruin, ...p }: LmProps & { at?: number, stand: React.ReactNode, ruin: React.ReactNode }) => {
-    const a = useRef<THREE.Group>(null!), b = useRef<THREE.Group>(null!);
-    useFrame(() => { const t = since(p); a.current.visible = t < at; b.current.visible = t >= at; });
-    return <><group ref={a} name="landmark-stands">{stand}</group><group ref={b} name="landmark-ruin" visible={false}>{ruin}</group></>;
-};
-
-
-// ── The depot: fuel tanks on Earth, a rocket on the Moon ────────────────────
-
-const depotKit = (burnt: boolean) => {
-    const k = new Kit(), tin = burnt ? '#2c2725' : '#d5d9db', leg = burnt ? '#1b1817' : '#5e6468';
-    k.box(62, 1.4, 48, burnt ? '#1c1918' : '#8f8b80', [0, 0.3, 0]);
-    for (const [x, i] of [[-18, 0], [0, 1], [18, 2]] as const) {
-        if (burnt) { k.add(new THREE.CylinderGeometry(7, 7, 28, 14, 1, true, 0, 3.6), tin, [x, 3, (i - 1) * 5], [Math.PI / 2, i * 0.6, 0.4 * (i - 1)]); continue; }
-        k.barrel(7, 7, 27, tin, [x, 9.5, -4]); k.ball(6.8, tin, [x, 9.5, 9.6]); k.ball(6.8, tin, [x, 9.5, -17.6]);
-        k.barrel(7.15, 7.15, 3.4, '#c43a2b', [x, 9.5, -4]);
-        for (const z of [-13, 5]) k.box(11, 5, 2.4, leg, [x, 3, z]);
-        k.post(1, 1, 3, leg, [x, 17.4, -4], 8);
-    }
-    k.box(54, 1.1, 1.1, burnt ? '#231f1d' : '#c9962e', [0, burnt ? 2 : 17.8, -4], [0, 0, burnt ? 0.05 : 0]);
-    if (!burnt) { k.box(12, 9, 9, '#b06a3b', [-20, 5, 18]); k.box(14, 1.4, 11, '#5b3a26', [-20, 10, 18]); k.box(4, 5, 0.4, '#3a2a1e', [-20, 3, 22.6]); }
-    for (let i = 0; i < 9; i++) k.post(1.9, 1.9, 5, burnt ? '#2b2422' : i % 3 ? '#a23b2c' : '#3c6e8f', [4 + (i % 5) * 4.6, burnt ? 1.6 : 3, 16 + Math.floor(i / 5) * 4.6], 10);
-    return k.done();
-};
-// The pad with its tower and tanks, and the rocket itself, which may leave
-const rocketKit = () => {
-    const k = new Kit();
-    k.post(6.6, 6.6, 40, '#eceef0', [0, 27, 0], 18); k.post(6.7, 6.7, 3, '#23262b', [0, 21, 0], 18); k.post(6.7, 6.7, 3, '#c04a34', [0, 39, 0], 18);
-    k.post(4, 6.6, 7, '#eceef0', [0, 50.5, 0], 18); k.post(0.5, 4, 9, '#c04a34', [0, 58.5, 0], 18); k.post(5.4, 3.4, 4, '#3a3d44', [0, 5, 0], 14);
-    for (let i = 0; i < 4; i++) k.box(0.9, 11, 7, '#c04a34', [Math.cos(i * 1.571) * 7.6, 11, Math.sin(i * 1.571) * 7.6], [0, -i * 1.571 + 1.571, 0]);
-    return k.done();
-};
-const padKit = (burnt: boolean) => {
-    const k = new Kit(), pad = burnt ? '#26262a' : '#8d9097', steel = burnt ? '#2b2b2f' : '#c04a34';
-    k.post(27, 31, 3, pad, [0, 1, 0], 8); k.post(13, 13, 1.2, '#2a2b30', [0, 2.6, 0], 20);
-    if (!burnt) {
-        for (const y of [18, 33, 46]) k.box(9, 1.2, 1.2, '#7b808a', [-11, y, 0]);
-    }
-    const tall = burnt ? 26 : 62;
-    for (const [x, z] of [[-14, -4], [-14, 4], [-22, -4], [-22, 4]]) k.box(1.2, tall, 1.2, steel, [x, tall / 2 + 2, z], burnt ? [0.08 * z, 0, 0.12] : [0, 0, 0]);
-    for (let y = 8; y < tall; y += 9) { k.box(9, 0.9, 9, steel, [-18, y, 0]); k.box(0.7, 11, 0.7, steel, [-18, y + 4, 4.2], [0, 0, 0.8]); }
-    for (const [x, z] of [[17, -17], [22, 7]]) {
-        if (burnt) { k.add(new THREE.SphereGeometry(9, 12, 6, 0, 4), '#313136', [x, 4, z], [0.6, x, 0]); continue; }
-        k.ball(9, '#e2e6ea', [x, 12, z]); k.post(9.1, 9.1, 1, '#5e95b8', [x, 12, z], 18);
-        for (let i = 0; i < 4; i++) k.post(0.7, 0.7, 9, '#6d727b', [x + Math.cos(i * 1.571 + 0.785) * 6.5, 5, z + Math.sin(i * 1.571 + 0.785) * 6.5], 6);
-        k.box(x, 1, 1, '#c9962e', [x / 2, 4, z * 0.5], [0, 0.5 * Math.sign(z), 0]);
-    }
-    return k.done();
-};
-/** It stands there until it leaves, slowly at first */
-const Rocket = (p: LmProps) => {
-    const geo = useMemo(() => rocketKit(), []), ref = useRef<THREE.Group>(null!), lit = useRef(false);
-    const [, redraw] = React.useReducer((n: number) => n + 1, 0);
-    useFrame(() => {
-        const off = p.lmRef.current?.away, t = off ? p.tickRef.current - off : 0;
-        ref.current.position.y = t < 40 ? 0 : 0.0042 * (t - 40) ** 2;
-        ref.current.position.x = t < 20 ? 0 : t < 90 ? Math.sin(t * 1.9) * 0.35 : 0; // it shakes itself loose
-        ref.current.visible = ref.current.position.y < 1500;
-        if (!!off !== lit.current) { lit.current = !!off; redraw(); }
-    });
-    return (
-        <group ref={ref} name="rocket">
-            <Part geo={geo} />
-            {lit.current && [[0, 2, 0, 30], [0, -14, 0, 24], [0, -27, 0, 17], [5, -3, 4, 15], [-5, -3, -4, 15]].map(([fx, fy, fz, s], i) => <Flame key={i} position={[fx, fy, fz]} size={s} />)}
-        </group>
-    );
-};
-const Depot = ({ x, y, moon, lift, ...p }: LmProps & { x: number, y: number, moon: boolean, lift: (x: number, z: number) => number }) => {
-    const [whole, burnt] = useMemo(() => moon ? [padKit(false), padKit(true)] : [depotKit(false), depotKit(true)], [moon]);
-    const [, redraw] = React.useReducer((n: number) => n + 1, 0);
-    const lit = useRef(false);
-    useFrame(() => { const t = since(p), on = t >= 0 && t < 900; if (on !== lit.current) { lit.current = on; redraw(); } });
-    return (
-        <group position={[x, lift(x, y), y]}>
-            <Fate {...p} stand={<><Part geo={whole} />{moon && <Rocket {...p} />}</>} ruin={<Part geo={burnt} />} />
-            {lit.current && [[0, 0, 24], [17, -8, 13], [-15, 9, 15]].map(([fx, fz, s], i) => <Flame key={i} position={[fx, 2, fz]} size={s} />)}
-        </group>
-    );
-};
 
 // ── What is left of it, and whose guns are on it ────────────────────────────
 
@@ -178,7 +87,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, partic
             {kind === 'tower' && <Tower {...p} particles={particles} ground={lift} rail={rail} x={x} y={y} />}
             {kind === 'refinery' && <Refinery {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
             {kind === 'ship' && <Ship {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
-            {kind === 'depot' && <Depot {...p} x={x} y={y} lift={lift} moon={mapType === MapType.MOON} />}
+            {kind === 'depot' && <Fuel {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} moon={mapType === MapType.MOON} />}
             <Tag {...p} map={mapType} viewer={viewer} high={ground + high} x={x} y={y} tint={tint} />
             {/* What the pointer hits: a plain box, or one would have to aim between the pipes */}
             {!l.fell && <Hit at={[x, ground + h / 2, y]} size={[w, h, d]} onPick={() => onPick(x, y)} />}

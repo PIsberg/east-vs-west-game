@@ -29,7 +29,7 @@ export const LANDMARK_TEXT: Record<LandmarkKind, { name: string; icon: string; w
   refinery: { name: 'Refinery', icon: '🛢️', what: 'Set it on fire, and for 40 seconds the ground around it burns and nobody sees through the smoke.', fell: 'The refinery is burning', then: 'No guns see through the smoke' },
   ship:     { name: 'Ammunition ship', icon: '🚢', what: 'Run aground with a full hold. When it blows, every bridge on the map goes with it.', fell: 'The ammunition ship blows up', then: 'The wave takes the bridges' },
   sluice:   { name: 'Lava sluice', icon: '🌋', what: 'Break it and the lava runs off elsewhere: for 45 seconds everybody walks across the crust. Then it comes back.', fell: 'The lava runs dry', then: '45 seconds to cross anywhere' },
-  depot:    { name: 'Fuel depot', icon: '⛽', what: 'It blows up in one go and throws everybody within reach off his feet.', fell: 'The fuel depot blows up', then: 'Stay clear, it is still going off' },
+  depot:    { name: 'Fuel depot', icon: '⛽', what: 'It blows up in one go and throws everybody within reach off his feet.', fell: 'The fuel depot blows up', then: 'Stay clear of the burning drums' },
   ice:      { name: 'Frozen river', icon: '🧊', what: 'Shells and bombs break the ice under whoever is on it. The hole is open water for 50 seconds.', fell: '', then: '' },
 };
 
@@ -51,7 +51,7 @@ export interface Landmark {
   fell: number;                   // the tick it went; 0 = it stands
   away?: number;                  // the rocket, once in a while: the tick it took off
   dir: 1 | -1;                    // the way a tower falls
-  pools: { x: number; y: number }[]; // burning ground
+  pools: { x: number; y: number }[]; // burning ground; of a depot: where its drums will go off
 }
 
 export const standing = (kind: LandmarkKind, x: number, y: number): Landmark => ({
@@ -74,6 +74,9 @@ export const BLAZE_TICKS = 3000, WAVE = { from: 14, ticks: 190, r0: 60, r1: 400 
 export const waveAt = (l: Landmark, tick: number) => WAVE.r0 + Math.max(0, tick - l.fell - WAVE.from) / WAVE.ticks * (WAVE.r1 - WAVE.r0);
 const BOOM: Record<'refinery' | 'ship' | 'depot', number> = { refinery: 72, ship: 105, depot: 88 };
 export const THROW_R = 165;
+/** The drums of a depot: thrown out with the first blast, down by `down`, and then one goes off after the other */
+export const DRUMS = { n: 9, down: 52, first: 92, beat: 32 };
+export const drumAt = (i: number) => DRUMS.first + i * DRUMS.beat;
 /** The ice: what breaks it, for how long, and what the bath costs */
 export const ICE = { blow: 25, ticks: 3750, foot: 0.35, stuck: 1800 };
 
@@ -136,11 +139,11 @@ export function crumble(l: Landmark, tick: number, rnd: () => number): LandmarkA
       if (t > WAVE.from && t <= WAVE.from + WAVE.ticks) out.push({ act: 'wave', r0: waveAt(l, tick - 1), r1: waveAt(l, tick) });
       break;
     case 'depot':
-      if (t === 1) { boom('depot'); out.push({ act: 'throw', r: THROW_R }); }
-      if (t > 60 && t <= 60 + 9 * 32 && (t - 60) % 32 === 0) { // drums that cook off
-        const a = rnd() * 6.283, d = 24 + rnd() * 70;
-        out.push({ act: 'blast', x: l.x + Math.cos(a) * d, y: l.y + Math.sin(a) * d, r: 25, foot: 0.6, hull: 0.22, look: 'fire' });
+      if (t === 1) {
+        boom('depot'); out.push({ act: 'throw', r: THROW_R });
+        for (let i = 0; i < DRUMS.n; i++) { const a = rnd() * 6.283, d = 24 + rnd() * 70; l.pools.push({ x: l.x + Math.cos(a) * d, y: l.y + Math.sin(a) * d }); } // one can see where they come down
       }
+      for (const [i, p] of l.pools.entries()) if (t === drumAt(i)) out.push({ act: 'blast', x: p.x, y: p.y, r: 25, foot: 0.6, hull: 0.22, look: 'fire' });
       break;
   }
   return out;

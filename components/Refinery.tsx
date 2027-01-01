@@ -7,7 +7,7 @@ import { burnAt } from './FireFx';
 import { stamp } from './Meadow';
 import { Blasts, HOME, LIES, hurl, lost } from './loose';
 import { fume, type Fume } from './Smoke';
-import { Works, luck, wear, type Bits, type Block } from './Works';
+import { Works, luck, over, strew, wear, type Bits, type Block } from './Works';
 
 // ── The refinery ────────────────────────────────────────────────────────────
 //
@@ -70,11 +70,7 @@ const plan = (): Block[] => {
     return out;
 };
 
-const TURN = new THREE.Quaternion(), AXIS = new THREE.Vector3(), V = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1);
-/** Turns a piece about a foot, over towards (dx, dz) */
-const over = (o: Bits[number], x: number, y: number, z: number, dx: number, dz: number, a: number) => {
-    const l = Math.hypot(dx, dz); TURN.setFromAxisAngle(AXIS.set(dz / l, 0, -dx / l), a); o.pos.copy(V.set(o.p.at[0] - x, o.p.at[1] - y, o.p.at[2] - z).applyQuaternion(TURN)); o.pos.x += x; o.pos.y += y; o.pos.z += z; o.q.copy(o.home).premultiply(TURN);
-};
+const Z = new THREE.Vector3(0, 0, 1);
 const LEAKS = [1, 4, 9, 15, 21], WORN = 0.55, POOL = 23, LICKS = 5; // plates gone for the next fire; how many can go; how wide the rules' oil burns; flames in each
 
 export const Refinery = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
@@ -96,7 +92,7 @@ export const Refinery = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
     const think = (bits: Bits, dt: number) => {
         const l = lmRef.current; if (!l) return;
         const t = l.fell ? tickRef.current - l.fell : -1, hp = l.hp / LANDMARK_HP, b = mem.blasts, glide = Math.min(1, dt * 2); mem.clock += dt; b.hear(sight.current, dt, () => {});
-        const all = (tag: string) => bits.filter(o => o.p.tag === tag), here = (o: Bits[number]) => o.mode === HOME;
+        const lie = (lx: number, lz: number) => ground(x + lx, y + lz) - up, all = (tag: string) => bits.filter(o => o.p.tag === tag), here = (o: Bits[number]) => o.mode === HOME;
         // ── It works, as long as it can ──
         if (t < 30) {
             mem.phase += dt * 1.9 * (t < 0 ? clamp01((hp - 0.25) / 0.6) : 0); const c = Math.cos(mem.phase), s = Math.sin(mem.phase), nod = 0.24 * s;
@@ -124,14 +120,14 @@ export const Refinery = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
             TANKS.forEach((k, i) => { if (t >= k.go) for (const o of bits) if (here(o) && o.p.tag?.endsWith(String(i))) {
                 if (o.p.tag === 'oil' + i) lost(o);
                 else if (o.p.tag === 'stub' + i) { if (luck(o.i * 5) < 0.35) { if (mem.fresh) lost(o); else hurl(o, o.p.at[0] - k.x, o.p.at[2] - k.z, 1); } else { const a = luck(o.i) * 0.7 - 0.1; over(o, o.p.at[0], 1.4, o.p.at[2], o.p.at[0] - k.x, o.p.at[2] - k.z, a); } } // what stays is peeled outwards
-                else if (o.p.tag === 'tank' + i || o.p.tag === 'stair' + i) { if (mem.fresh) rest(o, k.x, k.z, 1.7); else hurl(o, o.p.at[0] - k.x, o.p.at[2] - k.z, 1.5); }
-                else if (o.p.tag === 'lid' + i) { if (mem.fresh) rest(o, k.x, k.z, 1.2); else { hurl(o, (i ? 1 : -1) * 3 + o.p.at[0] - k.x, 2 + o.p.at[2] - k.z, 0.7); o.vel.y = o.p.size[0] > 8 ? 92 : 50 + 50 * Math.random(); } }
+                else if (o.p.tag === 'tank' + i || o.p.tag === 'stair' + i) { if (mem.fresh) strew(o, k.x, k.z, 1.7, lie); else hurl(o, o.p.at[0] - k.x, o.p.at[2] - k.z, 1.5); }
+                else if (o.p.tag === 'lid' + i) { if (mem.fresh) strew(o, k.x, k.z, 1.2, lie); else { hurl(o, (i ? 1 : -1) * 3 + o.p.at[0] - k.x, 2 + o.p.at[2] - k.z, 0.7); o.vel.y = o.p.size[0] > 8 ? 92 : 50 + 50 * Math.random(); } }
             } });
             for (const [tag, c, dx, dz] of [...COLUMNS.map((c, i) => ['column' + i, c, c.to * l.dir, c.side] as const), ['flare', FLARE, 1, 0.35] as const]) if (t >= c.go) {
                 const k = clamp01((t - c.go) / OVER), a = Math.PI / 2 * (0.06 * ease(k / 0.3) + 0.94 * k ** 2.6);
                 for (const o of bits) if (here(o) && o.p.tag === tag) { over(o, c.x, 3.4, c.z, dx, dz, a); if (k >= 1) { o.pos.y = Math.max(1.5, o.pos.y); if (!mem.fresh) hurl(o, dx + luck(o.i) - 0.5, dz + luck(o.i + 3) - 0.5, 0.25); else { o.mode = LIES; o.age = 1; o.pos.y = ground(x + o.pos.x, y + o.pos.z) - up + 1.6; } } }
             }
-            if (t >= 30) for (const o of bits) if (here(o) && ['pump', 'beam', 'crank', 'rod', 'string', 'pipe', 'drum', 'roof'].includes(o.p.tag ?? '')) { if (o.p.tag === 'pump' && o.p.size[1] > 9) { over(o, PUMP.x, 2.8, PUMP.z, -1, 0.3, 0.25 + 0.5 * luck(o.i)); o.dark = 1; } else if (mem.fresh) rest(o, 40 - 20, 14, 1); else hurl(o, o.p.at[0] - 8, o.p.at[2] - 4, 0.5 + luck(o.i) * 0.8); }
+            if (t >= 30) for (const o of bits) if (here(o) && ['pump', 'beam', 'crank', 'rod', 'string', 'pipe', 'drum', 'roof'].includes(o.p.tag ?? '')) { if (o.p.tag === 'pump' && o.p.size[1] > 9) { over(o, PUMP.x, 2.8, PUMP.z, -1, 0.3, 0.25 + 0.5 * luck(o.i)); o.dark = 1; } else if (mem.fresh) strew(o, 40 - 20, 14, 1, lie); else hurl(o, o.p.at[0] - 8, o.p.at[2] - 4, 0.5 + luck(o.i) * 0.8); }
             const soot = t < 20 ? 0 : mem.fresh ? 1 : dt * 0.35; if (soot) for (const o of bits) if (o.mode !== 4 && o.dark < 0.94) o.dark = Math.min(0.94, o.dark + soot * (0.5 + luck(o.i * 3)));
         }
         // ── The oil runs out and burns where the rules have it ──
@@ -145,8 +141,6 @@ export const Refinery = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
         if (mem.smoke) { const worst = mem.lost.at(-1); Object.assign(mem.smoke, { x: x + (worst ? worst.p.at[0] : 0), z: y + (worst ? worst.p.at[2] : 0), y: up + 14, r: 23, k: t < 0 ? 1.5 * ease((0.95 - hp) / 0.6) : Math.max(0, 1 - t / 40) }); }
         mem.fresh = false;
     };
-    /** The scene was built anew: it has been lying there for a while */
-    const rest = (o: Bits[number], cx: number, cz: number, far: number) => { o.mode = LIES; o.age = 1; o.pos.x = cx + (o.p.at[0] - cx) * (1 + far * (0.4 + luck(o.i))) + 6 * (luck(o.i + 7) - 0.5); o.pos.z = cz + (o.p.at[2] - cz) * (1 + far * (0.4 + luck(o.i + 1))); o.pos.y = ground(x + o.pos.x, y + o.pos.z) - up + 0.6; o.q.setFromEuler(new THREE.Euler(Math.PI / 2, 0, luck(o.i) * 6)); };
     return <>
         <Works plan={blocks} x={x} z={y} up={up} floor={(lx, lz) => Math.abs(lx) < 37 && Math.abs(lz) < 26 ? 1.4 : ground(x + lx, y + lz) - up} think={think} rail={rail} name="refinery" tell={{ fires, mem, sunk: () => up - ground(x, y) }} />
         <group ref={group} position={[x, 0, y]} />

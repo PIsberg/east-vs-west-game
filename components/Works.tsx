@@ -26,6 +26,17 @@ const TILT = new THREE.Quaternion(), CLEAR = 13; // and how far things are pulle
 /** The same number for the same piece, 0 to 1 */
 export const luck = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 
+const LEAN = new THREE.Quaternion(), AXIS = new THREE.Vector3(), ARM = new THREE.Vector3();
+/** Turns a piece in its place about a foot, over towards (dx, dz) */
+export const over = (o: Bits[number], x: number, y: number, z: number, dx: number, dz: number, a: number) => {
+    const l = Math.hypot(dx, dz) || 1; LEAN.setFromAxisAngle(AXIS.set(dz / l, 0, -dx / l), a); o.pos.copy(ARM.set(o.p.at[0] - x, o.p.at[1] - y, o.p.at[2] - z).applyQuaternion(LEAN)); o.pos.x += x; o.pos.y += y; o.pos.z += z; o.q.copy(o.home).premultiply(LEAN);
+};
+/** The scene was built anew: it has been lying there for a while, flung away from (cx, cz) */
+export const strew = (o: Bits[number], cx: number, cz: number, far: number, floor: (x: number, z: number) => number) => {
+    o.mode = LIES; o.age = 1; o.pos.x = cx + (o.p.at[0] - cx) * (1 + far * (0.4 + luck(o.i))) + 6 * (luck(o.i + 7) - 0.5); o.pos.z = cz + (o.p.at[2] - cz) * (1 + far * (0.4 + luck(o.i + 1)));
+    o.pos.y = floor(o.pos.x, o.pos.z) + 0.6; o.q.setFromEuler(new THREE.Euler(Math.PI / 2, 0, luck(o.i) * 6));
+};
+
 /** Built things out in the weather: blotches, streaks down the walls, damp and moss at the foot */
 const weathered = (damp: number) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
@@ -43,8 +54,8 @@ const weathered = (damp: number) => {
     return m;
 };
 
-export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up = 0, rail, tell }: {
-    plan: Block[]; x: number; z: number; up?: number; /* how high it stands, `floor` counts from there */ floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string; rail?: Rail; /* nothing stays lying on it */ tell?: Record<string, unknown>;
+export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up = 0, g = 78, rail, tell }: {
+    plan: Block[]; x: number; z: number; up?: number; /* how high it stands, `floor` counts from there */ floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; g?: number; /* how fast things fall */ name?: string; rail?: Rail; /* nothing stays lying on it */ tell?: Record<string, unknown>;
 }) => {
     const made = useMemo(() => {
         const n = Object.fromEntries(SHAPES.map(s => [s, 0])) as Record<Shape, number>;
@@ -57,7 +68,7 @@ export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up =
     useFrame((_, delta) => {
         const dt = Math.min(0.05, delta); think(made.bits, dt);
         for (const o of made.bits) {
-            if (o.mode === AIR) { if (fly(o, dt, 78, floor(o.pos.x, o.pos.z) + thick(o))) {
+            if (o.mode === AIR) { if (fly(o, dt, g, floor(o.pos.x, o.pos.z) + thick(o))) {
                 // On top of others, never quite flat
                 const n = luck(o.i * 5 + 1), tip = Math.min(0.9, 9 / Math.max(...o.p.size)); o.flat.multiply(TILT.setFromEuler(new THREE.Euler((n - 0.5) * tip, n * 5, (luck(o.i + 8) - 0.5) * tip)));
                 o.mode = LIES; o.pos.y = floor(o.pos.x, o.pos.z) + thick(o) * (0.7 + n) - 0.3;

@@ -116,7 +116,8 @@ const run = t => new Promise(done => {
     if (code !== 0) {
       failed++;
       // Edge's shutdown chatter would otherwise push the test's own message out
-      console.log(out.split('\n').filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).slice(-6).join('\n'));
+      const said = out.split('\n').filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)), faults = said.filter(l => l !== 'OK' && !l.startsWith('{'));
+      console.log((faults.length ? faults.slice(-20) : said.slice(-6)).join('\n')); // a test of many parts can be red in the first of them
     }
     done();
   });

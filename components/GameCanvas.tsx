@@ -8615,6 +8615,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // The landmark: all of it, whom its fall caught, and how often the ice broke
         landmark: () => ({ ...landmarkStatsRef.current, now: landmarkRef.current && JSON.parse(JSON.stringify(landmarkRef.current)) }),
         markLandmark: (t: 'WEST' | 'EAST') => scheduleInput({ kind: 'focus', team: t === 'WEST' ? Team.WEST : Team.EAST, targetId: LANDMARK_ID }),
+        launchRocket: () => { const l = landmarkRef.current; if (l && !l.fell) l.away = tickCountRef.current; }, // as the mission does when its time is up
         razeLandmark: (by: 'WEST' | 'EAST' = 'WEST', left = 0) => { const l = landmarkRef.current; if (l && !l.fell) { const hp = Math.max(1, LANDMARK_HP * left); l.hurt[by === 'WEST' ? Team.WEST : Team.EAST] += Math.max(0, l.hp - hp); l.hp = Math.min(l.hp, hp); } }, // down to `left` of it, and the next hit does the rest
         // Forces of nature: the one at work, and callForce sends the next one now
         force: () => ({ ...forceStatsRef.current, killed: { ...forceStatsRef.current.killed }, next: nextForceRef.current, now: forceRef.current && JSON.parse(JSON.stringify(forceRef.current)) }),
