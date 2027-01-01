@@ -25,7 +25,7 @@ const arg = (name, dflt) => process.argv.find(a => a.startsWith(`--${name}=`))?.
 const BASE = arg('url', 'http://localhost:3000/east-vs-west-game/');
 const SEEDS = arg('seeds', '11,12').split(',').map(Number), BUDGET = Number(arg('budget', 480)), BAR = Number(arg('bar', 0.35)), JOBS = 6;
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const UNITS = ['SOLDIER', 'SNIPER', 'SPECIAL_FORCES', 'FLAMETHROWER', 'MORTAR', 'JEEP', 'TANK', 'APC', 'TESLA', 'ARTILLERY', 'ANTI_AIR', 'HELICOPTER', 'FIGHTER', 'DRONE'];
+const UNITS = ['SOLDIER', 'SNIPER', 'SPECIAL_FORCES', 'FLAMETHROWER', 'MORTAR', 'JEEP', 'TANK', 'MAMMOTH', 'APC', 'TESLA', 'ARTILLERY', 'ROCKET_LAUNCHER', 'ANTI_AIR', 'HELICOPTER', 'FIGHTER', 'DRONE'];
 const config = read('constants.ts').split('export const UNIT_CONFIG')[1];
 const COST = Object.fromEntries(UNITS.map(u => [u, Number(new RegExp(`\\[UnitType\\.${u}\\]: \\{[^}]*?cost: (\\d+)`).exec(config)[1]) / (u === 'SOLDIER' ? 3 : 1)])); // a squad is three
 const only = process.argv.slice(2).filter(a => !a.startsWith('--')).flatMap(a => a.split(','));const pairs = UNITS.flatMap((a, i) => UNITS.slice(i + 1).map(b => [a, b])).filter(p => !only.length || (process.argv.includes('--only') ? p.every(u => only.includes(u)) : p.some(u => only.includes(u))));

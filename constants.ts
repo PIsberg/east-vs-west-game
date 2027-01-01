@@ -128,6 +128,20 @@ export const WEST_WHEELED_HILL_RELIEF = 0.5;
 export const CRATER_MAX = 12;
 export const CRATER_SLOW = 0.6;
 
+// The Mammoth's launcher. It fires on a clock of its own while the guns go on with what
+// is on the ground, two missiles one behind the other: it takes both to bring down a
+// helicopter or a plane with a strike, and the plane is gone before the next pair is
+// loaded. It neither sees as far as an anti-air gun nor keeps up with one.
+// A salvo: `windup` ticks for the rack to come up, then one rocket every `every` ticks.
+// Each comes down `wild` px beside the aim at most, and `stray` more for every px of the
+// way. `near`: they cannot come down any closer than that. They are slow (a shell does 9 px
+// a tick), and one is meant to see them fly.
+export const ROCKETS = { salvo: 6, windup: 30, every: 9, near: 120, blast: 36, wild: 8, stray: 0.075, speed: 3.6 };
+/** How high one climbs on its way, and how steep the rack has to stand for that */
+export const rocketArc = (dist: number) => arcHeight(dist) * 1.2;
+export const rocketRise = (dist: number) => Math.atan(Math.PI * rocketArc(dist) / dist);
+export const MAMMOTH_POD = { damage: 28, range: 290, pair: 8, every: 135 };
+
 export const UNIT_CONFIG = {
   [UnitType.TANK]: {
     cost: 110,
@@ -138,6 +152,23 @@ export const UNIT_CONFIG = {
     attackSpeed: 90,
     width: 40,
     height: 25,
+    colorWest: '#1d4ed8',
+    colorEast: '#b91c1c',
+  },
+  // Two barrels that take turns, and a launcher on its roof that looks after the sky
+  // by itself (MAMMOTH_POD). On the ground it is worth as much as the tanks or the
+  // riflemen one gets for the same money, and no more (duel-matrix.cjs); what one pays
+  // for is that it comes in one piece and that helicopters keep away from it. Drones do
+  // not: they come in numbers, and the launcher has one missile at a time.
+  [UnitType.MAMMOTH]: {
+    cost: 260,
+    health: 540,
+    damage: 90,
+    speed: 0.4,
+    range: 225,
+    attackSpeed: 68,
+    width: 54,
+    height: 36,
     colorWest: '#1d4ed8',
     colorEast: '#b91c1c',
   },
@@ -394,6 +425,22 @@ export const UNIT_CONFIG = {
     height: 16,
     colorWest: '#155e75',
     colorEast: '#7f1d1d',
+  },
+  // Six rockets, one after the other, over everybody's head (ROCKETS). Deadly for whoever
+  // stands still: a firing line, a battery, a bunker, men dug in. Who marches has moved on
+  // by the time they come down, and who gets close is under them.
+  [UnitType.ROCKET_LAUNCHER]: {
+    cost: 130,
+    health: 55,
+    damage: 30,            // each of the six
+    explosionRadius: 60,   // how wide a salvo lies. What one of them does is ROCKETS.blast
+    speed: 0.5,
+    range: 430,
+    attackSpeed: 560,
+    width: 38,
+    height: 24,
+    colorWest: '#1d4ed8',
+    colorEast: '#b91c1c',
   },
   [UnitType.TESLA]: {
     cost: 165,
@@ -655,6 +702,8 @@ export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // Heavy bores: the shot is an event
   [UnitType.ARTILLERY]: { flash: 7, smoke: 7, dust: 9, brass: 0, sparks: 5, shake: 3.4, recoil: 5, out: 30, alt: 30 },
   [UnitType.TANK]:      { flash: 4, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.0, recoil: 4, out: 31, alt: 13 },
+  [UnitType.ROCKET_LAUNCHER]: { flash: 0, smoke: 0, dust: 0, brass: 0, sparks: 0, shake: 0.8, recoil: 1, out: 12, alt: 24 },
+  [UnitType.MAMMOTH]:   { flash: 4.6, smoke: 5, dust: 6, brass: 0, sparks: 4, shake: 2.2, recoil: 4, out: 40, alt: 18 },
   [UnitType.LEVIATHAN]: { flash: 9, smoke: 9, dust: 10, brass: 0, sparks: 6, shake: 4.5, recoil: 5 },
   [UnitType.GUNBOAT]:   { flash: 3.4, smoke: 4, dust: 0, brass: 0, sparks: 3, shake: 1.4, recoil: 3, out: 21, alt: 8 },
   [UnitType.MORTAR]:    { flash: 1.6, smoke: 5, dust: 3, brass: 0, sparks: 2, shake: 0.6, recoil: 2 },
@@ -703,6 +752,7 @@ const ROUND_COLOR: Partial<Record<UnitType, string>> = {
   [UnitType.ANTI_AIR]: '#fef08a',   // flak tracer
   [UnitType.ARTILLERY]: '#fb923c',  // a shell you can see coming
   [UnitType.TANK]: '#fdba74',
+  [UnitType.MAMMOTH]: '#fdba74',
   [UnitType.MORTAR]: '#fca5a5',
   [UnitType.BUNKER]: '#fdba74',
   [UnitType.GUNBOAT]: '#fdba74',
@@ -717,9 +767,10 @@ const ROUND_COLOR: Partial<Record<UnitType, string>> = {
 // and the longer the reach the faster the round, so a long shot doesn't crawl
 // across the field (at a flat speed of 6, a sniper's 350px shot hung in the air
 // for a full second).
-export const INDIRECT = new Set<UnitType>([UnitType.ARTILLERY, UnitType.MORTAR]);
+export const INDIRECT = new Set<UnitType>([UnitType.ARTILLERY, UnitType.MORTAR, UnitType.ROCKET_LAUNCHER]);
 
 export const roundSpeed = (t: UnitType): number => {
+  if (t === UnitType.ROCKET_LAUNCHER) return ROCKETS.speed;
   if (INDIRECT.has(t)) return PROJECTILE_SPEED * 0.75;   // a lobbed bomb hangs
   const r = (UNIT_CONFIG[t] as any)?.range ?? 200;
   // Floor at 1.0, never below: reach may only ever make a round FASTER. A floor
@@ -801,6 +852,7 @@ export const FALLEN_MAX = 20;    // each is a whole animated model
 const SPREAD_AT_MAX: Partial<Record<UnitType, number>> = {
   [UnitType.SNIPER]: 0.02,          // he has a 30% flat miss already; the rifle itself is exact
   [UnitType.TANK]: 0.05,
+  [UnitType.MAMMOTH]: 0.05,
   [UnitType.LEVIATHAN]: 0.05,
   [UnitType.BUNKER]: 0.05,          // braced, on a mount
   [UnitType.GUNBOAT]: 0.06,
@@ -866,6 +918,8 @@ export const AIRBORNE_STICK = 4;
 export const ALTITUDE: Partial<Record<UnitType, number>> = { [UnitType.DRONE]: 30, [UnitType.HELICOPTER]: 36, [UnitType.FIGHTER]: 44 };
 /** To and from the sky: how far above the usual 15 a round is by now */
 export const climbOf = (p: Projectile) => p.flightDist && (p.altFrom || p.altTo) ? (p.altFrom ?? 15) - 15 + ((p.altTo ?? 15) - (p.altFrom ?? 15)) * Math.min(1, p.distanceTraveled / p.flightDist) : 0;
+/** and how far above that line a lobbed one is */
+export const lobOf = (p: Projectile) => p.arcH && p.flightDist ? Math.sin(Math.PI * Math.min(1, p.distanceTraveled / p.flightDist)) * p.arcH : 0;
 /** How high a plane that carries out a strike is drawn. Paratroopers leave from there */
 export const flyAltitude = (t: UnitType) => t === UnitType.AIRBORNE ? 150 : 120;
 
@@ -898,6 +952,8 @@ export type MoveClass = 'foot' | 'wheeled' | 'tracked';
 
 export const MOVE_CLASS: Partial<Record<UnitType, MoveClass>> = {
   [UnitType.TANK]: 'tracked',
+  [UnitType.MAMMOTH]: 'tracked',
+  [UnitType.ROCKET_LAUNCHER]: 'wheeled',
   [UnitType.APC]: 'tracked',
   [UnitType.ARTILLERY]: 'tracked',
   [UnitType.TESLA]: 'tracked',

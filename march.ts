@@ -144,19 +144,21 @@ export function goTo(m: March, row: number): March {
 }
 
 // ── The army ────────────────────────────────────────────────────────────────
-const MARCHES = new Set([T.SOLDIER, T.SNIPER, T.SPECIAL_FORCES, T.FLAMETHROWER, T.MEDIC, T.ENGINEER, T.MORTAR, T.JEEP, T.TANK, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.HELICOPTER]);
-const MACHINES = new Set([T.JEEP, T.TANK, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.HELICOPTER]);
+const MARCHES = new Set([T.SOLDIER, T.SNIPER, T.SPECIAL_FORCES, T.FLAMETHROWER, T.MEDIC, T.ENGINEER, T.MORTAR, T.JEEP, T.TANK, T.MAMMOTH, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.ROCKET_LAUNCHER, T.HELICOPTER]);
+const MACHINES = new Set([T.JEEP, T.TANK, T.MAMMOTH, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.ROCKET_LAUNCHER, T.HELICOPTER]);
 /** Concrete, coils, boats and mines stay where they are */
 export const canMarch = (type: UnitType) => MARCHES.has(type);
 export const isMachine = (type: UnitType) => MACHINES.has(type);
-export const roomOf = (army: Veteran[]) => army.reduce((n, v) => n + (isMachine(v.type) ? 3 : 1), 0);
+/** Places it takes up: one man is one, a machine three, and a Mammoth two machines */
+const bulk = (type: UnitType) => type === T.MAMMOTH ? 6 : isMachine(type) ? 3 : 1;
+export const roomOf = (army: Veteran[]) => army.reduce((n, v) => n + bulk(v.type), 0);
 const worth = (v: Veteran) => UNIT_CONFIG[v.type].cost / (v.type === T.SOLDIER ? 3 : 1) * (1 + Math.min(12, v.kills) / 6);
 /** The best of them, as many as there is room for */
 export function best(army: Veteran[], places: number): Veteran[] {
   const out: Veteran[] = [];
   let room = places;
   for (const v of [...army].sort((a, b) => worth(b) - worth(a))) {
-    const need = isMachine(v.type) ? 3 : 1;
+    const need = bulk(v.type);
     if (need <= room) { out.push(v); room -= need; }
   }
   return out;

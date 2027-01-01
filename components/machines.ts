@@ -1,6 +1,7 @@
 import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 import type { V3 } from './kit';
+import { ROCKETS, rocketRise } from '../constants';
 
 // The machines, built out of plates and tubes. What soldier.ts is for a man.
 //
@@ -94,8 +95,8 @@ export class Yard {
         return this;
     }
     /** A track round these circles, given clockwise as seen from its right, starting with the hindmost upper one */
-    track(z: number, wide: number, round: { x: number; y: number; r: number }[], pitch = 2.2, thick = 0.9) {
-        const side = Math.sign(z) as 1 | -1, S = side > 0 ? 'R' : 'L', runs: Run[] = [], N = round.length;
+    track(z: number, wide: number, round: { x: number; y: number; r: number }[], tag = '', pitch = 2.2, thick = 0.9) { // `tag`: for a second one on the same side
+        const side = Math.sign(z) as 1 | -1, S = (side > 0 ? 'R' : 'L') + tag, runs: Run[] = [], N = round.length;
         // Where the straights touch the circles: all of them are left on the outside
         const line = round.map((c, i) => {
             const d = round[(i + 1) % N], dx = d.x - c.x, dy = d.y - c.y, l = Math.hypot(dx, dy), a = Math.atan2(dy, dx) + Math.acos((c.r - d.r) / l);
@@ -117,7 +118,7 @@ export class Yard {
             for (let k = 0; k < count; k++) link(run, from[0] + way[0] * (k + 0.5), from[1] + way[1] * (k + 0.5), n - PI / 2, len / count);
             runs.push({ joint: run, way });
         });
-        if (side > 0) {
+        if (side > 0 && !this.joints.Shed) {
             // Thrown: it ran off its wheels and lies in the grass, crooked
             const last = round[N - 1], from = last.x + 5;
             this.joint('Shed', [0, 0, 0]);
@@ -161,6 +162,8 @@ export interface Duty {
     slip: number;               // and sideways, to its right
     yaw: number;                // its gun against its hull
     shot: number;               // sim ms since it fired
+    shots: number;              // and how often, for a gun with two barrels
+    pod: { yaw: number; shot: number; far: number; high: number } | null; // the launcher of a Mammoth: against its hull, ms since it fired, and at what
     hit: number;                // and since it was hit
     alert: boolean;             // there is something to shoot at
     far: number;                // how far away that is
@@ -170,12 +173,13 @@ export interface Duty {
     lame: boolean;              // a track or a wheel is off
     built: number;              // 0 to 1: a bunker is poured
     charge: number;             // 0 to 1: how far the gun has reloaded
+    salvo: number | null;       // rockets it still has to send off, while it does
     age: number;                // sim ms since it came
 }
 /** The paint shader takes a coat of 2 for a lamp: it glows in its own colour */
 export const GLOW = 2;
-export interface Sway { fan: number; door: number; tilt: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
-export const atRest = (): Sway => ({ fan: 0, door: 0, tilt: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
+export interface Sway { podYaw: number; fan: number; door: number; tilt: number; load: number; gate: number; set: number; steer: number; spun: number; left: number; right: number; pitch: number; dPitch: number; roll: number; dRoll: number; speed: number; shot: number; open: number; x: number; y: number }
+export const atRest = (): Sway => ({ podYaw: 0, fan: 0, door: 0, tilt: 0, load: 0, gate: -1e9, set: 0, steer: 0, spun: 0, left: 0, right: 0, pitch: 0, dPitch: 0, roll: 0, dRoll: 0, speed: 0, shot: 1e9, open: 1, x: 0, y: 0 });
 type Bones = Record<string, THREE.Bone>;
 type Pose = (b: Bones, d: Duty, s: Sway) => void;
 /** How it lies there once it has burnt out. `k` from 0 to 1, no two alike */
@@ -350,6 +354,122 @@ const wreckTank: Wreck = (b, k) => {
     b.Gun.rotation.z = -0.13; b.Barrel.position.x = 0.4;
     b.Crew.scale.setScalar(1e-3); b.Lid.rotation.z = 2.3;
     b.Aerial.rotation.set(0.9, 0, 0.7);
+};
+
+// ── The Mammoth ─────────────────────────────────────────────────────────────
+//
+// Half as long again as a tank and it stands on four tracks, two to a side, because no
+// single one would carry it. Two barrels that take turns. Over the turret, on a post of
+// its own, the launcher: it turns to whatever flies while the guns look elsewhere. The
+// West's is a wedge with boxes, the East's a dome with pipes and a searchlight.
+const mammoth = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, deck = 12.6, gunY = 17.4;
+    y.joint('Body', [0, 7.5, 0]).joint('Turret', [-2, deck, 0], 'Body').joint('Gun', [8, gunY, 0], 'Turret');
+    for (const [tag, at] of [['', -14.4], ['F', 14.4]] as const) {
+        [-7, -2.35, 2.35, 7].forEach((x, i) => y.wheel(`Road${tag}${i}`, [at + x, 3.75, 15], 2.4, 4.6, 'road'));
+        y.wheel('Cog' + tag, [at + (tag ? 8.2 : -8.2), 8, 15], 2.5, 4.2, 'cog').wheel('Idler' + tag, [at + (tag ? -8.2 : 8.2), 8, 15], 2.3, 4.4, 'road');
+        for (const s of [1, -1]) {
+            y.track(s * 15, 6.4, [{ x: at - 8.2, y: 8, r: 3 }, { x: at + 8.2, y: 8, r: 3 }, { x: at + 7, y: 3.75, r: 2.9 }, { x: at - 7, y: 3.75, r: 2.9 }], tag);
+            // A hood over each of them, and the arm it hangs on
+            y.slab('Body', 11.4, [[at + 11, s * 11], [at + 11, s * 18.6], [at - 11, s * 18.6], [at - 11, s * 11]], 13.2, [[at + 9, s * 11], [at + 9, s * 17.4], [at - 9, s * 17.4], [at - 9, s * 11]], C, 1);
+            if (W) y.box('Body', [20.4, 3.6, 0.6], C, 0.92, [at, 10, s * 18.7]).box('Body', [0.3, 3.7, 0.7], HUE.dark, 0, [at - 3.4, 10, s * 18.75]).box('Body', [0.3, 3.7, 0.7], HUE.dark, 0, [at + 3.4, 10, s * 18.75]);
+            else { y.box('Body', [20.4, 1.6, 0.5], HUE.rubber, 0, [at, 10.8, s * 18.6]); for (const x of [-6, 0, 6]) y.box('Body', [5, 1.5, 4], C, 0.9, [at + x, 13.8, s * 14.4]); }
+            y.tube('Frame', [at, 6, s * 8], [at, 6, s * 13], 2.4, 2, HUE.steel, 0.2, 10);
+        }
+    }
+    // The hull between them: tub, glacis, deck
+    y.side('Body', [[-26, 11.6], [-24, 4.4], [19, 4.2], [27, 9.4], [25.4, 11.6]], -10.6, 10.6, C, 1);
+    y.side('Body', W ? [[-26.6, deck + 0.6], [-26.6, 11.2], [24, 11.2], [26.6, 10], [15, deck + 0.8]] : [[-26, deck + 0.3], [-26, 11.2], [23, 11.2], [27.2, 9], [16.5, deck + 0.5]], -11.2, 11.2, C, 1);
+    for (const x of [-24.4, -22.6, -20.8, -19]) y.box('Body', [1, 0.6, 15], HUE.dark, 0.1, [x, deck + 0.75, 0]);
+    y.box('Body', [0.8, 3.4, 17], HUE.dark, 0, [-26.4, 9, 0]);
+    for (const s of [1, -1]) {
+        y.tube('Body', [-26.4, 11.8, s * 7], [-29.6, 13.4, s * 7], 1.5, 1.6, HUE.steel, 0, 10).tube('Body', [-29.5, 13.35, s * 7], [-29.8, 13.5, s * 7], 1.2, 1.2, '#050505', 0, 10);
+        y.box('Body', [0.6, 1.5, 2.4], HUE.lamp, GLOW, [24.4, 11.4, s * 8.6], [0, 0, 0.4]).box('Body', [0.9, 1, 3.2], HUE.steel, 0, [23.6, 12.3, s * 8.6]).box('Body', [0.4, 1, 2], HUE.red, 0, [-26.9, 11.2, s * 9.4]).box('Body', [2.2, 1.4, 1.2], HUE.steel, 0, [25.8, 7.4, s * 5.4]);
+    }
+    y.put('Body', new THREE.CylinderGeometry(2.2, 2.2, 0.6, 12), HUE.shade, 1, [16.4, deck + 0.7, -5]).box('Body', [0.5, 0.9, 3], HUE.glass, 0, [18.8, deck + 0.5, -5]);
+    if (W) {
+        // What one tows a broken one home with: a cable along the side of the deck
+        y.tube('Body', [14, deck + 1, 9.6], [-14, deck + 1, 9.6], 0.35, 0.35, HUE.steel, 0, 5).box('Body', [7, 0.4, 0.5], HUE.wood, 0, [-12, 13.5, -13]).box('Body', [3.4, 2, 3.4], HUE.olive, 0.1, [-9, 14.1, 14]);
+        for (let i = -2; i <= 2; i++) y.box('Body', [1.6, 1.4, 3.2], C, 0.9, [22 - Math.abs(i) * 0.4, deck - 0.1, i * 3.9], [0, 0, 0.72]);
+    } else {
+        y.box('Body', [0.5, 2, 13], C, 1, [20, 13.2, 0], [0, 0, 0.2]);
+        for (const s of [1, -1]) y.tube('Body', [-28.2, 15, s * 1], [-28.2, 15, s * 11], 2.5, 2.5, C, 0.9, 12).tube('Body', [-28.2, 15, s * 3], [-28.2, 15, s * 3.5], 2.68, 2.68, HUE.steel, 0, 12).tube('Body', [-28.2, 15, s * 8.4], [-28.2, 15, s * 8.9], 2.68, 2.68, HUE.steel, 0, 12);
+        y.tube('Body', [-27.4, 7.6, -12], [-27.4, 7.6, 12], 1.2, 1.2, HUE.wood, 0, 8);
+    }
+    // Turret
+    const T = 'Turret', roof = W ? 21.4 : 20.8;
+    y.put(T, new THREE.CylinderGeometry(10.4, 10.8, 1.2, 22), HUE.dark, 0.2, [-2, deck + 0.9, 0]);
+    if (W) {
+        const out: [number, number][] = [[12.4, 7], [6, 12.4], [-13.4, 12.8], [-16.4, 10.4], [-16.4, -10.4], [-13.4, -12.8], [6, -12.4], [12.4, -7]], top: [number, number][] = [[8, 5.8], [3.4, 9.8], [-12.8, 10.4], [-15.4, 8.8], [-15.4, -8.8], [-12.8, -10.4], [3.4, -9.8], [8, -5.8]];
+        y.slab(T, deck + 1.3, out.map(([x, z]) => [x * 0.93, z * 0.9]), 16.4, out, C, 1).slab(T, 16.4, out, roof, top, C, 1);
+        y.box(T, [4, 0.3, 19], HUE.steel, 0, [-18.4, 16.4, 0]).tube(T, [-20.3, 19.2, -9.6], [-20.3, 19.2, 9.6], 0.26, 0.26, HUE.steel, 0, 5);
+        for (const z of [-9.6, -3.2, 3.2, 9.6]) y.tube(T, [-20.3, 16.4, z], [-20.3, 19.2, z], 0.24, 0.24, HUE.steel, 0, 5);
+        y.tube(T, [-18.2, 17.9, -8.8], [-18.2, 17.9, 0], 1.45, 1.45, HUE.canvas, 0.1, 9).box(T, [3, 2.6, 3.4], HUE.olive, 0.1, [-18.2, 17.9, 3]).box(T, [2.8, 2, 3], HUE.web, 0.1, [-18.2, 17.6, 7]);
+        for (const s of [1, -1]) { for (let i = 0; i < 4; i++) y.tube(T, [2 - i * 1.6, 18.4, s * 11], [3.2 - i * 1.6, 19.6, s * 12.8], 0.62, 0.62, HUE.steel, 0, 7); y.box(T, [7, 3, 0.6], C, 0.9, [-7, 18.8, s * 11.9], [s * 0.38, 0, 0]); }
+        y.box('Gun', [4.4, 4.6, 14], C, 1, [11.2, gunY, 0]).box('Gun', [1.4, 3.4, 12], HUE.steel, 0.2, [13.6, gunY, 0]);
+        y.box(T, [3, 1.7, 3], HUE.shade, 1, [2.4, roof + 0.8, -5]).box(T, [0.3, 1.2, 2.2], HUE.glass, 0, [4, roof + 0.9, -5]);
+    } else {
+        y.put(T, new THREE.SphereGeometry(1, 20, 8, 0, PI * 2, 0, PI * 0.5), C, 1, [-2, deck + 1.3, 0], [0, 0, 0], [14, roof - deck - 1.2, 12.6]).put(T, new THREE.CylinderGeometry(6.4, 8.2, 0.9, 16), C, 1, [-3.4, roof - 0.6, 0]);
+        for (const s of [1, -1]) for (let i = 0; i < 6; i++) { const a = 0.55 + i * 0.27; for (const [h, k] of [[deck + 2.3, 1.03], [deck + 4.7, 0.94]]) y.box(T, [1.3, 2.1, 3.1], HUE.pale, 1, [-2 + Math.cos(a) * 14 * k, h, s * Math.sin(a) * 12.7 * k], [0, -s * a, 0.28]); }
+        y.box(T, [3.4, 3.2, 8], C, 1, [-14.4, 16.6, -5]).box(T, [3.4, 3, 6], HUE.canvas, 0.1, [-14.4, 16.5, 4.6]);
+        for (const s of [1, -1]) for (let i = 0; i < 4; i++) y.tube(T, [5 - i * 1.7, 18.4, s * (9.6 + i * 0.6)], [6.8 - i * 1.7, 19.6, s * (10.9 + i * 0.6)], 0.58, 0.58, HUE.steel, 0, 7);
+        y.box('Gun', [3.8, 4, 12.6], HUE.steel, 0.5, [11, gunY, 0]).tube('Gun', [10, 20.4, 0], [13.2, 20.4, 0], 1.6, 1.9, HUE.steel, 0.2, 12).tube('Gun', [13.1, 20.4, 0], [13.35, 20.4, 0], 1.55, 1.55, HUE.lamp, GLOW, 12);
+    }
+    // The pair. Each has a joint of its own: only the one that fired comes back
+    const end = W ? 40 : 41;
+    [-4.2, 4.2].forEach((z, i) => {
+        const B = 'Barrel' + i;
+        y.joint(B, [12, gunY, z], 'Gun').tube(B, [11, gunY, z], [end, gunY, z], 1.45, 1.1, HUE.shade, 0.7, 12).tube(B, [14.4, gunY, z], [W ? 24 : 20, gunY, z], 1.85, 1.65, C, 1, 12).tube(B, [W ? 25.4 : 28, gunY, z], [W ? 29.4 : 32, gunY, z], 2.1, 2.1, C, 0.9, 12)
+            .tube(B, [W ? 30.4 : 33, gunY, z], [end - 3.4, gunY, z], 1.5, 1.35, C, 1, 12).tube(B, [end - 3.4, gunY, z], [end, gunY, z], W ? 2 : 1.6, W ? 2 : 1.9, HUE.steel, 0, 12).tube(B, [end - 0.05, gunY, z], [end + 0.2, gunY, z], 1, 1, '#050505', 0, 10);
+        if (W) y.box(B, [1, 1.3, 4.5], '#0a0a0a', 0, [end - 1.8, gunY, z]);
+        y.tip(B, [end + 0.8, gunY, z]);
+    });
+    // The commander, in front of the launcher
+    const cx = W ? -1.6 : -1.2, cz = 5;
+    y.put(T, new THREE.CylinderGeometry(2.9, 3.1, 1.2, 14, 1, true), HUE.shade, 1, [cx, roof + 0.4, cz]).put(T, new THREE.CylinderGeometry(2.4, 2.4, 0.1, 12), '#0a0a0a', 0, [cx, roof + 0.3, cz]);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; y.box(T, [0.6, 0.6, 1.2], HUE.glass, 0, [cx + Math.cos(a) * 2.95, roof + 0.6, cz + Math.sin(a) * 2.95], [0, -a, 0]); }
+    y.joint('Crew', [cx, roof + 3.3, cz], T).crew('Crew', [cx, roof + 3.3, cz], W ? 'helmet' : 'cap', 1.05);
+    y.joint('Lid', [cx - 2.8, roof + 1, cz], T).put('Lid', new THREE.CylinderGeometry(2.6, 2.6, 0.5, 12), HUE.shade, 1, [cx, roof + 1.2, cz]);
+    // The launcher: a post, a yoke, and a rack to either side of it
+    const px = -8.6, py = roof + 5.6;
+    y.joint('Pod', [px, roof, 0], T).tube('Pod', [px, roof - 0.6, 0], [px, roof + 1, 0], 3.6, 3, HUE.steel, 0.2, 12).tube('Pod', [px, roof + 1, 0], [px, py, 0], 1.7, 1.4, C, 1, 10).box('Pod', [2.6, 2.2, 8], C, 1, [px, py, 0]);
+    y.joint('Rack', [px, py, 0], 'Pod').tube('Rack', [px, py, -5.4], [px, py, 5.4], 1, 1, HUE.steel, 0.2, 9);
+    for (const s of [1, -1]) {
+        const z = s * 7.6;
+        if (W) {
+            y.box('Rack', [12.4, 5.4, 5.6], C, 1, [px + 0.6, py + 0.3, z]).box('Rack', [0.8, 5.9, 6.1], HUE.shade, 1, [px + 6.6, py + 0.3, z]).box('Rack', [0.8, 5.9, 6.1], HUE.shade, 1, [px - 5.4, py + 0.3, z]).box('Rack', [8, 0.4, 1], HUE.gold, 0.2, [px + 0.6, py + 3.15, z]);
+            for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) y.tube('Rack', [px + 6.9, py + 0.3 + a * 1.35, z + b * 1.35], [px + 7.2, py + 0.3 + a * 1.35, z + b * 1.35], 1.05, 1.05, '#0a0a0a', 0, 10).ball('Rack', [0.9, 0.6, 0.6], HUE.white, 0, [px + 7.2, py + 0.3 + a * 1.35, z + b * 1.35]).tip('Rack', [px + 8, py + 0.3 + a * 1.35, z + b * 1.35], true);
+        } else {
+            for (const [a, b] of [[1.5, 0], [-0.9, 1.45], [-0.9, -1.45]]) y.tube('Rack', [px - 5.6, py + a, z + b], [px + 6.4, py + a, z + b], 1.35, 1.35, HUE.olive, 0.5, 10).tube('Rack', [px + 6.4, py + a, z + b], [px + 7, py + a, z + b], 1.45, 1.45, HUE.red, 0, 10).tip('Rack', [px + 7.8, py + a, z + b], true);
+            for (const x of [-3.4, 3.4]) y.box('Rack', [1, 5.4, 5.8], HUE.steel, 0.3, [px + x, py + 0.2, z]);
+        }
+    }
+    // Something has to find the thing first
+    y.joint('Radar', [px - 2.2, py + 3, 0], 'Pod').tube('Radar', [px - 2.2, py + 1, 0], [px - 2.2, py + 3.4, 0], 0.5, 0.4, HUE.steel, 0, 6);
+    if (W) y.box('Radar', [0.9, 2, 6.4], HUE.pale, 0.8, [px - 2, py + 4, 0], [0, 0, 0.16]).box('Radar', [0.3, 1.5, 5.8], HUE.dark, 0, [px - 1.5, py + 4, 0], [0, 0, 0.16]);
+    else y.put('Radar', new THREE.SphereGeometry(2.6, 12, 5, 0, PI * 2, 0, PI * 0.36), HUE.pale, 0.6, [px - 0.4, py + 4.4, 0], [0, 0, PI / 2 + 0.2]).tube('Radar', [px - 2.2, py + 4, 0], [px + 1, py + 4.6, 0], 0.25, 0.25, HUE.steel, 0, 5);
+    y.joint('Aerial', [-13, roof - 0.8, -8.6], T).tube('Aerial', [-13, roof - 0.8, -8.6], [-13, roof + 15, -8.6], 0.2, 0.07, HUE.dark, 0, 4).tube('Aerial', [-13, roof - 1, -8.6], [-13, roof + 0.8, -8.6], 0.5, 0.36, HUE.steel, 0, 6);
+    if (W) y.box('Aerial', [3, 1.8, 0.1], C, 1, [-14.5, roof + 13.6, -8.6]);
+};
+const poseMammoth: Pose = (b, d, s) => {
+    b.Turret.rotation.y = d.yaw;
+    b.Gun.rotation.z = -THREE.MathUtils.clamp(b.Body.rotation.z * Math.cos(d.yaw) + b.Body.rotation.x * Math.sin(d.yaw), -0.12, 0.12) + 0.009 * Math.sin(d.now * 0.001 + d.luck * 7);
+    for (const i of [0, 1]) b['Barrel' + i].position.x = 4 - 4.4 * kick(d.shots % 2 === i ? d.shot : 1e9, 300);
+    // The launcher goes its own way while there is something up there, and comes back to the guns
+    const p = d.pod, turned = THREE.MathUtils.euclideanModulo((p ? p.yaw : d.yaw) - s.podYaw + PI, PI * 2) - PI;
+    s.podYaw += THREE.MathUtils.clamp(turned, -4 * d.dt, 4 * d.dt);
+    b.Pod.rotation.y = s.podYaw - d.yaw;
+    s.tilt = near(s.tilt, p ? THREE.MathUtils.clamp(Math.atan2(p.high - 26, Math.max(20, p.far)), -0.1, 1.2) : 0.3, d.dt * 6);
+    b.Rack.rotation.z = s.tilt; b.Rack.position.x = -0.9 * kick(p ? p.shot : 1e9, 160);
+    b.Radar.rotation.y = d.now * 0.0026 + d.luck * 6;
+    hatch(b, d, s, 7);
+    whip(b.Aerial, d, s, d.luck * 9);
+};
+const wreckMammoth: Wreck = (b, k) => {
+    b.Turret.rotation.set(0.13, k * 3 - 1.5, -0.1); b.Turret.position.y += 1.8; b.Turret.position.x -= 3;
+    b.Barrel0.rotation.z = -0.16; b.Barrel1.rotation.z = 0.05; b.Barrel0.position.x = 1;
+    b.Pod.rotation.set(0.5, k * 4, 0.34); b.Pod.position.y -= 1.5; b.Rack.rotation.z = -0.5; b.Radar.scale.setScalar(1e-3);
+    b.Crew.scale.setScalar(1e-3); b.Lid.rotation.z = 2.3; b.Aerial.rotation.set(0.9, 0, 0.7);
 };
 
 // ── Artillery ───────────────────────────────────────────────────────────────
@@ -703,6 +823,103 @@ const poseFlak: Pose = (b, d, s) => {
 const wreckFlak: Wreck = (b, k) => {
     b.Turret.rotation.set(-0.14, k * 5 - 2.5, 0.1); b.Turret.position.y += 0.5; b.Arms.rotation.z = -0.24;
     b.Radar.rotation.set(0.9, k * 6, 0.5); b.Radar.position.y -= 1.6; b.FL.scale.setScalar(1e-3); b.Body.rotation.set(-0.11, 0, -0.06);
+};
+
+// ── The rocket launcher ─────────────────────────────────────────────────────
+//
+// How many are left is how many one sees. They leave one by one, the rack stands empty,
+// and while it loads they come back one by one: whoever counts knows when the next salvo
+// is due. Before the first one goes the rack comes up and the props go down. The West
+// has six tubes in a box, the East six rails with the rockets lying on them.
+
+const RACK: V3 = [-15, 12, 0]; // what it tips about
+const racks = (y: Yard, side: Side) => {
+    const W = side === 'W', C = HUE.coat, r = 3.4, front = 13.2;
+    y.joint('Body', [0, 6, 0]).joint('SteerL', [front, r, -6.6]).joint('SteerR', [front, r, 6.6]);
+    y.wheel('FL', [front, r, -6.6], r, 2.7, 'tyre', 'SteerL', false).wheel('FR', [front, r, 6.6], r, 2.7, 'tyre', 'SteerR', false).wheel('Mid', [-7, r, 6.7], r, 3.3, 'tyre').wheel('Rear', [-14.6, r, 6.7], r, 3.3, 'tyre');
+    for (const x of [front, -7, -14.6]) y.tube('Frame', [x, r, -6.2], [x, r, 6.2], 0.55, 0.55, HUE.steel, 0, 6);
+    y.box('Body', [41, 1.5, 5.4], HUE.steel, 0.1, [-0.6, 5.7, 0]).box('Body', [1.5, 1.7, 14.4], HUE.steel, 0.1, [W ? 20.2 : 21, 5.4, 0]);
+    // A flat back, and what hangs under it
+    y.box('Body', [23.4, 1, 14.6], C, 1, [-9.2, 7.4, 0]).box('Body', [23.8, 0.4, 15], HUE.shade, 1, [-9.2, 7.9, 0]);
+    for (const s of [1, -1]) {
+        y.box('Body', [15.4, 0.5, 3.2], C, 1, [-10.8, 7.1, s * 6.7]).box('Body', [3.4, 2.4, 2], HUE.olive, 0.2, [0.4, 5.6, s * 6.3]).box('Body', [0.3, 0.8, 1.1], HUE.red, 0, [-21, 7.2, s * 6.2]);
+        y.box('Body', [0.4, 2.6, 3.2], HUE.dark, 0, [-18.8, 4.6, s * 6.7]);
+    }
+    y.put('Body', new THREE.CylinderGeometry(2.9, 2.9, 1.6, 14).rotateZ(PI / 2), HUE.rubber, 0, [1.9, 10.8, -4.2]).put('Body', new THREE.CylinderGeometry(1.5, 1.5, 1.8, 12).rotateZ(PI / 2), C, 0.8, [1.9, 10.8, -4.2]);
+    y.box('Body', [1.8, 3.4, 4], HUE.olive, 0.3, [1.8, 9.8, 2.6]).box('Body', [1.8, 1, 4.2], HUE.steel, 0.1, [1.8, 11.8, 2.6]);
+    if (W) {
+        // An armoured cab over the front wheels, shutters half down
+        y.side('Body', [[3.8, 7], [3.8, 18], [13.2, 18], [18.2, 12.2], [19.2, 6]], -6.7, 6.7, C, 1).box('Body', [9.6, 0.5, 13.8], HUE.shade, 1, [8.4, 18.2, 0]);
+        for (const s of [1, -1]) y.box('Body', [0.3, 4.6, 5.4], HUE.glass, 0, [16, 15.1, s * 3.1], [0, 0, 0.71]).box('Body', [0.5, 1.3, 5.8], C, 1, [14.7, 16.9, s * 3.1], [0, 0, 0.71]);
+        y.box('Body', [0.5, 5.6, 0.7], C, 1, [16.1, 15, 0], [0, 0, 0.71]).box('Body', [0.4, 2.2, 7.6], HUE.dark, 0, [19, 8.9, 0], [0, 0, 0.16]);
+        for (let i = -2; i <= 2; i++) y.box('Body', [0.5, 2.3, 0.35], C, 1, [19.1, 8.9, i * 1.5], [0, 0, 0.16]);
+        y.tube('Body', [8.2, 18.3, 2.6], [8.2, 19, 2.6], 2, 2, HUE.shade, 1, 12);
+    } else {
+        // An old lorry with a bonnet and round mudguards, steel plates folded up over its windows
+        y.side('Body', [[3.8, 7], [3.8, 17.4], [9.2, 17.4], [11, 12.8], [11.2, 7]], -6.2, 6.2, C, 1).box('Body', [6.4, 0.6, 13], HUE.shade, 1, [6.6, 17.7, 0]);
+        y.slab('Body', 6.8, [[10.8, 4.2], [20.4, 3.2], [20.4, -3.2], [10.8, -4.2]], 12.8, [[10.8, 3.8], [19.8, 2.7], [19.8, -2.7], [10.8, -3.8]], C, 1).box('Body', [0.5, 4.6, 4.8], HUE.dark, 0.1, [20.4, 9.4, 0]);
+        for (let i = -2; i <= 2; i++) y.box('Body', [0.4, 4.6, 0.35], HUE.bright, 0, [20.6, 9.4, i]);
+        for (const s of [1, -1]) {
+            for (let k = 0; k < 5; k++) { const a = PI * (0.1 + 0.2 * k); y.box('Body', [3.1, 0.5, 3.2], C, 1, [front + Math.cos(a) * 4.6, r + 0.3 + Math.sin(a) * 4.6, s * 6.5], [0, 0, a - PI / 2]); }
+            y.box('Body', [0.3, 3.6, 4.6], HUE.glass, 0, [10.2, 15.2, s * 2.8], [0, 0, 0.37]).box('Body', [3.4, 0.4, 5], C, 1, [11.4, 17.7, s * 2.9], [0, 0, 0.12]);
+        }
+    }
+    for (const s of [1, -1]) {
+        const z = s * (W ? 6.75 : 6.25);
+        y.box('Body', [W ? 4.4 : 3.2, 3.2, 0.2], HUE.glass, 0, [W ? 9.6 : 7, 15.1, z]).box('Body', [0.25, 8, 0.15], HUE.dark, 0, [W ? 6.4 : 5, 12, z]).box('Body', [1.3, 0.4, 0.3], HUE.steel, 0, [W ? 7.6 : 6.2, 12, z]).box('Body', [3.4, 0.5, 1.6], HUE.steel, 0, [W ? 8.4 : 6.6, 5.8, s * 7]);
+        y.tube('Body', [W ? 18.4 : 18.6, W ? 9.6 : 10.8, s * (W ? 5.3 : 4.4)], [W ? 19.5 : 19.8, W ? 9.6 : 10.8, s * (W ? 5.3 : 4.4)], 1, 1, HUE.lamp, GLOW, 10).box('Body', [0.4, 2, 1.3], HUE.dark, 0, [W ? 16 : 11.6, 14.4, s * 8.1]).tube('Body', [W ? 15.6 : 11, 13.6, s * 6], [W ? 16 : 11.6, 14, s * 8.1], 0.2, 0.2, HUE.steel, 0, 4);
+    }
+    y.joint('Aerial', [4.4, 18, W ? -5 : -4.6], 'Body').tube('Aerial', [4.4, 18, W ? -5 : -4.6], [4.4, 28, W ? -5 : -4.6], 0.18, 0.08, HUE.dark, 0, 4);
+    // The props at the back, drawn as they stand on the ground
+    y.joint('Props', [-19.4, 6, 0], 'Body');
+    for (const s of [1, -1]) y.tube('Props', [-19.6, 8.6, s * 5], [-19.6, 0.8, s * 5], 0.6, 0.6, HUE.bright, 0, 8).box('Props', [3, 0.6, 2.8], HUE.steel, 0.2, [-19.6, 0.5, s * 5]).box('Body', [1.8, 3.4, 1.8], HUE.steel, 0.2, [-19.6, 7, s * 5]);
+    // The ring, the two arms it hangs between, and the ram that lifts it
+    const T = 'Turret', K = 'Rack', [px, py] = RACK;
+    y.joint(T, [-9, 8, 0], 'Body').put(T, new THREE.CylinderGeometry(6.2, 6.6, 1.2, 20), HUE.steel, 0.2, [-9, 8.5, 0]);
+    for (const s of [1, -1]) y.side(T, [[px - 3, 9], [px - 1.2, py + 1], [px + 1.2, py + 1], [px + 6, 9]], s * 3.4 - 0.5, s * 3.4 + 0.5, C, 1);
+    y.tube(T, [px, py, -4.4], [px, py, 4.4], 0.8, 0.8, HUE.bright, 0, 9).joint('Ram', [px + 10, 9.4, 0], T).tube('Ram', [px + 10, 9.4, 0], [px + 10, 11.4, 0], 0.9, 0.9, HUE.steel, 0, 8).tube('Ram', [px + 10, 11.3, 0], [px + 10, 13.4, 0], 0.55, 0.55, HUE.bright, 0, 8);
+    y.joint(K, RACK, T);
+    if (W) {
+        // Two rows of three in a box with bands round it
+        const y0 = py + 4.7, far = 4.2, back = -18.6;
+        y.box(K, [far - back, 8.2, 12.6], C, 1, [(far + back) / 2, y0, 0]).box(K, [20, 1, 6], HUE.steel, 0.2, [-7.4, py + 0.3, 0]);
+        for (const x of [back + 0.6, -11, -3.4, far - 0.6]) y.box(K, [0.9, 8.8, 13.2], HUE.shade, 1, [x, y0, 0]);
+        for (const s of [1, -1]) y.box(K, [3, 1.2, 0.2], HUE.gold, 0, [-7.2, y0 + 2.2, s * 6.35]);
+        [[2, -4], [-2, 4], [2, 4], [-2, -4], [2, 0], [-2, 0]].forEach(([h, z], i) => {
+            y.tube(K, [far, y0 + h, z], [far + 0.5, y0 + h, z], 1.75, 1.75, HUE.steel, 0, 14).tube(K, [far + 0.4, y0 + h, z], [far + 0.56, y0 + h, z], 1.45, 1.45, '#0a0a0a', 0, 14).tube(K, [back - 0.06, y0 + h, z], [back + 0.4, y0 + h, z], 1.5, 1.5, '#0a0a0a', 0, 14);
+            y.joint('R' + i, [far + 0.5, y0 + h, z], K).tube('R' + i, [far + 0.5, y0 + h, z], [far + 1.3, y0 + h, z], 1.15, 1.15, HUE.white, 0, 12).tube('R' + i, [far + 1.3, y0 + h, z], [far + 4, y0 + h, z], 1.15, 0.1, HUE.red, 0, 12).tip(K, [far + 3, y0 + h, z]);
+        });
+    } else {
+        // Six rails side by side, each with a rocket lying on it
+        const y0 = py + 2.2;
+        for (const x of [-18, -10, -2, 3]) y.box(K, [0.9, 0.9, 13.4], HUE.steel, 0.3, [x, y0 - 0.6, 0]);
+        for (const s of [1, -1]) y.box(K, [24, 1.1, 0.9], C, 1, [-7.4, y0 - 1.3, s * 3.2]);
+        [-5.75, 5.75, -3.45, 3.45, -1.15, 1.15].forEach((z, i) => {
+            y.box(K, [25, 0.5, 0.9], C, 1, [-7.3, y0 + 0.3, z]).box(K, [25, 1, 0.35], HUE.steel, 0.4, [-7.3, y0 - 0.2, z]);
+            const R = 'R' + i, h = y0 + 1.5;
+            y.joint(R, [-7, h, z], K).tube(R, [-17, h, z], [1.4, h, z], 0.95, 0.95, HUE.white, 0, 10).tube(R, [1.4, h, z], [5, h, z], 0.95, 0.08, HUE.red, 0, 10).tube(R, [-2.2, h, z], [-1.2, h, z], 1, 1, C, 1, 10).tube(R, [-17.6, h, z], [-17, h, z], 0.6, 0.9, HUE.dark, 0, 8).tip(K, [4, h, z]);
+            for (const a of [PI / 4, -PI / 4]) y.box(R, [2.6, 2.9, 0.14], HUE.steel, 0, [-15.4, h, z], [a, 0, 0]);
+        });
+    }
+};
+const poseRacks: Pose = (b, d, s) => {
+    const up = near(s.tilt, d.alert ? rocketRise(Math.max(ROCKETS.near, d.far)) : 0.03, d.dt * 8), full = ROCKETS.salvo;
+    s.tilt = up;
+    b.Turret.rotation.y = d.yaw;
+    b.Rack.rotation.z = up + 0.04 * kick(d.shot, 110) - THREE.MathUtils.clamp(b.Body.rotation.z * Math.cos(d.yaw), -0.1, 0.1);
+    // The ram reaches from the ring to the rack's belly, however high that is
+    const ax = 10 * Math.cos(up) - 10, ay = 10 * Math.sin(up) + RACK[1] - 9.4;
+    b.Ram.rotation.z = Math.atan2(ay, ax) - PI / 2; b.Ram.scale.y = Math.hypot(ax, ay) / 4;
+    const there = d.salvo ?? (d.charge >= 1 ? full : Math.floor(full * smooth(0.3, 0.97, d.charge)));
+    for (let i = 0; i < full; i++) b['R' + i].scale.setScalar(i < there ? near(b['R' + i].scale.x, 1, d.dt * 12) : 1e-3);
+    s.set = near(s.set, d.alert && Math.abs(d.speed) < 3 ? 1 : 0, d.dt * 5);
+    b.Props.position.y = (b.Props.userData.y ??= b.Props.position.y) + 3.4 * (1 - s.set);
+    whip(b.Aerial, d, s);
+};
+const wreckRacks: Wreck = (b, k) => {
+    b.Turret.rotation.set(0.1, k * 2.4 - 1.2, 0.06); b.Rack.rotation.set(0.16, 0, 0.2 + k * 0.3); b.Ram.scale.setScalar(1e-3);
+    for (let i = 0; i < ROCKETS.salvo; i++) if ((i + Math.floor(k * 7)) % 3) b['R' + i].scale.setScalar(1e-3); else b['R' + i].rotation.set(0, 0.2 * (k - 0.5), 0.1 * k);
+    b.FR.scale.setScalar(1e-3); b.Body.rotation.set(0.11, 0, -0.07); b.SteerL.rotation.y = 0.5; b.Aerial.rotation.z = 0.9;
 };
 
 // ── The Tesla coil ──────────────────────────────────────────────────────────
@@ -1149,11 +1366,13 @@ const poseMine = (deep: number): Pose => (b, d) => {
 /** `springs`: how hard its own shot throws it back, in radians a second. 0: it stands on concrete */
 const DESIGNS = {
     TANK: { build: tank, pose: poseTank, wreck: wreckTank, springs: 0.95 },
+    MAMMOTH: { build: mammoth, pose: poseMammoth, wreck: wreckMammoth, springs: 0.6 },
     ARTILLERY: { build: howitzer, pose: poseHowitzer, wreck: wreckHowitzer, springs: 1.7 },
     JEEP: { build: jeep, pose: poseJeep, wreck: wreckJeep, springs: 0.12 },
     TRANSPORT: { build: truck, pose: poseTruck, wreck: wreckTruck, springs: 0.1 },
     APC: { build: carrier, pose: poseCarrier, wreck: wreckCarrier, springs: 0.07 },
     ANTI_AIR: { build: flak, pose: poseFlak, wreck: wreckFlak, springs: 0.16 },
+    ROCKET_LAUNCHER: { build: racks, pose: poseRacks, wreck: wreckRacks, springs: 0.2 },
     TESLA: { build: coil, pose: poseCoil, wreck: wreckCoil, springs: 0.2 },
     BUNKER: { build: pillbox, pose: posePillbox, wreck: wreckPillbox, springs: 0 },
     GUNBOAT: { build: boat, pose: poseBoat, wreck: wreckBoat, springs: 0 },

@@ -7,7 +7,7 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { ChromaticAberrationEffect, Effect, HueSaturationEffect, VignetteEffect } from 'postprocessing';
 import * as THREE from 'three';
 import { Team, Unit, UnitType, UnitState, Projectile, Particle, TerrainObject, Vector2D, MapType, CapturePoint, LaserStrike, SupplyCrate, SmokeZone } from '../types';
-import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, SINK_TICKS, ALTITUDE, climbOf, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
+import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y, UNIT_CONFIG, BUNKER_BUILD_MS, BUNKER_GARRISON_MAX, APC_SQUAD, facingOf, FALLEN_LIFE, SINK_TICKS, ALTITUDE, climbOf, lobOf, ROCKETS, flyAltitude, getFireFx, getMoveClass, getRoundFx, DEFAULT_ROUND_FX, GRENADE_FX, flashTicks, HILL_RANGE_BONUS, FOW_W, FOW_H, FOW_CELL, HQ_OUT, HQ_Y, isMechanical } from '../constants';
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, statueOf, trooper, UNIFORM, type Ground, type Role } from './soldier';
@@ -626,7 +626,7 @@ const labelMaterial = (text: string, color = '#ffffff'): THREE.SpriteMaterial =>
 const AIM_HOLD = 1100;                    // sim ms a gun stays on what it last fired at
 const HULL_TURN = { foot: 10, wheeled: 3.4, tracked: 1.9 } as const; // radians a second
 const GUN_TURN = 5;
-const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.LEVIATHAN]); // the coil strikes any way it likes
+const HAS_TURRET = new Set<UnitType>([UnitType.TANK, UnitType.MAMMOTH, UnitType.ROCKET_LAUNCHER, UnitType.ARTILLERY, UnitType.JEEP, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.LEVIATHAN]); // the coil strikes any way it likes
 const BOLTED_DOWN = new Set<UnitType>([UnitType.BUNKER, UnitType.GUNBOAT, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]);
 const turnToward = (from: number, to: number, step: number) => {
     const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -927,10 +927,10 @@ const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode })
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
     useMemo(() => (m.bones.Rotor ?? (m.bones.Prop0 && m.bones.Body))?.add(rotorDisc(unit.type, unit.team === Team.WEST ? 'W' : 'E')), [m]);
-    useEffect(() => () => { m.mesh.skeleton.dispose(); MUZZLE_ALT.delete(unit.id); MUZZLE_OUT.delete(unit.id); }, [m, unit.id]);
+    useEffect(() => () => { m.mesh.skeleton.dispose(); for (const k of [unit.id, unit.id + '^']) { MUZZLE_ALT.delete(k); MUZZLE_OUT.delete(k); } }, [m, unit.id]);
     const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
     const fx = getFireFx(unit.type), luck = luckOf(unit.id);
-    const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, slip: 0, shot: unit.aimAt, shots: 0 }).current;
+    const s = useRef({ sway: atRest(), x: unit.position.x, y: unit.position.y, face: NaN, now: SIM_NOW, speed: 0, slip: 0, shot: unit.aimAt, shots: 0, pod: unit.pod?.at, pods: 0 }).current;
     useFrame((_, dt) => {
         const e = frame.current.matrixWorld.elements, face = Math.atan2(e[2], e[0]), tick = SIM_NOW - s.now;
         // How far it got, along the way it points. A ferry, a respawn or a first look is no drive
@@ -946,12 +946,20 @@ const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design:
         const cooldown = (UNIT_CONFIG[unit.type] as any).attackSpeed;
         // Uphill, wheels spin: they turn faster than it gets on. That is what the rules take off their speed
         const up = go ? climb(unit, face) * Math.sign(go) : 0, spins = up > 0.12 ? 1 + Math.min(1.4, up * (getMoveClass(unit.type) === 'wheeled' ? 2.2 : 0.4)) : 1;
-        run(m, {
-            dt, now: SIM_NOW, go: go * spins, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
-            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
-            built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown, age: SIM_NOW - (unit.spawnTime ?? -1e9),
-        }, s.sway);
         if (unit.aimAt !== s.shot) { s.shot = unit.aimAt; s.shots++; }
+        const pod = unit.pod && SIM_NOW - unit.pod.at < 2600 ? unit.pod : null;
+        if (pod && pod.at !== s.pod) { s.pod = pod.at; s.pods++; }
+        run(m, {
+            dt, now: SIM_NOW, go: go * spins, turn, speed: s.speed, slip: s.slip, yaw: gunYaw.current, luck, shot: SIM_NOW - (unit.aimAt ?? -1e9), shots: s.shots, pod: pod && { yaw: face - pod.aim, shot: SIM_NOW - pod.at, far: pod.far, high: pod.up }, hit: SIM_NOW - (unit.lastHitTime ?? -1e9),
+            alert: SIM_NOW - (unit.aimAt ?? -1e9) < 5000, far: unit.aimFar ?? 150, high: unit.aimUp ?? 12, load: aboard(unit), lame: (unit.lamedUntil ?? 0) > SIM_NOW,
+            built: unit.buildUntil ? 1 - Math.max(0, unit.buildUntil - SIM_NOW) / BUNKER_BUILD_MS : 1, charge: 1 - Math.max(0, unit.attackCooldown) / cooldown, salvo: unit.salvo ? unit.salvo.left : null, age: SIM_NOW - (unit.spawnTime ?? -1e9),
+        }, s.sway);
+        if (unit.type === UnitType.MAMMOTH) { const t = m.air[s.pods % m.air.length]; t.updateWorldMatrix(true, false); const e = t.matrixWorld.elements; MUZZLE_ALT.set(unit.id + '^', e[13] - lift(unit.position.x, unit.position.y)); MUZZLE_OUT.set(unit.id + '^', Math.hypot(e[12] - unit.position.x, e[14] - unit.position.y)); }
+        if (unit.type === UnitType.ROCKET_LAUNCHER) { // no flash: one sees the thing itself. This is the tube the last one left
+            const t = m.tips[Math.min(ROCKETS.salvo - 1, unit.salvo?.left ?? 0)]; t.updateWorldMatrix(true, false);
+            const e = t.matrixWorld.elements; MUZZLE_ALT.set(unit.id, e[13] - lift(unit.position.x, unit.position.y)); MUZZLE_OUT.set(unit.id, Math.hypot(e[12] - unit.position.x, e[14] - unit.position.y));
+            return;
+        }
         const flash = muzzle.current, from = unit.aimUp && m.air.length ? m.air : m.tips, tip = from[s.shots % from.length];
         if (!flash || !tip) return;
         flash.visible = unit.attackCooldown > cooldown - flashTicks(unit.type);
@@ -1024,7 +1032,7 @@ const altitudeOf = (unit: Unit): number => {
 // have a part that runs on the clock (a rotor, a blinking lamp, a pilot flame).
 const CALM = new Set<UnitType>([
     UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.SNIPER, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MEDIC,
-    UnitType.TANK, UnitType.ARTILLERY, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
+    UnitType.TANK, UnitType.MAMMOTH, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
 ]);
 let restless = 0;
 // Everything UnitBody and the models in it read off a calm unit while rendering,
@@ -1285,15 +1293,18 @@ const MAT_ROCKET = new THREE.MeshStandardMaterial({ vertexColors: true, roughnes
 const Projectile3D = ({ proj }: { proj: Projectile }) => {
     if (proj.isMissile) {
         // Out of its tube at the height of the tube, then on to the height of what it is after
-        if (proj.sourceUnitId && proj.distanceTraveled < (MUZZLE_OUT.get(proj.sourceUnitId) ?? 0) - 6) return null;
-        const from = proj.sourceUnitId && proj.distanceTraveled < 70 ? MUZZLE_ALT.get(proj.sourceUnitId) : undefined;
+        const tube = (proj.sourceUnitId ?? '') + (proj.sourceType === UnitType.MAMMOTH ? '^' : ''); // its launcher, not its guns
+        if (proj.distanceTraveled < (MUZZLE_OUT.get(tube) ?? 0) - 6) return null;
+        const from = proj.distanceTraveled < 70 ? MUZZLE_ALT.get(tube) : undefined;
         let alt = 15 + climbOf(proj);
         if (from !== undefined) alt = from + (alt - from) * proj.distanceTraveled / 70;
-        const pitch = proj.flightDist && (proj.altFrom || proj.altTo) ? Math.atan2((proj.altTo ?? 15) - (proj.altFrom ?? 15), proj.flightDist) : 0;
+        const lob = proj.arcH && proj.flightDist ? proj.arcH / proj.flightDist : 0; // one that goes up and over
+        alt += lobOf(proj);
+        const pitch = lob ? Math.atan(Math.cos(Math.PI * Math.min(1, proj.distanceTraveled / proj.flightDist!)) * Math.PI * lob) : proj.flightDist && (proj.altFrom || proj.altTo) ? Math.atan2((proj.altTo ?? 15) - (proj.altFrom ?? 15), proj.flightDist) : 0;
         return (
-            <group name="missile" position={[proj.position.x, alt + liftAt(proj.position.x, proj.position.y, alt), proj.position.y]} rotation={[0, -Math.atan2(proj.velocity.y, proj.velocity.x), pitch, 'YZX']}>
-                <mesh geometry={rocket()} material={MAT_ROCKET} />
-                <mesh geometry={GEO_BLAZE} material={MAT_BLAZE} />
+            <group name="missile" position={[proj.position.x, alt + liftAt(proj.position.x, proj.position.y, alt), proj.position.y]} rotation={[0, -Math.atan2(proj.velocity.y, proj.velocity.x), pitch, 'YZX']} scale={lob ? 1.55 : 1}>
+                <mesh geometry={rocket()} material={MAT_ROCKET} castShadow={lob > 0} />
+                <mesh geometry={GEO_BLAZE} material={MAT_BLAZE} scale={lob ? [0.85 + Math.random() * 0.5, 1.15, 1.15] : 1} />
             </group>
         );
     }
@@ -1569,11 +1580,11 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             // Health bar: background + fill, only once damaged
             if (u.health < u.maxHealth && h + 1 < MAX_UNIT_INSTANCES) {
                 const frac = Math.max(0, Math.min(1, u.health / u.maxHealth));
-                const y = groundY + yOff + (isBoss(u.type) ? (cfg.isFlying ? 30 : 74) : u.colossus ? 42 : 20);
+                const y = groundY + yOff + (isBoss(u.type) ? (cfg.isFlying ? 30 : 74) : u.colossus ? 42 : u.type === UnitType.MAMMOTH ? 38 : 20);
                 const far = Math.hypot(u.position.x - camera.position.x, y - camera.position.y, u.position.y - camera.position.z);
                 if (u.byHand && far < 110) continue; // the driver has his own on the panel
                 const near = Math.max(0.4, Math.min(1, far / 300)); // no planks in his face either
-                const len = (isBoss(u.type) ? 74 : u.colossus ? 46 : 20) * near, off = (len / 2) * (1 - frac);
+                const len = (isBoss(u.type) ? 74 : u.colossus ? 46 : u.type === UnitType.MAMMOTH ? 32 : 20) * near, off = (len / 2) * (1 - frac);
                 dummy.rotation.set(0, Math.atan2(-rz, rx), 0);
 
                 dummy.position.set(ux, y, uz);
@@ -1999,7 +2010,7 @@ const Downed = React.memo(({ p }: { p: Particle }) => {
             // A helicopter has lost its tail rotor and turns round and round, a plane rolls down its last curve, a drone tumbles
             g.rotation.set((luck < 0.5 ? 1 : -1) * age * (type === UnitType.DRONE ? 0.16 : plane ? 0.09 : 0.012), -p.rot! + (plane ? 0 : age * age * 0.0016), plane ? way : -0.35 * smooth(0, 60, age), 'YZX');
         }
-        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1, age: 1e9 }, sway);
+        run(m, { dt, now: SIM_NOW, go: 0, turn: 0, speed: 0, slip: 0, yaw: 0, luck, shot: 1e9, shots: 0, pod: null, salvo: null, hit: 1e9, alert: false, far: 150, high: 12, load: 0, lame: false, built: 1, charge: 1, age: 1e9 }, sway);
         // The foam stays on the water, and nothing burns below it
         if (p.alt === undefined) { m.bones.Foam?.scale.setScalar(1e-3); if (age > SINK_TICKS * 0.5) quench.current?.(); }
     });
@@ -2639,6 +2650,8 @@ const CHASE_FOV = 58;
 const chaseRig = (t: UnitType): { up: number, back: number } =>
     t === UnitType.HELICOPTER || t === UnitType.FIGHTER ? { up: 24, back: 84 }
     : t === UnitType.ARTILLERY || t === UnitType.BUNKER || t === UnitType.GUNBOAT ? { up: 46, back: 88 }
+    : t === UnitType.MAMMOTH ? { up: 42, back: 98 }
+    : t === UnitType.ROCKET_LAUNCHER ? { up: 46, back: 88 }
     : getMoveClass(t) === 'foot' ? { up: 23, back: 46 } : { up: 30, back: 74 };
 const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRefObject<Chase | null>, units: Unit[], terrain: TerrainObject[], controls: React.MutableRefObject<any> }) => {
     const { camera } = useThree();

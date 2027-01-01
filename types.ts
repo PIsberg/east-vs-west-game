@@ -14,6 +14,8 @@ export enum Team {
 
 export enum UnitType {
   TANK = 'TANK',
+  MAMMOTH = 'MAMMOTH',
+  ROCKET_LAUNCHER = 'ROCKET_LAUNCHER',
   SOLDIER = 'SOLDIER',
   ARTILLERY = 'ARTILLERY',
   SPECIAL_FORCES = 'SPECIAL_FORCES',
@@ -127,6 +129,11 @@ export interface Unit {
   task?: 'weld' | 'mend' | 'mine'; // what an engineer is at, where `aim` and `aimFar` point. Looks only
   aimFar?: number;   // and how far away that was: the length of a flamethrower's stream. Looks only
   aimUp?: number;    // and how high above the ground, when it flies. Looks only
+  /** A rocket launcher's salvo: how many are left, the tick the next one goes, where to, and how hard they hit */
+  salvo?: { left: number; next: number; x: number; y: number; punch: number };
+  podAt?: number;    // a Mammoth's launcher: the tick it can fire again,
+  podSecond?: boolean; // and whether that is the second missile of a pair
+  pod?: { aim: number; at: number; far: number; up: number }; // and what it fired at last: map radians, sim ms, how far, how high. Looks only
   sortie?: boolean;  // the last of a wave (operations.ts): he has left his house and goes into no other
   byHand?: boolean;  // a player is at the wheel (wheel.ts): `aim` follows the crosshair
   // Cover Logic

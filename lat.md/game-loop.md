@@ -206,3 +206,12 @@ the blast must set `lastAttackerId` or a kill credits nobody (artillery and
 mortar then earn no veterancy). Note the tick still contains two *loops* over
 `projectilesRef` — pre-existing, both call `impactFx`; worth knowing before
 tuning projectile speed or damage.
+
+Missiles at aircraft leave through `launch`, for the anti-air gun and for the Mammoth's
+launcher alike, and `skyMark` picks their target. The launcher runs on `podAt`, a clock
+of its own, so the guns never wait for it.
+
+A rocket launcher does not fire in `discharge`, it only takes aim there: `unit.salvo`
+says how many rockets are left, when the next one goes and where to, and `sendRocket`
+sends it. They fly over everybody (`overhead`) and do their damage where they land.
+Covered by smoke88.

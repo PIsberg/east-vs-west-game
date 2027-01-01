@@ -1,5 +1,10 @@
 # Changelog
 
+## New weapons (January 2027)
+
+- **The Mammoth.** A tank a third longer than the others, on four tracks, with more than twice their armor. Two guns fire in turn at what is on the ground. On its roof sits a launcher that looks after the sky by itself, two missiles at a time, and the guns do not stop for it: helicopters stay away, and a plane with a strike does not get past. It costs $260, drives at two thirds of a tank's pace and counts for 6 points across the line. Drones in numbers are what it fears: the launcher cannot load fast enough. The computer saves up for one as well, when you bring armor.
+- **The rocket launcher.** A lorry with six rockets ($130). It stops, puts its props down, raises the rack, and the rockets leave one after the other, climb on their own flames over whatever stands in between, tip over and come down on the thickest knot of enemies. They are slow enough to watch, and to see coming. Then the rack is empty, and fills up again one by one: count them, and you know when the next salvo is due. West has tubes in a box, East open rails. Up close it is helpless and backs away. Driven by hand, the salvo goes where you aim.
+
 ## Online (January 2027)
 
 - **Fixed: online battles felt sped up.** A battle slows down with the machine it runs on, so that it is slow and not jerky. Online it did not: on a machine that draws 30 pictures a second it ran nearly twice as fast as the same battle at home, and at 15 more than three times. Now it counts pictures online too. The slower of the two machines sets the pace for both, but never below half speed.

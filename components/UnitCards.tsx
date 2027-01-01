@@ -24,9 +24,11 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.JEEP]: { role: 'A quick machine gun with a seat for one passenger.', beats: [T.ANTI_AIR, T.MORTAR, T.ARTILLERY], fears: [T.HELICOPTER, T.TANK, T.SOLDIER] },
   [T.TRANSPORT]: { role: 'Picks up infantry on the way and drops them at the front.', fears: [T.TANK, T.HELICOPTER] },
   [T.TANK]: { role: 'The backbone. Counts for three points at the far edge.', beats: [T.TESLA, T.ARTILLERY, T.JEEP], fears: [T.HELICOPTER, T.DRONE, T.MINE_TANK] },
+  [T.MAMMOTH]: { role: 'Two big guns for the ground, and a launcher on its roof that looks after the sky by itself. Slow. Counts for six points at the far edge.', beats: [T.HELICOPTER, T.TESLA, T.APC], fears: [T.DRONE, T.MINE_TANK, T.MISSILE_STRIKE] },
   [T.TESLA]: { role: 'Lightning that jumps from man to man, up to six of them, more and further in water. Vehicles leave it cold.', beats: [T.FLAMETHROWER, T.SNIPER, T.SPECIAL_FORCES], fears: [T.TANK, T.JEEP, T.HELICOPTER] },
   [T.APC]: { role: 'Armored, with three riflemen inside who get out when the shooting starts. A point each at the far edge.', beats: [T.ARTILLERY, T.MORTAR, T.SNIPER], fears: [T.HELICOPTER, T.MINE_TANK] },
   [T.ARTILLERY]: { role: 'The longest reach on the field. Helpless up close.', beats: [T.MORTAR, T.ANTI_AIR, T.BUNKER], fears: [T.TANK, T.APC, T.SPECIAL_FORCES] },
+  [T.ROCKET_LAUNCHER]: { role: 'Six rockets over everybody\'s head, then half a dozen seconds to load. Deadly for whoever stands still, useless against what is close.', beats: [T.MORTAR, T.BUNKER], fears: [T.TANK, T.JEEP, T.HELICOPTER] },
   [T.ANTI_AIR]: { role: 'Shoots down aircraft, drones and the planes that bring strikes.', beats: [T.HELICOPTER, T.FIGHTER, T.DRONE], fears: [T.TANK, T.JEEP, T.SOLDIER] },
   [T.MINE_TANK]: { role: 'Waits for something heavy. Throws trains off the rails too.', beats: [T.TANK, T.APC, T.ARTILLERY], fears: [T.ENGINEER] },
   [T.BUNKER]: { role: 'Takes 9 seconds to set. Riflemen told to hold nearby walk in and man it.', beats: [T.SOLDIER, T.JEEP], fears: [T.ARTILLERY] },
@@ -115,7 +117,7 @@ const UnitIntel: React.FC<{ rest: Rest; team: Team; hotkey?: string }> = ({ rest
       </div>
       {about && <div className="font-sans text-xs leading-snug">{about.role}</div>}
       {fights && <div className="flex flex-col gap-1.5">
-        <Bar name="Health" frac={Math.sqrt(c.health! / 360)} text={c.health!} />
+        <Bar name="Health" frac={Math.sqrt(c.health! / 640)} text={c.health!} />
         <Bar name="Damage" frac={Math.sqrt(c.damage! / 110)} text={c.damage!} />
         <Bar name="Range" frac={Math.sqrt(c.range! / 700)} text={c.range!} />
         <Bar name="Speed" frac={(c.speed ?? 0) / 1.6} text={!c.speed ? 'none' : c.speed >= 1.1 ? 'fast' : c.speed >= 0.5 ? 'fair' : 'slow'} />

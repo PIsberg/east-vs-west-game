@@ -28,7 +28,7 @@ const puppeteer = require('puppeteer-core');
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 const GROUNDS = [['COUNTRYSIDE', 3], ['WINTER', 2], ['DESERT', 2], ['URBAN', 3], ['VOLCANO', 5], ['MOON', 5]];
-const VEHICLES = ['TANK', 'APC', 'ANTI_AIR', 'TESLA', 'JEEP', 'TRANSPORT'];
+const VEHICLES = ['TANK', 'MAMMOTH', 'ROCKET_LAUNCHER', 'APC', 'ANTI_AIR', 'TESLA', 'JEEP', 'TRANSPORT'];
 const ROADS = [['URBAN', 3], ['URBAN', 4], ['URBAN', 5], ['ARCHIPELAGO', 8],
   ['COUNTRYSIDE', 1, 'back'], ['WINTER', 1, 'back'], ['URBAN', 5, 'back'], ['ARCHIPELAGO', 8, 'back']];
 const STEP = 40, STEPS = 220;  // 8800 ticks, about two minutes of battle

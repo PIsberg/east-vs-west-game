@@ -22,7 +22,7 @@ export const ASSAULT = {
 };
 export const LANES = ['at the top', 'in the middle', 'at the bottom'] as const;
 /** Who goes along. Guns, medics and aircraft go about their own business. */
-const JOINS = new Set<UnitType>([UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER, UnitType.AIRBORNE, UnitType.TANK, UnitType.APC, UnitType.JEEP]);
+const JOINS = new Set<UnitType>([UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER, UnitType.AIRBORNE, UnitType.TANK, UnitType.MAMMOTH, UnitType.APC, UnitType.JEEP]);
 
 export interface Assault { phase: 'wait' | 'gather' | 'push'; until: number; lane: 0 | 1 | 2; x: number; y: number; men: Unit[] }
 export const idle = (until: number): Assault => ({ phase: 'wait', until, lane: 1, x: 0, y: 0, men: [] });

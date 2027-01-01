@@ -14,7 +14,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
 ### Objective
 The first team to reach **100 Points** wins.
-- **Tanks** score **3 Points**.
+- **Tanks** score **3 Points**, a **Mammoth** scores **6**.
 - **All other units** score **1 Point**, and so does every man still riding along.
 - An **APC** puts its three riflemen down by mid-field at the latest. The vehicle and each of them score a point, so a whole load that gets through brings in **4 Points**.
 - Points are scored by units reaching the far edge of the map. Every score lands with a team-colored burst on the line and a bugle call; a tank's 3-point run gets the bigger one.
@@ -191,9 +191,11 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Helicopters, Tanks, Mines. |
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
 | **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. Each side builds its own. | Helicopters, Drones, Anti-Tank Mines. |
+| **Mammoth** | **The biggest thing money can buy.** Two guns that fire in turn, more than twice the armor of a tank, and a launcher on the roof that shoots at aircraft by itself, two missiles at a time, while the guns go on with what is on the ground. Slow. Worth 6 points across the line. | Drones in numbers, Anti-Tank Mines, Missile strikes. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
 | **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
+| **Rocket Launcher** | Six rockets, one after the other, high over everybody's head. You see each of them fly and count in the rack how many are left. Lands them on the thickest knot of enemies: deadly for whoever stands still, and it aims ahead of whoever walks. Cannot hit anything closer than 120, and drives away from it instead. | Tanks, Jeeps, Helicopters, anybody who gets close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |
 | **Bunker** | Static strongpoint placed anywhere on your half. | Artillery, being bypassed. |

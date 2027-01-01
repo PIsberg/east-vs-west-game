@@ -52,7 +52,7 @@ const SHEET = [...src.match(/UNIT_SHEET = \[([\s\S]*?)\]/)[1].matchAll(/UnitType
       groups.forEach(o => stage.add(o));
       const at = groups[0].position, far = 420;
       // From the side for the tank: head on, its gun lies over the far track, blue on blue
-      const [ahead, up] = type === 'TANK' ? [0.2, 0.36] : type === 'SNIPER' ? [0.55, 0.62] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
+      const [ahead, up] = type === 'TANK' || type === 'MAMMOTH' ? [0.2, 0.36] : type === 'SNIPER' ? [0.55, 0.62] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
       const labels = []; groups.forEach(q => q.traverse(o => { if (o.isSprite && o.visible) { o.visible = false; labels.push(o); } }));
       cam.clearViewOffset(); cam.fov = 22; cam.aspect = gl.domElement.width / gl.domElement.height; cam.near = 1; cam.far = 2000; cam.updateProjectionMatrix();
       cam.position.set(at.x + dir[0] * far, at.y + 8 + dir[1] * far, at.z + dir[2] * far); cam.lookAt(at.x, at.y + 8, at.z); cam.updateMatrixWorld(true);

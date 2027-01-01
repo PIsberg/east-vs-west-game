@@ -153,10 +153,14 @@ import {
   factionAllowed,
   canPlace,
   WEST_WHEELED_HILL_RELIEF,
+  MAMMOTH_POD,
+  ROCKETS,
+  rocketArc,
+  lobOf,
 } from '../constants';
 import { breadth, cornerOf, CRAFT, elbow, ELBOW, FOLLOWS, halfD, halfW, lee, pickCover, placeBehind, seats, SHIELDS, shelters } from '../fieldcraft';
 import { appeal, canLame, CHARGE, CHARGERS, charging, abilityOf, choose, gap, GRENADE, grenadeFor, LAME, THROWERS } from '../gunnery';
-import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm } from '../wheel';
+import { canDrive, HAND_AIMED, HAND_GRIT, HAND_RANGE, HAND_RELOAD, HAND_REVERSE, HAND_SPEED, markOf, newHelm, nextSeat, pickSeat, type Chase, type Helm, type Stick } from '../wheel';
 import { DriverSeat, type SeatView } from './DriverSeat';
 import { Team, Unit, UnitState, Projectile, Particle, GameState, GameEvent, Callout, UnitType, TerrainObject, Vector2D, Flyover, Missile, MapType, CapturePoint, GameMode, Stance, LaserStrike, SupplyCrate, SmokeZone, RallyState, TeamCommand, SimCommand } from '../types';
 import type { LockstepScheduler } from '../services/lockstep';
@@ -214,13 +218,15 @@ const CPU_DIFFICULTY: Record<CpuDifficulty, { interval: number, incomeBonus: num
   brutal: { interval: 0.5,  incomeBonus: 0.3,  special: 1.8, counterSmart: 1.0, commands: 1.5, stanceIQ: true, assault: 2100, saves: true },
 };
 
+// What getting over the far edge is worth. Everybody else brings one point
+const POINTS: Partial<Record<UnitType, number>> = { [UnitType.TANK]: 3, [UnitType.MAMMOTH]: 6 };
 // Whoever shoots at a marked landmark (landmarks.ts) before anything else
-const SIEGE_GUNS = new Set<UnitType>([UnitType.TANK, UnitType.ARTILLERY, UnitType.MORTAR, UnitType.GUNBOAT]);
+const SIEGE_GUNS = new Set<UnitType>([UnitType.TANK, UnitType.MAMMOTH, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER, UnitType.MORTAR, UnitType.GUNBOAT]);
 
 // Guns (and as many mortars) a CPU commander keeps, half again if they are his taste
 const CPU_BATTERY_MAX = 4;
-// The dearest thing a commander who saves will wait for, and how long: a Tesla, 12 seconds
-const CPU_SAVE_MAX = 165, CPU_SAVE_TICKS = 900;
+// The dearest thing a commander who saves will wait for, and how long: a Mammoth, 12 seconds
+const CPU_SAVE_MAX = 260, CPU_SAVE_TICKS = 900;
 // An enemy on foot or wheels this close to the edge, and he buys whatever he can pay for
 const CPU_ALARM = 160;
 
@@ -253,25 +259,25 @@ export const CPU_PERSONALITY: Record<CpuPersonaId, {
   },
   ivan: {
     name: '“Ironclad” Ivan', blurb: 'Armored thrusts behind an early war economy',
-    unitBias: { [UnitType.TANK]: 2.2, [UnitType.APC]: 2, [UnitType.JEEP]: 1.8, [UnitType.ANTI_AIR]: 0.7, [UnitType.SNIPER]: 0.6, [UnitType.MORTAR]: 0.7 },
+    unitBias: { [UnitType.TANK]: 2.2, [UnitType.MAMMOTH]: 2.2, [UnitType.APC]: 2, [UnitType.JEEP]: 1.8, [UnitType.ANTI_AIR]: 0.7, [UnitType.SNIPER]: 0.6, [UnitType.MORTAR]: 0.7 },
     tactic: { airstrike: 0.7, smoke: 0.6, missile: 1, cruise: 1, satellite: 0.6, airborne: 0.5, gunboat: 0.6, mines: 0.6 },
     commandBias: 1.6, stanceBias: 'advance', bunker: 0,
   },
   anna: {
     name: '“Aviator” Anna', blurb: 'Owns the sky and strikes on every rearm',
-    unitBias: { [UnitType.DRONE]: 2.2, [UnitType.HELICOPTER]: 2.2, [UnitType.FIGHTER]: 2, [UnitType.ANTI_AIR]: 1.3, [UnitType.TANK]: 0.7, [UnitType.ARTILLERY]: 0.7 },
+    unitBias: { [UnitType.DRONE]: 2.2, [UnitType.HELICOPTER]: 2.2, [UnitType.FIGHTER]: 2, [UnitType.ANTI_AIR]: 1.3, [UnitType.TANK]: 0.7, [UnitType.MAMMOTH]: 0.5, [UnitType.ARTILLERY]: 0.7 },
     tactic: { airstrike: 1.9, smoke: 0.7, missile: 1.8, cruise: 1.6, satellite: 1, airborne: 1.3, gunboat: 0.5, mines: 0.5 },
     commandBias: 1, bunker: 0,
   },
   kenji: {
     name: '“Shadow” Kenji', blurb: 'Snipers, smoke and raids behind the lines',
-    unitBias: { [UnitType.SNIPER]: 2.4, [UnitType.SPECIAL_FORCES]: 2.2, [UnitType.MORTAR]: 1.5, [UnitType.TANK]: 0.7, [UnitType.HELICOPTER]: 0.7 },
+    unitBias: { [UnitType.SNIPER]: 2.4, [UnitType.SPECIAL_FORCES]: 2.2, [UnitType.MORTAR]: 1.5, [UnitType.TANK]: 0.7, [UnitType.MAMMOTH]: 0.5, [UnitType.HELICOPTER]: 0.7 },
     tactic: { airstrike: 0.8, smoke: 2.2, missile: 0.5, cruise: 0.5, satellite: 0.7, airborne: 2.2, gunboat: 0.7, mines: 2 },
     commandBias: 0.8, stanceBias: 'hold', bunker: 0.5,
   },
   frederick: {
     name: '“Fortress” Frederick', blurb: 'Digs in, guards the rivers, sieges from range',
-    unitBias: { [UnitType.ARTILLERY]: 2, [UnitType.MORTAR]: 1.8, [UnitType.ANTI_AIR]: 1.4, [UnitType.TESLA]: 1.6, [UnitType.ENGINEER]: 1.4, [UnitType.JEEP]: 0.6, [UnitType.APC]: 0.7 },
+    unitBias: { [UnitType.ARTILLERY]: 2, [UnitType.ROCKET_LAUNCHER]: 2, [UnitType.MORTAR]: 1.8, [UnitType.ANTI_AIR]: 1.4, [UnitType.TESLA]: 1.6, [UnitType.ENGINEER]: 1.4, [UnitType.JEEP]: 0.6, [UnitType.APC]: 0.7 },
     tactic: { airstrike: 0.8, smoke: 0.8, missile: 1, cruise: 0.8, satellite: 0.8, airborne: 0.3, gunboat: 2.2, mines: 1.6 },
     commandBias: 1.2, stanceBias: 'hold', bunker: 2.2,
   },
@@ -2885,7 +2891,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       mixS(un.id); mixS(un.team); mixS(un.type);
       mixF(un.position.x); mixF(un.position.y);
       mixF(un.health); mixF(un.maxHealth); mixF(un.attackCooldown);
-      mix(un.kills || 0); mix(un.veterancy || 0);
+      mix(un.kills || 0); mix(un.veterancy || 0); mix(un.podAt || 0); mix(un.podSecond ? 1 : 0); if (un.salvo) { mix(un.salvo.left); mix(un.salvo.next); mix(un.salvo.x); mix(un.salvo.y); }
       mixF(un.suppressedUntil || 0); mix(un.boarded ? 1 : 0); mix(un.isEntrenched ? 1 : 0);
       mixS(un.targetId); mixS(un.orders ?? '');
       mixF(un.freshUntil || 0);
@@ -3578,6 +3584,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       };
     };
 
+    // What rank, cards and size make of a unit's damage, and of the time it takes to reload
+    const punchOf = (u: Unit) => (1 + 0.1 * (u.veterancy || 0)) * (isMechanical(u.type) ? cardModsRef.current[u.team].machineDamage : 1) * (u.colossus ? COLOSSUS.damage : 1);
+    const paceOf = (u: Unit) => (1 - 0.06 * (u.veterancy || 0)) * (isSuppressible(u.type) ? cardModsRef.current[u.team].footReload : isMechanical(u.type) ? cardModsRef.current[u.team].machineReload : 1);
+
     // One round leaves the barrel, whoever aimed it: the unit's own eyes or the
     // player at the wheel.
     const discharge = (unit: Unit, angle: number, dist: number, atAir: boolean, range: number, vetMult: number, vetReload: number) => {
@@ -3586,7 +3596,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // Reach shows up in the shot: flat and fast for a long-barrelled
       // direct-fire gun, a slow climbing lob for indirect fire.
       const speed = roundSpeed(unit.type);
-      projectilesRef.current.push({
+      // A rocket launcher only makes up its mind here. They go one by one, in sendRocket
+      const salvo = unit.type === UnitType.ROCKET_LAUNCHER;
+      if (salvo) {
+        const far = Math.max(ROCKETS.near, dist);
+        unit.salvo = { left: ROCKETS.salvo, next: tickCountRef.current + ROCKETS.windup, x: unit.position.x + Math.cos(angle) * far, y: unit.position.y + Math.sin(angle) * far, punch: vetMult * (unit.dmgMult ?? 1) };
+      } else projectilesRef.current.push({
         id: simId(),
         team: unit.team,
         position: { ...unit.position },
@@ -3605,14 +3620,38 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // A man with rounds cracking past him is slower to work his weapon
       const suppressReload = !unit.byHand && (unit.suppressedUntil && simNow() < unit.suppressedUntil) ? SUPPRESSION_RELOAD_MULT : 1;
       unit.attackCooldown = Math.floor(config.attackSpeed * (unit.isOnHill ? HILL_RELOAD_BONUS : 1.0) * vetReload * suppressReload * (unit.reloadMult ?? 1));
+      if (salvo) { pointGun(unit, angle); return; }
       fireFx(unit, angle);
-      if (unit.type === UnitType.TANK || unit.type === UnitType.APC || unit.type === UnitType.BUNKER || unit.type === UnitType.GUNBOAT) soundService.playHeavyShot(unit.position.x);
+      if (unit.type === UnitType.TANK || unit.type === UnitType.MAMMOTH || unit.type === UnitType.APC || unit.type === UnitType.BUNKER || unit.type === UnitType.GUNBOAT) soundService.playHeavyShot(unit.position.x);
       else if (unit.type === UnitType.ARTILLERY) soundService.playArtilleryFire(unit.position.x);
       else if (unit.type === UnitType.MORTAR) soundService.playMortarThunk(unit.position.x);
       else if (unit.type === UnitType.SNIPER) soundService.playSniperShot(unit.position.x);
       else if (unit.type === UnitType.HELICOPTER || unit.type === UnitType.FIGHTER) soundService.playRocketSound(unit.position.x);
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
+    };
+    // The next one out of the rack: over everybody's head, down somewhere round the aim
+    const sendRocket = (unit: Unit) => {
+      const s = unit.salvo!, far = Math.hypot(s.x - unit.position.x, s.y - unit.position.y), off = (ROCKETS.wild + far * ROCKETS.stray) * Math.sqrt(srand()), turn = srand() * Math.PI * 2;
+      const dx = s.x + Math.cos(turn) * off - unit.position.x, dy = s.y + Math.sin(turn) * off - unit.position.y, dist = Math.hypot(dx, dy), a = Math.atan2(dy, dx), v = roundSpeed(unit.type);
+      projectilesRef.current.push({
+        id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * v, y: Math.sin(a) * v },
+        damage: (UNIT_CONFIG[unit.type] as any).damage * s.punch, maxRange: dist, distanceTraveled: 0, targetType: 'ground', explosionRadius: ROCKETS.blast,
+        sourceType: unit.type, sourceUnitId: unit.id, isMissile: true, overhead: true, flightDist: dist, arcH: rocketArc(dist) * (airless(mapType) ? LOB.height : 1), altFrom: 24, altTo: 10,
+      });
+      if (--s.left > 0) s.next = tickCountRef.current + ROCKETS.every; else unit.salvo = undefined;
+      pointGun(unit, Math.atan2(s.y - unit.position.y, s.x - unit.position.x));
+      unit.aimFar = far; unit.aimUp = undefined;
+      shakeRef.current = Math.max(shakeRef.current, 0.8);
+      soundService.playRocketSound(unit.position.x);
+      // What comes out of the back of the tube: fire, then smoke that rolls over the ground
+      for (let i = 0; i < 9; i++) {
+        const fire = i < 3, w = (Math.random() - 0.5) * 0.7, out = 1.2 + Math.random() * 1.6;
+        particlesRef.current.push({
+          id: generateId(), position: { x: unit.position.x - Math.cos(a + w) * 16, y: unit.position.y - Math.sin(a + w) * 16 }, velocity: { x: -Math.cos(a + w) * out, y: -Math.sin(a + w) * out }, drag: 0.88,
+          life: fire ? 7 + Math.random() * 5 : 34 + Math.random() * 30, color: fire ? '#ffb257' : Math.random() < 0.5 ? '#d6d3d1' : '#a8a29e', size: fire ? 3.2 : 3 + Math.random() * 3.4, alt: 9 - i * 0.6, altVel: fire ? 0 : 0.14,
+        });
+      }
     };
     // One grenade: over everybody's head, down where the man stood when it was thrown
     const throwGrenade = (man: Unit, x: number, y: number) => {
@@ -3635,14 +3674,38 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       p.flightDist = dist; p.altFrom = from; p.altTo = to;
     };
     const heightOf = (u: Unit) => u.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : u.type === UnitType.AIRBORNE ? dropAltitude(simNow() - (u.spawnTime || 0), 0.5) : ALTITUDE[u.type] ?? 0;
+    // What there is to shoot at in the sky within `range`: aircraft, men under their
+    // canopies, and the planes that bring strikes. LEAD those: a plane crosses at fly.speed
+    // px/tick and rounds are stepped twice per tick, so aiming at where it IS guarantees a
+    // miss at any real distance. Solving for where the two meet is what makes an AA screen
+    // an answer to strike spam rather than decorative tracer fire.
+    const skyMark = (unit: Unit, range: number): { x: number; y: number; up: number; plane: boolean } | null => {
+      const target = choose(unitsRef.current, u => {
+        if (u.team === unit.team) return null;
+        const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
+        const d = gap(unit, u);
+        return isAirTarget && d < range ? d : null;
+      });
+      if (target) return { x: target.position.x, y: target.position.y, up: heightOf(target), plane: false };
+      const fly = flyoversRef.current.find(f => f.team !== unit.team && Math.sqrt((f.currentX - unit.position.x) ** 2 + (f.altitudeY - unit.position.y) ** 2) < range);
+      if (!fly) return null;
+      const rs = roundSpeed(UnitType.ANTI_AIR) * 2; // effective px/tick (double-step)
+      let aimX = fly.currentX;
+      for (let it = 0; it < 3; it++) aimX = fly.currentX + fly.speed * Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y) / rs;
+      return { x: aimX, y: fly.altitudeY, up: flyAltitude(fly.type), plane: true };
+    };
     // An anti-air missile is on its way: the launcher looks after it, and its smoke stays behind
-    const launch = (unit: Unit, angle: number, dist: number, up: number) => {
-      climb(dist, 22, up);
-      pointGun(unit, angle);
-      unit.aimFar = dist; unit.aimUp = up;
+    const launch = (unit: Unit, { x, y, up, plane }: { x: number; y: number; up: number; plane: boolean }, damage: number, range: number) => {
+      const angle = Math.atan2(y - unit.position.y, x - unit.position.x), dist = Math.hypot(x - unit.position.x, y - unit.position.y), v = roundSpeed(UnitType.ANTI_AIR), roof = unit.type === UnitType.MAMMOTH;
+      // Where it meets a plane can lie a little beyond the range: let it live long enough to get there
+      projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(angle) * v, y: Math.sin(angle) * v }, damage, maxRange: range * (plane ? 1.2 : 1), distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
+      soundService.playRocketSound(unit.position.x);
+      climb(dist, roof ? 30 : 22, up);
+      if (roof) unit.pod = { aim: angle, at: simNow(), far: dist, up }; // its guns go on with whatever they were at
+      else { pointGun(unit, angle); unit.aimFar = dist; unit.aimUp = up; }
       for (let i = 0; i < 6; i++) particlesRef.current.push({
         id: generateId(), position: { x: unit.position.x - Math.cos(angle) * (8 + i), y: unit.position.y - Math.sin(angle) * (8 + i) }, velocity: { x: -Math.cos(angle) * (0.4 + Math.random()), y: -Math.sin(angle) * (0.4 + Math.random()) },
-        drag: 0.9, life: 22 + Math.random() * 16, color: Math.random() < 0.5 ? '#e7e5e4' : '#a8a29e', size: 1.1 + Math.random() * 1.3, alt: 19, altVel: 0.12,
+        drag: 0.9, life: 22 + Math.random() * 16, color: Math.random() < 0.5 ? '#e7e5e4' : '#a8a29e', size: 1.1 + Math.random() * 1.3, alt: roof ? 27 : 19, altVel: 0.12,
       });
     };
     // Any shot breaks a sniper's camouflage and locks it out briefly
@@ -4922,9 +4985,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const breakThrough = (unit: Unit) => {
       if ((unit.team === Team.WEST && unit.position.x > CANVAS_WIDTH) || (unit.team === Team.EAST && unit.position.x < 0)) {
         // Men still riding along were paid for: each scores his own point
-        const breakthroughValue = ((isBoss(unit.type) ? BOSSES[unit.type].points : unit.colossus ? COLOSSUS.points : unit.type === UnitType.TANK ? 3 : 1) + (unit.passengers?.length ?? 0)) *
+        const breakthroughValue = ((isBoss(unit.type) ? BOSSES[unit.type].points : unit.colossus ? COLOSSUS.points : POINTS[unit.type] ?? 1) + (unit.passengers?.length ?? 0)) *
           (counterRulesRef.current ? escalationAt(simNow()) : 1);
-        const big = unit.colossus || isBoss(unit.type) || unit.type === UnitType.TANK;
+        const big = unit.colossus || isBoss(unit.type) || !!POINTS[unit.type];
         // 50% of cost comes back; full refunds let the winning side snowball. A squad and
         // a stick are one purchase, so each man brings back his share of it and no more
         const share = unit.type === UnitType.SOLDIER ? 3 : unit.type === UnitType.AIRBORNE ? AIRBORNE_STICK : 1;
@@ -5672,10 +5735,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (unit.isOnHill === undefined || isSearchTick(unit)) {
         unit.isOnHill = terrainRef.current.some(t => t.type === 'hill' && Math.sqrt((t.x - unit.position.x) ** 2 + (t.y - unit.position.y) ** 2) < t.size * 0.7);
       }
-      const isVehicle = unit.type === UnitType.TANK || unit.type === UnitType.ARTILLERY ||
-        unit.type === UnitType.APC || unit.type === UnitType.ANTI_AIR || unit.type === UnitType.TESLA ||
-        unit.type === UnitType.JEEP || unit.type === UnitType.TRANSPORT;
-      const moveClass = getMoveClass(unit.type);
+      const moveClass = getMoveClass(unit.type), isVehicle = moveClass !== 'foot'; // the bosses never get here
       const profile = CLASS_PROFILE[moveClass];
 
       // Field repairs: wounded units patch up slowly near their own edge when
@@ -6035,6 +6095,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
           }
 
+          // A rocket launcher stands while it fires and while there is somebody to fire at.
+          // Whoever has come too close for that it drives away from
+          if (unit.type === UnitType.ROCKET_LAUNCHER) {
+            const reach = config.range * currentScale, foes = spatialHash.current.query(unit.position.x, unit.position.y, reach).filter(o => o.team !== unit.team && !(UNIT_CONFIG[o.type] as any).isFlying && o.type !== UnitType.NAPALM && o.type !== UnitType.MINE_TANK && o.type !== UnitType.MINE_PERSONAL);
+            if (unit.salvo || foes.some(o => gap(unit, o) >= ROCKETS.near)) { moveX = 0; moveY = 0; movingToHill = true; }
+            else if (foes.length) { moveX = unit.team === Team.WEST ? -config.speed : config.speed; moveY = 0; movingToHill = true; }
+          }
           // ARTILLERY / MORTAR: stop completely when targets are in range
           if (unit.type === UnitType.ARTILLERY || unit.type === UnitType.MORTAR) {
             const artRange = config.range * currentScale;
@@ -6490,6 +6557,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         markRef.current[unit.team] = sights?.mark?.id ?? null;
       }
 
+      // The launcher on a Mammoth's roof has a clock and eyes of its own
+      if (unit.type === UnitType.MAMMOTH && tickCountRef.current >= (unit.podAt ?? 0) && !(unit.downUntil && simNow() < unit.downUntil)) {
+        const reach = MAMMOTH_POD.range * (unit.isOnHill ? HILL_RANGE_BONUS : 1) * currentScale * (sky === 'fog' ? 0.45 : sky === 'storm' ? 0.70 : 1.0), mark = skyMark(unit, reach);
+        if (mark) {
+          launch(unit, mark, MAMMOTH_POD.damage * punchOf(unit), reach);
+          unit.podAt = tickCountRef.current + (unit.podSecond ? Math.round(MAMMOTH_POD.every * paceOf(unit)) : MAMMOTH_POD.pair);
+          unit.podSecond = !unit.podSecond;
+        }
+      }
+
+      if (unit.salvo && tickCountRef.current >= unit.salvo.next && !(unit.downUntil && simNow() < unit.downUntil)) sendRocket(unit);
+
       // A bunker under construction is a building site, not a gun position
       if (!isDescent && unit.attackCooldown <= 0 && !unit.buildUntil && !(unit.downUntil && simNow() < unit.downUntil)) {
         // Water Penalty Check
@@ -6511,11 +6590,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Each soldier manning the bunker adds a gun in a slit — capped, so
         // stuffing the whole army in there buys nothing past the fourth man.
         const manned = Math.min(unit.garrison || 0, BUNKER_GARRISON_MAX);
-        const cards = cardModsRef.current[unit.team];
-        const vetMult = (1 + 0.1 * (unit.veterancy || 0)) * (1 + BUNKER_GARRISON_DAMAGE * manned) *
-          (isMechanical(unit.type) ? cards.machineDamage : 1) * (unit.colossus ? COLOSSUS.damage : 1);
-        const vetReload = (1 - 0.06 * (unit.veterancy || 0)) * (1 - BUNKER_GARRISON_RELOAD * manned) *
-          (isSuppressible(unit.type) ? cards.footReload : isMechanical(unit.type) ? cards.machineReload : 1); // veterans reload up to 18% faster
+        const vetMult = punchOf(unit) * (1 + BUNKER_GARRISON_DAMAGE * manned);
+        const vetReload = paceOf(unit) * (1 - BUNKER_GARRISON_RELOAD * manned);
 
         if (sights) {
           const { mark, range: reach } = sights;
@@ -6527,36 +6603,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             discharge(unit, a + spreadAtRange(unit.type, dist, reach, srand()) * 0.35, dist, !!mark && !!(UNIT_CONFIG[mark.type] as any).isFlying, reach, vetMult, vetReload * HAND_RELOAD);
           }
         } else if (unit.type === UnitType.ANTI_AIR) {
-          // AA targets Drones AND Descending Paratroopers
-          let target = choose(unitsRef.current, u => {
-            if (u.team === unit.team) return null;
-            const isAirTarget = u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER || u.type === UnitType.ZEPPELIN || (u.type === UnitType.AIRBORNE && (simNow() - (u.spawnTime || 0) < 3000));
-            const d = gap(unit, u);
-            return isAirTarget && d < range ? d : null;
-          });
-
-          if (!target) {
-            // Check flyovers (strike aircraft). LEAD the shot: the plane
-            // crosses at fly.speed px/tick and rounds are stepped twice per
-            // tick (see the combat-resolution notes), so aiming at where the
-            // plane IS guarantees a miss at any real distance — solve the
-            // intercept point instead. This is what makes an AA screen an
-            // actual answer to strike spam rather than decorative tracer fire.
-            const fly = flyoversRef.current.find(f => f.team !== unit.team && Math.sqrt((f.currentX - unit.position.x) ** 2 + (f.altitudeY - unit.position.y) ** 2) < range);
-            if (fly) {
-              const rs = roundSpeed(unit.type) * 2; // effective px/tick (double-step)
-              let aimX = fly.currentX;
-              for (let it = 0; it < 3; it++) {
-                const t = Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y) / rs;
-                aimX = fly.currentX + fly.speed * t;
-              }
-              const a = Math.atan2(fly.altitudeY - unit.position.y, aimX - unit.position.x);
-              // The intercept point can sit a little beyond the launch range —
-              // let the round live long enough to get there
-              projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range * 1.2, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
-              launch(unit, a, Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y), flyAltitude(fly.type));
-              unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
-            } else {
+          const mark = skyMark(unit, range);
+          if (mark) {
+            launch(unit, mark, config.damage * vetMult, range);
+            unit.attackCooldown = Math.round(config.attackSpeed * vetReload);
+          } else {
               // Sky's clear — depress the guns and rake enemy infantry. Flak
               // shreds soft targets but can't punch armour, and on the ground it
               // reaches far less than into the air, so it's a useful second job
@@ -6580,17 +6631,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 unit.aimFar = gd; unit.aimUp = undefined;
                 fireFx(unit, a); soundService.playRifleShot(unit.position.x);
               }
-            }
-          } else {
-            const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
-            projectilesRef.current.push({ id: simId(), team: unit.team, position: { ...unit.position }, velocity: { x: Math.cos(a) * roundSpeed(unit.type), y: Math.sin(a) * roundSpeed(unit.type) }, damage: config.damage * vetMult, maxRange: range, distanceTraveled: 0, targetType: 'air', sourceType: unit.type, sourceUnitId: unit.id, isMissile: true });
-            launch(unit, a, Math.hypot(target.position.x - unit.position.x, target.position.y - unit.position.y), heightOf(target));
-            unit.attackCooldown = Math.round(config.attackSpeed * vetReload); soundService.playRocketSound(unit.position.x);
           }
         } else {
           // Standard Targeting (Ground)
           // Optimized Targeting
-          const potentialTargets = spatialHash.current.query(unit.position.x, unit.position.y, range);
+          const inReach = spatialHash.current.query(unit.position.x, unit.position.y, range);
+          const potentialTargets = unit.type === UnitType.ROCKET_LAUNCHER ? inReach.filter(o => gap(unit, o) >= ROCKETS.near) : inReach;
 
           let target = null;
 
@@ -6974,15 +7020,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 }
               }
 
-              const a = Math.atan2(target.position.y - unit.position.y, target.position.x - unit.position.x);
+              // Rockets take their time: they go to where he will be if he walks on as he does
+              const lead = unit.type === UnitType.ROCKET_LAUNCHER && target.vel ? ROCKETS.windup + gap(unit, target) / ROCKETS.speed : 0;
+              const tx = target.position.x + (target.vel?.x ?? 0) * lead, ty = target.position.y + (target.vel?.y ?? 0) * lead;
+              const a = Math.atan2(ty - unit.position.y, tx - unit.position.x);
               let spread = 0;
               if (unit.type === UnitType.ARTILLERY) {
                 spread = (srand() - 0.5) * 0.55;
               } else if (unit.type === UnitType.MORTAR) {
                 spread = (srand() - 0.5) * 0.4;
               }
-              const shotDist = Math.sqrt(
-                (target.position.x - unit.position.x) ** 2 + (target.position.y - unit.position.y) ** 2);
+              const shotDist = Math.sqrt((tx - unit.position.x) ** 2 + (ty - unit.position.y) ** 2);
               // Rounds wander the further out you shoot, so parking at max range
               // is no longer free — closing the distance buys accuracy.
               spread += spreadAtRange(unit.type, shotDist, range, srand());
@@ -6990,7 +7038,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               unit.aimFar = shotDist; // whoever looks at his target looks there
               const up = heightOf(target), from = heightOf(unit);
               if (unit.type === UnitType.FIGHTER) unit.aimUp = up || undefined; // from under the wing, or from the nose
-              if (up || from) climb(shotDist, from || 15, up || 10);
+              if ((up || from) && !unit.salvo) climb(shotDist, from || 15, up || 10); // a launcher has not sent anything off yet
               if (unit.type === UnitType.DRONE && !up) dropBomb(unit, target);
             }
           }
@@ -7309,9 +7357,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       // OWN velocity — a constant here would let a fast round out-fly its range.
       p.distanceTraveled += Math.sqrt(p.velocity.x ** 2 + p.velocity.y ** 2);
       if (p.isMissile && p.distanceTraveled > 18) { // what it leaves behind it in the air
-        for (let k = 0; k < 4; k++) {
-          const back = (k + Math.random()) / 4;
-          particlesRef.current.push({ id: generateId(), position: { x: p.position.x - p.velocity.x * back, y: p.position.y - p.velocity.y * back }, velocity: { x: 0, y: 0 }, life: 22 + Math.random() * 12, color: Math.random() < 0.5 ? '#e7e5e4' : '#bfbcb8', size: 0.6 + Math.random() * 0.5, alt: 15 + climbOf(p), altVel: 0.05 });
+        const big = p.overhead ? 2 : 1; // a launcher's rocket: half as many, twice as thick, and they hang longer
+        for (let k = 0; k < 4 / big; k++) {
+          const back = (k + Math.random()) / 4 * big;
+          particlesRef.current.push({ id: generateId(), position: { x: p.position.x - p.velocity.x * back, y: p.position.y - p.velocity.y * back }, velocity: { x: 0, y: 0 }, life: (22 + Math.random() * 12) * (big > 1 ? 1.7 : 1), color: Math.random() < 0.5 ? '#e7e5e4' : '#bfbcb8', size: (0.6 + Math.random() * 0.5) * (big > 1 ? 1.7 : 1), alt: 15 + climbOf(p) + lobOf(p), altVel: 0.05 });
         }
       }
 
@@ -7423,14 +7472,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (!p.explosionRadius) {
             let damage = p.damage;
             // Cover and foxholes soak a direct hit; heavy/explosive weapons dig you out
-            const ignoresCover = p.sourceType === UnitType.TANK || p.sourceType === UnitType.ARTILLERY ||
+            const ignoresCover = p.sourceType === UnitType.TANK || p.sourceType === UnitType.MAMMOTH || p.sourceType === UnitType.ARTILLERY ||
               p.sourceType === UnitType.DRONE || p.sourceType === UnitType.AIRSTRIKE ||
               p.sourceType === UnitType.MISSILE_STRIKE || p.sourceType === UnitType.NUKE;
             if (!ignoresCover && target.isInCover) damage *= 0.4;
             else if (target.isEntrenched && (!ignoresCover || cardModsRef.current[target.team].trench)) damage *= ignoresCover ? TRENCH.blast : cardModsRef.current[target.team].trench ? TRENCH.direct : 0.55;
 
             // AA is the hard counter to air — 3× vs helicopter, 2× vs drone
-            if (p.sourceType === UnitType.ANTI_AIR) {
+            if (p.sourceType === UnitType.ANTI_AIR || (p.sourceType === UnitType.MAMMOTH && p.isMissile)) {
               if (target.type === UnitType.HELICOPTER) damage *= 3;
               else if (target.type === UnitType.DRONE || target.type === UnitType.FIGHTER) damage *= 2;
             }
@@ -7725,12 +7774,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             size: 1.2 + Math.random() * 2, alt: ALTITUDE[u.type]! + Math.random() * 10, altVel: 0.2 + Math.random() * 0.5, fall: 0.025,
           });
         }
-      } else if (u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR || u.type === UnitType.TESLA || u.type === UnitType.BUNKER || u.type === UnitType.GUNBOAT) {
+      } else if (isMechanical(u.type)) {
         soundService.playLargeExplosion(u.position.x);
         if (u.type === UnitType.GUNBOAT) bringDown(u);
-        fireball(u.position.x, u.position.y, u.type === UnitType.JEEP ? 18 : 27);
+        fireball(u.position.x, u.position.y, u.type === UnitType.JEEP ? 18 : u.type === UnitType.MAMMOTH ? 42 : 27);
         particlesRef.current.push({ id: generateId(), position: { ...u.position }, life: 14, color: '#fdba74', size: 34, isShockwave: true });
-        shakeRef.current = Math.max(shakeRef.current, u.type === UnitType.JEEP ? 1.2 : 2.4);
+        shakeRef.current = Math.max(shakeRef.current, u.type === UnitType.JEEP ? 1.2 : u.type === UnitType.MAMMOTH ? 5 : 2.4);
         for (let k = 0; k < 15; k++) {
           particlesRef.current.push({
             id: generateId(),
@@ -7759,8 +7808,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const isInfantryDeath = u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE ||
         u.type === UnitType.SNIPER || u.type === UnitType.FLAMETHROWER || u.type === UnitType.MEDIC || u.type === UnitType.ENGINEER ||
         u.type === UnitType.MORTAR;
-      const isVehicleDeath = u.type === UnitType.TANK || u.type === UnitType.ARTILLERY || u.type === UnitType.APC ||
-        u.type === UnitType.JEEP || u.type === UnitType.TRANSPORT || u.type === UnitType.ANTI_AIR;
+      const isVehicleDeath = getMoveClass(u.type) !== 'foot' && !isBoss(u.type) && u.type !== UnitType.TESLA;
       if (isInfantryDeath) {
         // Every fallen man is an animated model, so a massacre must not pile them up
         const fallen = particlesRef.current.filter(p => p.isCorpse);
@@ -7804,7 +7852,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         terrainRef.current.push({
           id: simId(), x: u.position.x, y: u.position.y, type: 'wreck',
-          size: getMoveClass(u.type) === 'tracked' ? 16 : 11,
+          size: u.type === UnitType.MAMMOTH ? 22 : getMoveClass(u.type) === 'tracked' ? 16 : 11,
           wreckOf: u.type, wreckTeam: u.team, state: 'burning', health: WRECK_LIFE_TICKS, rot: facingOf(u),
         });
         // Initial smoke column off the fresh kill
@@ -7982,7 +8030,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // --- Threat analysis ---
         const foeUnits = unitsRef.current.filter(u => u.team === FOE);
         const airThreats    = foeUnits.filter(u => u.type === UnitType.HELICOPTER || u.type === UnitType.DRONE || u.type === UnitType.FIGHTER).length + (foeUnits.some(u => u.type === UnitType.ZEPPELIN) ? 3 : 0);
-        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length + (foeUnits.some(u => isBoss(u.type) && u.type !== UnitType.ZEPPELIN) ? 3 : 0);
+        const armorThreats  = foeUnits.filter(u => u.type === UnitType.TANK || u.type === UnitType.APC).length + 2 * foeUnits.filter(u => u.type === UnitType.MAMMOTH).length + (foeUnits.some(u => isBoss(u.type) && u.type !== UnitType.ZEPPELIN) ? 3 : 0);
         const infThreats    = foeUnits.filter(u => u.type === UnitType.SOLDIER || u.type === UnitType.SPECIAL_FORCES || u.type === UnitType.AIRBORNE || u.type === UnitType.FLAMETHROWER).length;
         // Foe front line: their furthest advance toward the CPU's edge
         const foeFrontX     = foeUnits.length > 0
@@ -8004,7 +8052,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // A battery, not an army. Guns outrange everything and stay out of
         // reach, so they pile up: matches ended with 16 of them glaring across
         // a river and nobody left to cross it.
-        const gunsFull = (t: UnitType) => (t === UnitType.ARTILLERY || t === UnitType.MORTAR) &&
+        const gunsFull = (t: UnitType) => (t === UnitType.ARTILLERY || t === UnitType.ROCKET_LAUNCHER || t === UnitType.MORTAR) &&
           myActive.filter(u => u.type === t).length >= CPU_BATTERY_MAX * (PERS.unitBias[t] && PERS.unitBias[t]! > 1 ? 1.5 : 1);
         // Persona doctrine multiplies every weight — counter-picks included, so
         // a specialist under-invests in answers it dislikes but never skips them
@@ -8025,7 +8073,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           else if (airThreats >= 1 && !myHasAA) add(UnitType.ANTI_AIR, 5);
           if (airThreats >= 2) add(UnitType.FIGHTER, 4);
           if (infThreats >= 4) add(UnitType.MORTAR, 3);
-          if (armorThreats >= 3)               { add(UnitType.ARTILLERY, 6); add(UnitType.HELICOPTER, 4); }
+          if (infThreats >= 7) add(UnitType.ROCKET_LAUNCHER, 2);
+          if (armorThreats >= 3)               { add(UnitType.ARTILLERY, 6); add(UnitType.HELICOPTER, 4); add(UnitType.MAMMOTH, 2); }
           else if (armorThreats >= 1)          add(UnitType.ARTILLERY, 3);
           if (infThreats >= 6 && !myHasTesla) add(UnitType.TESLA, 7);
           else if (infThreats >= 4)            { add(UnitType.FLAMETHROWER, 4); add(UnitType.TESLA, 3); }
@@ -8052,6 +8101,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         // --- General composition ---
         add(UnitType.TANK, 3);
+        add(UnitType.MAMMOTH, 1);
+        add(UnitType.ROCKET_LAUNCHER, 1);
         add(UnitType.SOLDIER, 3);
         add(UnitType.SNIPER, 2);
         add(UnitType.HELICOPTER, 2);
@@ -8099,7 +8150,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // the CPU's budget ($4.7k/session, more than it spent on tanks) and a
         // permanent grey haze over the field. Now one cloud at a time, and only
         // when the foe fields a real battery (≥3), so it's a considered play.
-        const foeLongRange = foeUnits.filter(u => u.type === UnitType.ARTILLERY || u.type === UnitType.SNIPER || u.type === UnitType.MORTAR);
+        const foeLongRange = foeUnits.filter(u => u.type === UnitType.ARTILLERY || u.type === UnitType.ROCKET_LAUNCHER || u.type === UnitType.SNIPER || u.type === UnitType.MORTAR);
         if (!specialSpawned && can(UnitType.SMOKE) && foeLongRange.length >= 3 && smokesRef.current.length < 1 && srand() < 0.14 * DIFF.special * PERS.tactic.smoke) {
           const cx = foeLongRange.reduce((s, u) => s + u.position.x, 0) / foeLongRange.length;
           const cy = foeLongRange.reduce((s, u) => s + u.position.y, 0) / foeLongRange.length;
@@ -8510,6 +8561,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         inGulf,
         // Where a solar flare does not reach
         shade: () => shadesOf(terrainRef.current),
+        // Test hooks: what has just gone up, read now, and a driver's hands on the stick
+        blasts: () => particlesRef.current.filter(p => p.isFireball).map(p => ({ id: p.id, x: p.position.x, y: p.position.y, r: p.size })),
+        steer: (t: 'WEST' | 'EAST', stick: Partial<Stick>) => { if (!lockstep) Object.assign(helmRef.current[t === 'WEST' ? Team.WEST : Team.EAST], stick); },
+        planes: () => flyoversRef.current.map(f => ({ x: f.currentX, y: f.altitudeY, type: f.type, team: f.team, health: f.health })), // read now
         unitConfig: (type: string) => ({ ...(UNIT_CONFIG as any)[type] }),
         flatten: () => { landmarkRef.current = null; gulfRef.current = []; terrainRef.current = terrainRef.current.filter(t => t.type === 'rail'); cratersRef.current = []; goldMinesRef.current = []; },
         // Test hook: end the match immediately (drives the real gameOver path)
@@ -8563,7 +8618,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         callAssault: (t: 'WEST' | 'EAST') => { const a = assaultRef.current[t === 'WEST' ? Team.WEST : Team.EAST]; if (a.phase === 'wait') a.until = 1; },
         order: (t: 'WEST' | 'EAST', ids: string[], order: Stance | null) => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, order }),
         ability: (t: 'WEST' | 'EAST', ids: string[], ability: 'overdrive' | 'c4' | 'charge') => scheduleInput({ kind: 'order', team: t === 'WEST' ? Team.WEST : Team.EAST, ids, ability }),
-        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, team: u.team, x: u.position.x, y: u.position.y, health: u.health, cooldown: u.attackCooldown, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
+        roster: () => unitsRef.current.map(u => ({ id: u.id, type: u.type, podIn: (u.podAt ?? 0) - tickCountRef.current, team: u.team, x: u.position.x, y: u.position.y, health: u.health, cooldown: u.attackCooldown, deployed: !!u.deployed, cover: !!u.isInCover, coverId: u.coverId ?? null, post: u.post ? { ...u.post } : null, behind: u.escort?.id ?? null, down: (u.downUntil ?? 0) > simNow(), lamed: (u.lamedUntil ?? 0) > simNow(), charging: charging(u, tickCountRef.current), pinned: (u.suppressedUntil ?? 0) > simNow(), leaping: !!u.leap, falling: u.falling !== undefined })),
         peerMayIssue,
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),

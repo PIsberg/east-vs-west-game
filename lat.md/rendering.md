@@ -94,7 +94,10 @@ bones move.
 one skinned mesh in which wheels, track links, turret, barrel and hatch all move.
 
 `MachineModel` in `GameScene.tsx` works out what the unit does in every frame and
-`run()` puts it into the joints; React has no part in it. Each side has its own
+`run()` puts it into the joints; React has no part in it. The Mammoth has a second gun
+of its own kind: `Duty.pod` turns and tilts the launcher on its roof while the turret
+follows `aim` (smoke87). On the rocket launcher `Duty.salvo` and `Duty.charge` say how many
+rockets one sees in the rack (smoke88). Each side has its own
 design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
 sinks or falls out of the sky is shown a moment longer than the rules know it
 (`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
