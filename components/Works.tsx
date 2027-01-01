@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { railX, type Rail } from '../goldTrain';
 import { DEPTH } from './kit';
 import { AIR, GEO, LIES, bitOf, fly, isThere, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
 import { NOISE } from './Water';
@@ -21,6 +22,7 @@ export const wear = (shell: Bits, want: number, hit: readonly [x: number, y: num
         out(shell.filter(isThere).reduce((a, c) => far(c) < far(a) ? c : a));
     }
 };
+const TILT = new THREE.Quaternion(), CLEAR = 13; // and how far things are pulled off the tracks
 /** The same number for the same piece, 0 to 1 */
 export const luck = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -41,8 +43,8 @@ const weathered = (damp: number) => {
     return m;
 };
 
-export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', tell }: {
-    plan: Block[]; x: number; z: number; floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string; tell?: Record<string, unknown>;
+export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up = 0, rail, tell }: {
+    plan: Block[]; x: number; z: number; up?: number; /* how high it stands, `floor` counts from there */ floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string; rail?: Rail; /* nothing stays lying on it */ tell?: Record<string, unknown>;
 }) => {
     const made = useMemo(() => {
         const n = Object.fromEntries(SHAPES.map(s => [s, 0])) as Record<Shape, number>;
@@ -50,17 +52,25 @@ export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', tell
     }, [plan]);
     const mesh = useRef<Partial<Record<Shape, THREE.InstancedMesh | null>>>({});
     const mat = useMemo(() => weathered(damp), [damp]);
-    const first = useRef(true);
+    const first = useRef(true), line = (lz: number) => rail ? railX(rail, z + lz) - x : 1e5;
     useLayoutEffect(() => { first.current = true; for (const o of made.bits) { o.shown = -1; show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0); } return () => mat.dispose(); }, [made, mat]);
     useFrame((_, delta) => {
         const dt = Math.min(0.05, delta); think(made.bits, dt);
         for (const o of made.bits) {
-            if (o.mode === AIR) { if (fly(o, dt, 78, floor(o.pos.x, o.pos.z) + thick(o))) { o.mode = LIES; o.pos.y = floor(o.pos.x, o.pos.z) + thick(o) - 0.3; } }
-            else if (o.mode === LIES && o.age < 1) settle(o, dt);
+            if (o.mode === AIR) { if (fly(o, dt, 78, floor(o.pos.x, o.pos.z) + thick(o))) {
+                // On top of others, never quite flat
+                const n = luck(o.i * 5 + 1), tip = Math.min(0.9, 9 / Math.max(...o.p.size)); o.flat.multiply(TILT.setFromEuler(new THREE.Euler((n - 0.5) * tip, n * 5, (luck(o.i + 8) - 0.5) * tip)));
+                o.mode = LIES; o.pos.y = floor(o.pos.x, o.pos.z) + thick(o) * (0.7 + n) - 0.3;
+            } }
+            else if (o.mode === LIES) {
+                if (o.age < 1) settle(o, dt);
+                // The line is cleared first
+                const off = o.pos.x - line(o.pos.z); if (Math.abs(off) < CLEAR + 7 * luck(o.i + 2)) o.pos.x += Math.sign(off || 1) * 34 * dt;
+            }
             show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0);
         }
     });
-    return <group position={[x, 0, z]} name={name} userData={{ bits: made.bits, ...tell }}>
+    return <group position={[x, up, z]} name={name} userData={{ bits: made.bits, line, ...tell }}>
         {SHAPES.map(s => made.n[s] > 0 && <instancedMesh key={s} name={s} ref={m => { mesh.current[s] = m; }} args={[GEO[s], mat, made.n[s]]} frustumCulled={false} raycast={() => {}} castShadow receiveShadow customDepthMaterial={DEPTH.tinted} />)}
     </group>;
 };

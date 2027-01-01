@@ -3,7 +3,6 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Particle, Team } from '../types';
 import type { Rail } from '../goldTrain';
-import { railX } from '../goldTrain';
 import { LANDMARK_HP, Landmark, TOPPLE } from '../landmarks';
 import { Blasts, HOME, LIES, hurl, lost } from './loose';
 import { Works, luck, wear, type Bits, type Block } from './Works';
@@ -66,14 +65,13 @@ const plan = (): Block[] => {
 const PIVOT = 9, TURN = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), FLAT = new THREE.Euler();
 /** How far over it is, so many ticks after it went: it hangs for a moment, then goes with all its weight */
 const tilt = (t: number) => { const k = clamp01(t / TOPPLE.ticks); return Math.PI / 2 * (0.08 * ease(k / 0.35) + 0.92 * Math.pow(k, 3.2)); };
-const LEAN = 0.055, WORN = 0.4, DUST = 0.15, CLEAR = 13; // how far it leans, how many plates it can lose, how many are only dust afterwards, and how far they are pulled off the tracks
+const LEAN = 0.055, WORN = 0.4, DUST = 0.15; // how far it leans, how many plates it can lose, how many are only dust afterwards
 
 export const Tower = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
     x: number; y: number; rail?: Rail; lmRef: React.MutableRefObject<Landmark | null>; tickRef: React.MutableRefObject<number>; particles: Particle[]; ground: (x: number, z: number) => number;
 }) => {
     const blocks = useMemo(plan, []), sight = useRef(particles); sight.current = particles;
     const mem = useRef({ blasts: new Blasts(), lean: 0, down: false, fresh: true, clock: 0 }).current;
-    const line = (lz: number) => rail ? railX(rail, y + lz) - x : 1e5, beside = (lx: number, lz: number) => Math.abs(lx - line(lz));
     useFrame(({ clock }) => { mem.clock = clock.elapsedTime; });
     const think = (bits: Bits, dt: number) => {
         const l = lmRef.current; if (!l) return;
@@ -102,10 +100,9 @@ export const Tower = ({ x, y, rail, lmRef, tickRef, particles, ground }: {
                 if (!mem.fresh) { hurl(o, dir * 0.7 + luck(o.i) - 0.5, (luck(o.i + 5) - 0.5) * 2.4, 0.4 + 0.5 * luck(o.i + 9)); continue; }
                 // The scene was built anew: it has been lying there for a while
                 o.mode = LIES; o.age = 1; o.pos.set(l.dir * (24 + (o.p.at[1] - FOOT) * 1.15 + 9 * luck(o.i)), 0, o.p.at[2] * 1.3 + 8 * (luck(o.i + 5) - 0.5)); o.pos.y = ground(x + o.pos.x, y + o.pos.z) + 1; o.q.setFromEuler(FLAT.set(Math.PI / 2, luck(o.i) * 6, 0));
-                if (beside(o.pos.x, o.pos.z) < CLEAR) o.pos.x += Math.sign(o.pos.x - line(o.pos.z)) * CLEAR;
             }
-        } else for (const o of bits) if (o.mode === LIES && beside(o.pos.x, o.pos.z) < CLEAR + 7 * luck(o.i + 2)) o.pos.x += Math.sign(o.pos.x - line(o.pos.z) || 1) * 34 * dt; // the line is cleared first
+        }
         mem.fresh = false;
     };
-    return <Works plan={blocks} x={x} z={y} floor={(lx, lz) => Math.abs(lx) < 20 && Math.abs(lz) < 18 ? 14 : ground(x + lx, y + lz)} think={think} damp={0.15} name="tower" tell={{ line }} />;
+    return <Works plan={blocks} x={x} z={y} floor={(lx, lz) => Math.abs(lx) < 20 && Math.abs(lz) < 18 ? 14 : ground(x + lx, y + lz)} think={think} damp={0.15} name="tower" rail={rail} />;
 };

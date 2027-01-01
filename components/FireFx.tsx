@@ -21,7 +21,7 @@ interface FlameAnchor { obj: THREE.Object3D; size: number; seed: number }
 const ANCHORS = new Set<FlameAnchor>();
 let anchorSeq = 0;
 
-/** A fire that catches or dies down: `obj.userData.heat`, 0 to 1, is how much of its size it has */
+/** A fire that catches or dies down: `obj.userData.heat`, 0 to 1, is how much of its size it has. `userData.wide`: so many times wider, for whatever burns along the ground */
 const heatOf = (a: FlameAnchor) => a.size * (a.obj.userData.heat ?? 1);
 /** Sets fire to a spot that moves with `obj`. Returns what puts it out. */
 export const burnAt = (obj: THREE.Object3D, size: number) => {
@@ -84,7 +84,7 @@ const fireMaterial = new THREE.ShaderMaterial({
                 mv.xy += a * q.x * max(l, aData.w) + vec2(-a.y, a.x) * q.y * aData.w;
                 s = aData.w;
             } else {
-                if (aData.x < 0.5) q.y += 0.40; // a flame stands on its origin
+                if (aData.x < 0.5) { q.y += 0.40; q.x *= 1.0 + aData.y; } // a flame stands on its origin
                 mv.xy += q * s;
             }
             vec4 clip = projectionMatrix * mv;
@@ -122,17 +122,21 @@ const fireMaterial = new THREE.ShaderMaterial({
             float seed = vData.z * 31.7;
             vec4 o = vec4(0.0);
             if (vData.x < 0.5) {
-                float y = vUv.y;
+                // A wide one is a hedge of tongues, each as high as it happens to be
+                float wide = vData.y, tongue = wide > 0.0 ? 0.3 + 0.95 * fbm(vec2(p.x * (1.0 + wide) * 1.5 + seed, uTime * 0.8 + seed)) : 1.0;
+                float y = vUv.y / tongue;
+                if (wide > 0.0) p.x *= 1.0 + wide;
                 float t = uTime * 1.6 + seed;
                 float n = fbm(vec2(p.x * 1.8 + seed, y * 1.6 - t));
                 float n2 = fbm(vec2(p.x * 3.4 - seed, y * 2.4 - t * 1.7));
                 float sway = (n - 0.5) * 1.1 * y;
                 float w = mix(0.60, 0.06, pow(y, 0.75));
-                float body = 1.0 - smoothstep(0.25, 1.0, abs(p.x + sway) / w);
-                body *= smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.42, 0.98, y + (n2 - 0.5) * 0.7));
+                float body = wide > 0.0 ? 1.0 - smoothstep(0.5, 1.0, abs(p.x + sway) / (1.0 + wide) + y * 0.22) : 1.0 - smoothstep(0.25, 1.0, abs(p.x + sway) / w);
+                body *= smoothstep(0.0, wide > 0.0 ? 0.55 : 0.14, y) * (1.0 - smoothstep(0.42, 0.98, y + (n2 - 0.5) * 0.7));
                 float heat = body * (0.45 + n2 * 0.95) * (1.2 - y * 0.6);
                 float a = smoothstep(0.05, 0.42, heat);
                 o = vec4(ramp(heat * 0.82) * (0.75 + heat * 0.8) * a, a * 0.62);
+                if (wide > 0.0) o = vec4(ramp(heat * 0.7) * (0.55 + heat * 0.55) * a, a * 0.7); // there are many of them, one behind the other
             } else if (vData.x < 1.5) {
                 float t = vData.y;
                 float n = fbm(p * 1.9 + seed + vec2(0.0, -t * 1.4));
@@ -248,7 +252,7 @@ export const FireLayer = ({ particles, lift, douse }: { particles: Particle[], l
         for (const a of ANCHORS) {
             const e = a.obj.matrixWorld.elements, size = heatOf(a);
             if (size < 0.4) continue;
-            put(e[12], e[13], e[14], size * 2.2, KIND_FLAME, 0, a.seed);
+            put(e[12], e[13], e[14], size * 2.2, KIND_FLAME, a.obj.userData.wide ?? 0, a.seed);
             put(e[12] + size * 0.32, e[13], e[14] + size * 0.2, size * 1.5, KIND_FLAME, 0, (a.seed + 0.41) % 1);
         }
 

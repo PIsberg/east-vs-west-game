@@ -3,9 +3,10 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Particle, Team, TerrainObject } from '../types';
 import { CANVAS_HEIGHT, HORIZON_Y } from '../constants';
-import { BLAZE_TICKS, CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, floodAt } from '../landmarks';
+import { CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, floodAt } from '../landmarks';
 import type { Rail } from '../goldTrain';
 import { Dam } from './Dam';
+import { Refinery } from './Refinery';
 import { Flame } from './FireFx';
 import { Tower } from './Tower';
 import { Kit } from './kit';
@@ -66,47 +67,6 @@ const Sluice = ({ x, y, width, ...p }: LmProps & { x: number, y: number, width: 
     });
     useEffect(() => () => { TIDE.cool = TIDE.crack = 0; }, []);
     return <group position={[x, 0, y]}><Part geo={frame} /><group ref={door}><Part geo={gate} /></group></group>;
-};
-
-// ── The refinery ────────────────────────────────────────────────────────────
-
-const refineryKit = (burnt: boolean) => {
-    const k = new Kit(), tin = burnt ? '#2e2a28' : '#dcdad2', pipe = burnt ? '#1f1c1b' : '#b9892f', dark = burnt ? '#1a1817' : '#6c6f73';
-    k.box(74, 1.6, 52, burnt ? '#1d1a19' : '#a89c86', [0, 0.4, 0]);
-    for (const [x, z, r, h] of [[-21, -9, 14, 17], [11, -13, 11, 14]] as const) {
-        k.post(r, r, burnt ? h * 0.55 : h, tin, [x, (burnt ? h * 0.55 : h) / 2, z], 20);
-        if (!burnt) { k.post(r + 0.3, r + 0.3, 2.2, '#b9402f', [x, h * 0.72, z], 20); k.post(r * 0.2, r, 2.6, '#c9c6bc', [x, h + 1.2, z], 20); k.box(1.4, h, 1.4, dark, [x + r + 0.4, h / 2, z]); }
-    }
-    for (const [x, h] of [[-8, 42], [2, 34]] as const) {
-        k.post(3.4, 3.8, burnt ? h * 0.5 : h, burnt ? '#26211f' : '#c4c9cc', [x, (burnt ? h * 0.5 : h) / 2, 13], 12);
-        if (!burnt) for (let y = 8; y < h; y += 8) k.post(4.9, 4.9, 0.8, dark, [x, y, 13], 12);
-    }
-    for (let i = 0; i < 4; i++) k.box(56, 1.3, 1.3, pipe, [-2, 4 + i * 1.8, 2 + i * 1.7], [0, 0, burnt ? 0.09 * (i - 1.5) : 0]);
-    for (const x of [-26, -10, 6, 22]) k.box(1.4, 9, 8, dark, [x, 4.5, 4.4]);
-    k.box(13, 9, 10, burnt ? '#25201e' : '#7d8f98', [22, 4.5, 15]);
-    if (!burnt) { k.box(14, 1.4, 11, '#4c565c', [22, 9.6, 15]); k.box(5, 3, 0.4, '#ffe9a8', [22, 5, 20.2]); }
-    return k.done();
-};
-const FLARE_X = 31, FLARE_H = 62;
-const Refinery = ({ x, y, lift, ...p }: LmProps & { x: number, y: number, lift: (x: number, z: number) => number }) => {
-    const [whole, burnt, stack] = useMemo(() => {
-        const k = new Kit();
-        k.post(1.1, 1.7, FLARE_H, '#8d9297', [FLARE_X, FLARE_H / 2, -14], 8); k.post(2, 1.4, 3, '#5b5f63', [FLARE_X, FLARE_H, -14], 8);
-        for (let i = 1; i < 4; i++) k.post(2.2, 2.2, 0.8, '#b9402f', [FLARE_X, i * 15, -14], 8);
-        return [refineryKit(false), refineryKit(true), k.done()];
-    }, []);
-    const [, redraw] = React.useReducer((n: number) => n + 1, 0);
-    const lit = useRef(false);
-    useFrame(() => { const t = since(p), on = t >= 0 && t < BLAZE_TICKS; if (on !== lit.current) { lit.current = on; redraw(); } });
-    return (
-        <>
-            <group position={[x, lift(x, y), y]}>
-                <Fate {...p} stand={<><Part geo={whole} /><Part geo={stack} /></>} ruin={<Part geo={burnt} />} />
-                {since(p) < 0 && <Flame position={[FLARE_X, FLARE_H + 1, -14]} size={8} />}
-            </group>
-            {lit.current && p.lmRef.current!.pools.map((q, i) => <Flame key={i} position={[q.x, lift(q.x, q.y), q.y]} size={i ? 15 + (i * 5) % 8 : 30} />)}
-        </>
-    );
 };
 
 // ── The ammunition ship ─────────────────────────────────────────────────────
@@ -283,7 +243,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, partic
             {kind === 'dam' && ch && <Dam lmRef={p.lmRef} tickRef={p.tickRef} particles={particles} ground={lift} mapType={mapType} channel={ch} rail={rail} />}
             {kind === 'sluice' && ch && <Sluice {...p} x={x} y={y} width={ch.width} />}
             {kind === 'tower' && <Tower {...p} particles={particles} ground={lift} rail={rail} x={x} y={y} />}
-            {kind === 'refinery' && <Refinery {...p} x={x} y={y} lift={lift} />}
+            {kind === 'refinery' && <Refinery {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
             {kind === 'ship' && <Ship {...p} x={x} y={y} lift={lift} />}
             {kind === 'depot' && <Depot {...p} x={x} y={y} lift={lift} moon={mapType === MapType.MOON} />}
             <Tag {...p} map={mapType} viewer={viewer} high={ground + high} x={x} y={y} tint={tint} />

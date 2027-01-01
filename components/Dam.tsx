@@ -242,7 +242,7 @@ const crestMaterial = () => new THREE.ShaderMaterial({
 /** How high the lake stands so many ticks after the wall went */
 export const lakeAt = (t: number) => FULL - (FULL - EMPTY) * ease(Math.pow(clamp01((t - FLOOD.from) / (FLOOD.run + FLOOD.dry * 0.7)), 0.8));
 /** The most stones it loses before it goes, and how many the flood takes with it for good */
-const WORN = 0.42, SWEPT = 0.5, TILT = new THREE.Quaternion();
+const WORN = 0.42, SWEPT = 0.5;
 
 export const Dam = ({ channel, rail, mapType, lmRef, tickRef, particles, ground }: {
     channel: Channel; rail?: Rail; mapType: MapType; lmRef: React.MutableRefObject<Landmark | null>; tickRef: React.MutableRefObject<number>; particles: Particle[]; ground: (x: number, z: number) => number;
@@ -292,7 +292,6 @@ export const Dam = ({ channel, rail, mapType, lmRef, tickRef, particles, ground 
         // What lies in its way goes along with the flood for a while, and some of it is never seen again
         if (t >= FLOOD.from) for (const o of bits) if (o.mode === LIES && o.age < 4 && o.pos.z > 4) {
             const n = noise(o.i * 5 + 1), k = Math.max(0, 1 - o.age / 4), out = channel.xAt(z + o.pos.z) - x; if (o.age > 1) o.age += dt;
-            if (o.age <= dt * 2) o.flat.multiply(TILT.setFromEuler(new THREE.Euler((n - 0.5) * 0.9, n * 5, (noise(o.i + 8) - 0.5) * 0.9))); // on top of others, never quite flat
             o.pos.z += 105 * k * dt * n; o.pos.x += Math.sign(out - o.pos.x) * Math.max(0, Math.abs(out - o.pos.x) - half * 0.8 * noise(o.i + 6)) * 0.9 * k * dt; o.pos.y = floor(o.pos.x, o.pos.z) + Math.min(...o.p.size) * (0.15 + 0.3 * n);
             if (o.age >= 4 && noise(o.i + 2) < SWEPT || Math.abs(o.pos.x - made.basin.track(o.pos.z)) < 15) lost(o);
         }
