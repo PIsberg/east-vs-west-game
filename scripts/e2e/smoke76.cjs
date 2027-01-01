@@ -82,7 +82,8 @@ const no = u => u.toFixed(1);
       const out = {}, l = () => __ewDebug.landmark().now, s = near(segs()); __ewDebug.razeLandmark('WEST'); await strike('WEST', 'MISSILE_STRIKE', l().x, Math.max(101, l().y));
       for (let i = 0; i < 600 && !l().fell; i++) __ewDebug.fastForward(1);
       out.fell = !!l().fell; await t.skip(620); await t.wait(400); out.left = segs().length;
-      const u = await man('WEST', s.x, s.y); out.feet = await put(u, s.x, s.y); const n = spray().rings; await t.wait(2500); out.rings = spray().rings - n;
+      const u = await man('WEST', s.x, s.y); await put(u, s.x, s.y); const f = []; for (let i = 0; i < 9; i++) { f.push(feet(u.id)); await t.frame(); } out.feet = f.sort((a, b) => a - b)[4]; // the whole picture still shakes from the fall
+      const n = spray().rings; await t.wait(2500); out.rings = spray().rings - n;
       return out;
     }),
   }, {

@@ -103,64 +103,6 @@ interface GameSceneProps {
     simNow?: number;
 }
 
-// Mid-map capture point: flag + capture-progress ring
-// A goldmine dig site: rock mound with glinting ore, a timber portal, and the
-// same capture ring/progress conventions as the flags. Emissive nuggets ride
-// bloom instead of a light (see GroundGlow: no light may come and go).
-const MineWorks = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
-    <Baked>
-        <group position={[x, groundAt(x, y), y]}>
-            <Drape cx={x} cz={y} r0={r - 3} r1={r} y={0.3} segs={32}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
-            </Drape>
-            {/* Rock mound */}
-            {([[0, 0], [7, -5], [-6, 4], [3, 6], [-5, -6]] as const).map(([lx, lz], i) => (
-                <mesh key={i} position={[lx, 2 + (i % 3), lz]} rotation={[i, i * 2, 0]} castShadow>
-                    <dodecahedronGeometry args={[5 - (i % 3), 0]} />
-                    <meshStandardMaterial color="#57534e" roughness={1} />
-                </mesh>
-            ))}
-            {/* Ore glints */}
-            {([[2, 6, -2], [-3, 4.5, 3], [5, 3.5, 4], [-1, 7, 0]] as const).map(([lx, ly, lz], i) => (
-                <mesh key={`o${i}`} position={[lx, ly, lz]} rotation={[i * 2, i, 0]}>
-                    <octahedronGeometry args={[1.4, 0]} />
-                    <meshStandardMaterial color="#fbbf24" emissive="#f59e0b" emissiveIntensity={1.5} toneMapped={false} />
-                </mesh>
-            ))}
-            {/* Timber portal into the dig */}
-            <group position={[11, 0, 0]}>
-                <mesh position={[0, 4, -4]} castShadow><boxGeometry args={[2, 8, 2]} /><meshStandardMaterial color="#7c5f46" roughness={1} /></mesh>
-                <mesh position={[0, 4, 4]} castShadow><boxGeometry args={[2, 8, 2]} /><meshStandardMaterial color="#7c5f46" roughness={1} /></mesh>
-                <mesh position={[0, 8.5, 0]} castShadow><boxGeometry args={[2, 2, 12]} /><meshStandardMaterial color="#6b5238" roughness={1} /></mesh>
-                <mesh position={[-0.6, 3.5, 0]}><boxGeometry args={[1, 7, 8]} /><meshBasicMaterial color="#0c0a09" /></mesh>
-            </group>
-            {/* Holder's pennant */}
-            {held && (
-                <group position={[-10, 0, -8]}>
-                    <mesh position={[0, 7, 0]} castShadow><cylinderGeometry args={[0.4, 0.4, 14]} /><meshStandardMaterial color="#57534e" /></mesh>
-                    <mesh position={[3.2, 11.5, 0]}><boxGeometry args={[6, 4, 0.4]} /><meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.3} side={THREE.DoubleSide} /></mesh>
-                </group>
-            )}
-        </group>
-    </Baked>
-));
-
-const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
-    const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
-    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
-    const pct = Math.min(1, Math.abs(cap.progress) / 300);
-    return <>
-        <MineWorks x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} />
-        {pct > 0.02 && (
-            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
-                </Drape>
-            </group>
-        )}
-    </>;
-};
-
 // The circle one has to stand in, in the colour of whoever holds it. What stands in it is <Flags>
 const FlagGround = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
     <Baked><group position={[x, groundAt(x, y), y]}>
@@ -2877,9 +2819,9 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     if (simNow !== undefined) SIM_NOW = simNow;
     RELIEF = reliefOf(terrain, mapType);
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
-    const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = posts(mines, 24);
+    const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
     // Where the flags stand in their circles; no shell digs under them
-    dig(terrain, mapType, [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...posts(mines, 20), ...posts(banners?.map(b => b.home), 9)]);
+    dig(terrain, mapType, [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs, ...posts(banners?.map(b => b.home), 9)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
@@ -3008,8 +2950,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                     </mesh>
                 )))}
                 {caps.map((c, i) => <FlagGround key={`cf${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={ringColor(c.owner)} held={!!c.owner} />)}
-                <Flags key={`flags-${mapType}`} caps={caps} big={capture} max={300} terrain={terrain} avoid={digs} units={units} particles={particles} mapType={mapType} ground={groundAt} paint={flagPaint} />
-                {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
+                {mines?.map((c, i) => <FlagGround key={`gm${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={c.owner ? ringColor(c.owner) : '#fbbf24'} held={!!c.owner} />)}
+                <Flags key={`flags-${mapType}`} caps={mines ? [...caps, ...mines] : caps} mines={mines ?? []} big={capture} max={300} terrain={terrain} avoid={digs} units={units} particles={particles} mapType={mapType} ground={groundAt} paint={flagPaint} />
                 {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
                     <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
 

@@ -173,7 +173,8 @@ How high a flag hangs is how far the place has been won: down goes the old one, 
 fights for, and lets the war at them: bags fly, the pole bends, the cloth tears, and whoever
 holds it mends it. `spotOf` finds free ground for the foot inside the circle of the rules. All
 flags of the game are made of `components/cloth.ts`. smoke77 hoists them, shells them and
-steals them.
+steals them. The gold mines are sites of the same kind with a tower instead of bags;
+`components/Mines.tsx` moves wheel, bucket and cart while somebody holds them (smoke78).
 
 ## Drawn on demand
 

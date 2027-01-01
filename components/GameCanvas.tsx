@@ -8567,9 +8567,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),
         depotStats: () => ({ WEST: { ...depotStatsRef.current[Team.WEST] }, EAST: { ...depotStatsRef.current[Team.EAST] } }),
-        // Whose it is; with `share` how far that side has got, whoever holds it
+        // Whose it is; with `share` how far that side has got, whoever holds it. 3 and 4 are the goldmines
         setFlag: (i: number, t: 'WEST' | 'EAST' | null, share?: number) => {
-          const c = [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i];
+          const c = [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1], ...goldMinesRef.current][i];
           if (share === undefined) c.owner = t && (t === 'WEST' ? Team.WEST : Team.EAST);
           c.progress = (t === 'WEST' ? CAPTURE_TICKS : t === 'EAST' ? -CAPTURE_TICKS : 0) * (share ?? 1);
         },

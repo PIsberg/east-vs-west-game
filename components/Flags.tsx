@@ -8,6 +8,8 @@ import { clothGeometry, clothMaterial, downwind, ragged, steer } from './cloth';
 import { lcg } from './groundTexture';
 import { AIR, Bit, bitOf, Blasts, carry, COMING, fly, GEO, GONE, HOME, hurl, LIES, lost, Piece, recall, seedOf, settle, show, thick } from './loose';
 import { DEPTH, Kit, type V3 } from './kit';
+import { stamp } from './Meadow';
+import { Machinery, mine } from './Mines';
 import { cutByPits } from './pits';
 
 // ── The flags one fights over ───────────────────────────────────────────────
@@ -65,8 +67,8 @@ export const spotOf = (cap: CapturePoint, big: boolean, map: MapType, terrain: T
 
 // ── What stands round it ────────────────────────────────────────────────────
 
-type Put = (shape: Piece['shape'], size: V3, at: V3, color: string, rot?: V3, firm?: boolean) => void;
-interface Works { put: Put; rnd: () => number; R: number; big: boolean; pick: (l: string[]) => string; round: (n: number, r: number, each: (a: number, i: number, x: number, z: number, yaw: number) => void, shift?: number) => void }
+type Put = (shape: Piece['shape'], size: V3, at: V3, color: string, rot?: V3, firm?: boolean, skin?: boolean) => void;
+export interface Works { put: Put; rnd: () => number; R: number; big: boolean; pick: (l: string[]) => string; round: (n: number, r: number, each: (a: number, i: number, x: number, z: number, yaw: number) => void, shift?: number) => void }
 
 const sacks = (w: Works, tones: string[], rows: number, from = 0, r = w.R) => {
     for (let k = 0; k < rows; k++) w.round(Math.round(r * 2.2 / 5.1) - (k % 2), r - k * 0.25, (a, i, x, z, yaw) => w.put('bag', [5.6, 2.9, 3.7], [x, from + 1.2 + k * 2.25, z], w.pick(tones), [0, yaw + (w.rnd() - 0.5) * 0.16, (w.rnd() - 0.5) * 0.08]));
@@ -124,9 +126,10 @@ const STYLE: Record<MapType, { pole: string; foot: string; build: (w: Works) => 
         box(w, r * 0.9, r * 0.3, -0.6, '#d5d9df', '#8d939b'); w.put('box', [3, 2.4, 2], [r * 0.9, 4.2, r * 0.3], '#c9cdd4', [0, -0.6, 0]); w.put('log', [0.22, 12, 0.22], [r * 0.9, 10, r * 0.3], '#70767e');
     } },
 };
-const raise = (map: MapType, big: boolean, wet: boolean, rnd: () => number): Piece[] => {
+const BESIDE: V3 = [-13.5, 0, 4]; // where the pole of a mine stands
+const raise = (map: MapType, big: boolean, wet: boolean, dig: boolean, rnd: () => number): Piece[] => {
     const list: Piece[] = [], up = wet ? 4 : 0, gap = big ? 0.42 : 0.5;
-    const put: Put = (shape, size, [x, y, z], color, rot = [0, 0, 0], firm) => { list.push({ shape, size, at: [x, y + up, z], rot, color, firm }); };
+    const put: Put = (shape, size, [x, y, z], color, rot = [0, 0, 0], firm, skin) => { list.push({ shape, size, at: [x, y + up, z], rot, color, firm, skin }); };
     const w: Works = { put, rnd, big, R: big ? 13 : 9.6, pick: l => l[Math.floor(rnd() * l.length)],
         // Two half rings: one gets in from the west and from the east
         round: (n, r, each) => { for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const a = s * (gap + (i + 0.5) / n * (Math.PI - 2 * gap)); each(a, i, Math.cos(a) * r, Math.sin(a) * r, -(a + Math.PI / 2)); } } };
@@ -135,8 +138,9 @@ const raise = (map: MapType, big: boolean, wet: boolean, rnd: () => number): Pie
         for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.3; list.push({ shape: 'log', size: [2, 13, 2], at: [Math.cos(a) * (r - 2), -2.5, Math.sin(a) * (r - 2)], rot: [0, 0, 0], color: hot ? '#2f2827' : '#5f4630', firm: true }); }
         for (let i = 0; i < 9; i++) { const z = (i - 4) * r * 2 / 9; list.push({ shape: 'box', size: [Math.sqrt(Math.max(9, r * r - z * z)) * 2, 1, r * 2 / 9 - 0.3], at: [0, 3.6, z], rot: [0, 0, 0], color: w.pick(hot ? ['#4a423e', '#3f3835', '#544b46'] : ['#8a6a45', '#7c5e3c', '#94744d']), firm: true }); }
     }
-    put('box', [4.4, 1.8, 4.4], [0, 0.9, 0], STYLE[map].foot, [0, 0.4, 0], true); put('box', [3, 1.4, 3], [0, 2.3, 0], STYLE[map].foot, [0, 0.4, 0], true);
-    STYLE[map].build(w);
+    const [fx, , fz] = dig ? BESIDE : [0, 0, 0];
+    put('box', [4.4, 1.8, 4.4], [fx, 0.9, fz], STYLE[map].foot, [0, 0.4, 0], true); put('box', [3, 1.4, 3], [fx, 2.3, fz], STYLE[map].foot, [0, 0.4, 0], true);
+    if (dig) mine(map, w); else STYLE[map].build(w);
     return list;
 };
 
@@ -144,37 +148,38 @@ const raise = (map: MapType, big: boolean, wet: boolean, rnd: () => number): Pie
 
 const HIGH = 58, POLE = new Kit().post(0.52, 0.86, HIGH, '#ffffff', [0, HIGH / 2, 0], 9).ball(1.5, '#ffd873', [0, HIGH + 1, 0]).box(0.16, HIGH - 8, 0.16, '#d8d4c8', [1.15, HIGH / 2 + 2, 0]).box(0.16, HIGH - 8, 0.16, '#d8d4c8', [0.9, HIGH / 2 + 2, 0.7]).box(1, 2.2, 0.8, '#55524c', [0.9, 6, 0.2]).done();
 const PULLS = 7, SEGS = 40, SMALL = 0.8;
-const SHAPES = ['box', 'log', 'bag'] as const;
-interface Site { cap: CapturePoint; spot: Spot; big: boolean; y: number; bits: Bit[]; s: number; sign: Team; torn: number; calm: number; px: number; pz: number; vx: number; vz: number; bx: number; bz: number; up: number; busy: boolean; dial: number; fight: number }
+const SHAPES = ['box', 'log', 'bag', 'stone'] as const;
+export interface Site { cap: CapturePoint; spot: Spot; big: boolean; mine: boolean; foe: boolean; y: number; bits: Bit[]; s: number; sign: Team; torn: number; calm: number; px: number; pz: number; vx: number; vz: number; bx: number; bz: number; up: number; busy: boolean; dial: number; fight: number }
 let kept: { key: string; list: Site[] } | null = null; // a switch of the effects builds the scene anew, and what lies about goes on lying there
 const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color(), D = new THREE.Color();
 const LAID = new Set([UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.NAPALM]); // nobody the rules would ask
 
-export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapType, ground, paint }: {
-    caps: CapturePoint[]; big?: CapturePoint; max: number; terrain: TerrainObject[]; avoid: { x: number; y: number; r: number }[]; units: Unit[]; particles: Particle[]; mapType: MapType; ground: (x: number, z: number) => number; paint: (team: Team) => string;
+export const Flags = ({ caps, big, mines, max, terrain, avoid, units, particles, mapType, ground, paint }: {
+    caps: CapturePoint[]; big?: CapturePoint; mines: CapturePoint[]; max: number; terrain: TerrainObject[]; avoid: { x: number; y: number; r: number }[]; units: Unit[]; particles: Particle[]; mapType: MapType; ground: (x: number, z: number) => number; paint: (team: Team) => string;
 }) => {
     const live = useRef({ units, particles, paint }); live.current = { units, particles, paint };
-    const mesh = { box: useRef<THREE.InstancedMesh>(null!), log: useRef<THREE.InstancedMesh>(null!), bag: useRef<THREE.InstancedMesh>(null!) }, poles = useRef<THREE.InstancedMesh>(null!), cloth = useRef<THREE.InstancedMesh>(null!);
+    const tread = useRef(9);
+    const mesh = { box: useRef<THREE.InstancedMesh>(null!), log: useRef<THREE.InstancedMesh>(null!), bag: useRef<THREE.InstancedMesh>(null!), stone: useRef<THREE.InstancedMesh>(null!) }, poles = useRef<THREE.InstancedMesh>(null!), cloth = useRef<THREE.InstancedMesh>(null!);
     const blasts = useRef(new Blasts()).current, stiff = mapType === MapType.MOON, n = caps.length;
     // A new list with every picture, mostly of the same flags
     const same = useRef(caps); if (same.current.length !== n || caps.some((c, i) => c !== same.current[i])) same.current = caps;
     caps = same.current;
     const key = mapType + siteOf(terrain) + caps.map(c => c.x + ',' + c.y).join();
     const made = useMemo(() => {
-        const at = { box: 0, log: 0, bag: 0 } as Record<Piece['shape'], number>;
+        const at = { box: 0, log: 0, bag: 0, stone: 0 } as Record<Piece['shape'], number>;
         const list = kept && kept.key === key && kept.list.every((l, i) => l.cap === caps[i]) ? kept.list : caps.map((cap): Site => {
-            const spot = spotOf(cap, cap === big, mapType, terrain, avoid), y = ground(spot.x, spot.z), wet = spot.how === 'water', s = cap.progress / max;
-            const bits = raise(mapType, cap === big, wet, lcg(seedOf(cap))).map(p => { if (!wet) p.at[1] += Math.max(-4, Math.min(4, ground(spot.x + p.at[0], spot.z + p.at[2]) - y)); return bitOf(p, at[p.shape]++); });
-            return { cap, spot, big: cap === big, y, bits, s, sign: s < 0 ? Team.EAST : Team.WEST, torn: 0, calm: 99, px: 0, pz: 0, vx: 0, vz: 0, bx: 0, bz: 0, up: wet ? 4 : 0, busy: true, dial: 9, fight: 0 };
+            const mine = mines.includes(cap), spot = spotOf(cap, cap === big || mine, mapType, terrain, avoid), y = ground(spot.x, spot.z), wet = spot.how === 'water', s = cap.progress / max;
+            const bits = raise(mapType, cap === big, wet, mine, lcg(seedOf(cap))).map(p => { if (!wet) p.at[1] += Math.max(-4, Math.min(4, ground(spot.x + p.at[0], spot.z + p.at[2]) - y)); return bitOf(p, at[p.shape]++); });
+            return { cap, spot, big: cap === big, mine, foe: false, y, bits, s, sign: s < 0 ? Team.EAST : Team.WEST, torn: 0, calm: 99, px: 0, pz: 0, vx: 0, vz: 0, bx: 0, bz: 0, up: wet ? 4 : 0, busy: true, dial: 9, fight: 0 };
         });
         kept = { key, list };
         for (const l of list) for (const o of l.bits) at[o.p.shape] = Math.max(at[o.p.shape], o.i + 1);
         // All the dials in one: whose turn it is, and how far he has got
         const dial = new THREE.BufferGeometry(), pos = new Float32Array(Math.max(1, n) * SEGS * 12), idx: number[] = [];
-        list.forEach((l, i) => { const r = l.big ? 20 : 15; for (let k = 0; k < SEGS; k++) { const v = (i * SEGS + k) * 4; [[0, r], [0, r + (l.big ? 5 : 4)], [1, r], [1, r + (l.big ? 5 : 4)]].forEach(([e, d], j) => { const a = -Math.PI / 2 - (k + e) / SEGS * Math.PI * 2, x = l.spot.x + Math.cos(a) * d, z = l.spot.z + Math.sin(a) * d; pos.set([x, ground(x, z) + 0.45, z], (v + j) * 3); }); idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); } });
+        list.forEach((l, i) => { const r = l.mine ? 23 : l.big ? 20 : 15; for (let k = 0; k < SEGS; k++) { const v = (i * SEGS + k) * 4; [[0, r], [0, r + (l.big ? 5 : 4)], [1, r], [1, r + (l.big ? 5 : 4)]].forEach(([e, d], j) => { const a = -Math.PI / 2 - (k + e) / SEGS * Math.PI * 2, x = l.spot.x + Math.cos(a) * d, z = l.spot.z + Math.sin(a) * d; pos.set([x, ground(x, z) + 0.45, z], (v + j) * 3); }); idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); } });
         dial.setAttribute('position', new THREE.BufferAttribute(pos, 3)); dial.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Math.max(1, n) * SEGS * 16), 4)); dial.setIndex(idx);
         for (const l of list) { l.dial = 9; l.busy = true; }
-        return { list, at, dial, cloth: clothGeometry(1, Math.max(1, n)) };
+        return { list, pits: list.filter(l => l.mine), at, dial, cloth: clothGeometry(1, Math.max(1, n)) };
     }, [key, caps, max]); // eslint-disable-line react-hooks/exhaustive-deps
     const wave = useMemo(() => clothMaterial(stiff), [stiff]);
     useEffect(() => () => { made.dial.dispose(); made.cloth.dispose(); }, [made]);
@@ -187,6 +192,8 @@ export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapTyp
     useFrame((_, delta) => {
         const dt = Math.min(0.05, delta), g = stiff ? 14 : 78, { units, particles, paint } = live.current, leave = (l: Site, o: Bit, dx: number, dz: number, hard: number) => { if (o.p.firm || o.mode !== HOME && o.mode !== COMING) return; hurl(o, dx, dz, hard * (stiff ? 0.5 : 1)); l.busy = true; };
         steer(delta);
+        // Where people come and go nothing stands up
+        if ((tread.current += dt) > 2.5) { tread.current = 0; for (const l of made.list) stamp(l.spot.x, l.spot.z, l.mine ? 21 : l.big ? 17 : 13, 1, 0, 0, 1); }
         blasts.hear(particles, dt, b => {
             for (const l of made.list) {
                 const dx = l.spot.x - b.x, dz = l.spot.z - b.y, d = Math.hypot(dx, dz), near = 1 - d / (b.r * 1.3 + 26);
@@ -202,17 +209,18 @@ export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapTyp
             for (const l of made.list) {
                 const dx = l.spot.x - u.position.x, dz = l.spot.z - u.position.y; if (Math.abs(dx) > 34 || Math.abs(dz) > 34 || l.up) continue;
                 const half = Math.max(8, Math.min(u.width, u.height) * 0.55), d = Math.hypot(dx, dz);
-                for (const o of l.bits) if (Math.hypot(dx + o.p.at[0], dz + o.p.at[2]) < half) leave(l, o, dx + o.p.at[0], dz + o.p.at[2], 0.28);
+                for (const o of l.bits) if (o.p.at[1] < 16 && Math.hypot(dx + o.p.at[0], dz + o.p.at[2]) < half) leave(l, o, dx + o.p.at[0], dz + o.p.at[2], 0.28);
                 l.calm = Math.min(l.calm, 4);
                 if (d < half) { const k = 0.3 * (1 - d / half); l.bx += (dx / (d + 0.1) * k - l.bx) * Math.min(1, dt * 6); l.bz += (dz / (d + 0.1) * k - l.bz) * Math.min(1, dt * 6); }
             }
         }
         made.list.forEach((l, i) => {
-            const { cap, spot, bits } = l, k = l.big ? 1 : SMALL;
+            const { cap, spot, bits } = l, k = l.big ? 1 : SMALL, mx = spot.x + (l.mine ? BESIDE[0] : 0), mz = spot.z + (l.mine ? BESIDE[2] : 0);
             let west = false, east = false;
             for (const u of units) if (!u.boarded && (u.position.x - cap.x) ** 2 + (u.position.y - cap.y) ** 2 < cap.radius ** 2 && !(UNIT_CONFIG[u.type] as { isFlying?: boolean }).isFlying && !LAID.has(u.type)) { if (u.team === Team.WEST) west = true; else east = true; }
             const both = west && east;
-            l.calm += Math.min(0.25, delta); if (cap.owner === Team.WEST ? east : west) l.calm = Math.min(l.calm, 5); // nobody stacks bags with the enemy among them
+            l.foe = cap.owner === Team.WEST ? east : west;
+            l.calm += Math.min(0.25, delta); if (l.foe) l.calm = Math.min(l.calm, 5); // nobody stacks bags with the enemy among them
             // The flag: as far up as the place has been won
             const to = cap.progress / max; l.s += Math.max(-dt * 1.1, Math.min(dt * 1.1, to - l.s));
             const now = l.s < 0 ? Team.EAST : Team.WEST, far = Math.min(1, Math.abs(l.s));
@@ -223,8 +231,8 @@ export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapTyp
             const bent = Math.hypot(l.bx, l.bz); if (bent > 0.32) { l.bx *= 0.32 / bent; l.bz *= 0.32 / bent; }
             l.vx += ((l.bx - l.px) * 95 - l.vx * 3.2) * dt; l.vz += ((l.bz - l.pz) * 95 - l.vz * 3.2) * dt; l.px += l.vx * dt; l.pz += l.vz * dt;
             Q.setFromEuler(E.set(l.pz, 0, -l.px)); const foot = l.y + l.up + 2;
-            poles.current.setMatrixAt(i, M.compose(P.set(spot.x, foot, spot.z), Q, S.setScalar(k)));
-            P.set(0.7, (11 + (HIGH - 16.5) * high) * k, 0).applyQuaternion(Q).add(S.set(spot.x, foot, spot.z));
+            poles.current.setMatrixAt(i, M.compose(P.set(mx, foot, mz), Q, S.setScalar(k)));
+            P.set(0.7, (11 + (HIGH - 16.5) * high) * k, 0).applyQuaternion(Q).add(S.set(mx, foot, mz));
             cloth.current.setMatrixAt(i, M.compose(P, Q.multiply(downwind(Q2, stiff)), S.setScalar(k * Math.min(1, far * 14))));
             cloth.current.setColorAt(i, C.set(paint(l.sign))); ragged(made.cloth, i, l.torn, l.sign);
             // The dial
@@ -237,7 +245,7 @@ export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapTyp
                 col.needsUpdate = true;
             }
             // What lies about, and who stacks it up again
-            if (cap.owner && l.calm > 7) { let wait = 0; for (const o of bits) if (o.mode === LIES || o.mode === GONE) { recall(o, 0.15 * wait++); l.busy = true; } }
+            if (cap.owner && l.calm > 7) { let wait = 0; for (const o of bits) if (o.mode === LIES || o.mode === GONE) { recall(o, (l.mine ? 0.09 : 0.15) * wait++); l.busy = true; } }
             if (!l.busy) return;
             l.busy = false;
             for (const o of bits) {
@@ -256,6 +264,7 @@ export const Flags = ({ caps, big, max, terrain, avoid, units, particles, mapTyp
         </instancedMesh>)}
         <instancedMesh key={'p' + key} name="poles" ref={poles} args={[POLE, undefined as any, Math.max(1, n)]} count={n} frustumCulled={false} raycast={() => {}} castShadow customDepthMaterial={DEPTH.tinted} dispose={null}><meshStandardMaterial vertexColors roughness={0.6} /></instancedMesh>
         <instancedMesh key={'c' + key} name="cloth" ref={cloth} args={[made.cloth, wave, Math.max(1, n)]} count={n} frustumCulled={false} raycast={() => {}} castShadow customDepthMaterial={DEPTH.tinted} dispose={null} />
+        <Machinery list={made.pits} mapType={mapType} ground={ground} />
         <mesh name="dial" geometry={made.dial} raycast={() => {}} renderOrder={1} visible={n > 0}><meshBasicMaterial vertexColors transparent depthWrite={false} toneMapped={false} onBeforeCompile={cutByPits} /></mesh>
     </group>;
 };

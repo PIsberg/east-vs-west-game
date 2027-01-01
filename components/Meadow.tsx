@@ -36,7 +36,7 @@ wipe();
 export const treadAt = (x: number, y: number) => { const i = (Math.floor(y / CELL) * W + Math.floor(x / CELL)) * 4; return { flat: marks[i + 2] / 255, burnt: marks[i + 3] / 255, x: marks[i] / 127.5 - 1, y: marks[i + 1] / 127.5 - 1 }; };
 
 /** Presses the ground down, or burns it, in a round spot. The outermost cells stay clean: beyond them the land is untouched */
-const stamp = (x: number, y: number, r: number, flat: number, burnt: number, dx: number, dy: number, away = false) => {
+export const stamp = (x: number, y: number, r: number, flat: number, burnt: number, dx: number, dy: number, away = false) => {
     for (let j = Math.max(1, Math.floor((y - r) / CELL)); j <= Math.min(H - 2, Math.floor((y + r) / CELL)); j++) for (let i = Math.max(1, Math.floor((x - r) / CELL)); i <= Math.min(W - 2, Math.floor((x + r) / CELL)); i++) {
         const ox = (i + 0.5) * CELL - x, oy = (j + 0.5) * CELL - y, d = Math.hypot(ox, oy);
         if (d > r + 1) continue;
