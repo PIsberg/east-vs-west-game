@@ -8652,7 +8652,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Test hook: as on the first day: nothing upgraded, and Air Command ready. `only` the latter
         stock: (only = false) => { if (lockstep) return; if (!only) upgradesRef.current = { [Team.WEST]: {}, [Team.EAST]: {} }; airOpsRef.current = { [Team.WEST]: 0, [Team.EAST]: 0 }; },
         // Test hook: what is in the air, read now
-        rounds: () => projectilesRef.current.map(p => ({ team: p.team, type: p.sourceType, damage: p.damage })),
+        rounds: () => [...projectilesRef.current.map(p => ({ team: p.team, type: p.sourceType, damage: p.damage })), ...missilesRef.current.map(m => ({ team: m.team, type: 'bomb', damage: m.customDamage ?? UNIT_CONFIG[UnitType.MISSILE_STRIKE].damage }))],
         // Test hook: smoke and beams, read now
         clouds: () => [...smokesRef.current, ...lasersRef.current].map(s => ({ team: s.team, x: s.x, y: s.y, life: s.life, radius: s.radius })),
         // Test hooks: the levels, and the next step for a kind, at its price
