@@ -1,5 +1,9 @@
 # Changelog
 
+## Online (January 2027)
+
+- **Fixed: online battles felt sped up.** A battle slows down with the machine it runs on, so that it is slow and not jerky. Online it did not: on a machine that draws 30 pictures a second it ran nearly twice as fast as the same battle at home, and at 15 more than three times. Now it counts pictures online too. The slower of the two machines sets the pace for both, but never below half speed.
+
 ## Ground worth fighting over (December 2026)
 
 - **Trees that take part.** They were three green cones or a green ball on a stick. Now there are oaks, birches and spruces in the Countryside, palms on the Archipelago, spruces under snow and bare birches in Winter, and dead snags on the Volcano, each with limbs and leaves. They lean in the wind, the same wind that carries the fire. A shell beside one whips it aside and shakes leaves out of it, and so does a helicopter overhead. A tank pushes a tree over in the direction it drives, and a stump stays for the rest of the battle. Fire climbs from the root to the crown, eats the leaves and leaves the limbs, which glow for a while. The woods behind the field are made of the same trees.

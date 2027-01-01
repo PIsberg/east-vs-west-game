@@ -97,6 +97,7 @@ import {
   AIR_OPS_COOLDOWN_TICKS,
   AIR_OPS_NUKE_TICKS,
   FAST_FRAME_MS,
+  ONLINE_MIN_PACE,
   GAME_TEMPO,
   SIM_MS_PER_TICK,
   AVOID_LOOKAHEAD,
@@ -8677,10 +8678,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Game Loop - Stable Identity
   const lastFrameTimeRef = useRef(0);
   const lastRafRef = useRef(0);
+  const lastPictureRef = useRef(0); // when the browser last asked for a picture, by the same clock as the timer below
   const tempoCarryRef = useRef(0); // fractional ticks carried between frames
   // One frame of simulation — shared by the rAF loop and the hidden-tab
   // driver below, so backgrounding can't fork the pacing logic in two.
-  const runFrame = useCallback((frameAt: number) => {
+  const runFrame = useCallback((frameAt: number, screen = true) => {
     try {
       if (heldRef.current) {
         // Terrain and units reach the scene through React renders, which the
@@ -8688,15 +8690,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // shaders are compiled before the player deploys onto it.
         if (heldFramesRef.current++ % 30 === 0) setFrame(f => f + 1);
       } else if (!speedRef.current.paused) {
-        // Spectator/balance mode AND online lockstep: catch up on wall-clock
-        // time so low frame rates (headless, throttled hidden tab) still
-        // simulate at full speed — online the lockstep gate below bounds the
-        // catch-up to confirmed ticks, so pacing stays agreed. Normal local
-        // play stays frame-locked (speed × GAME_TEMPO ticks per rAF), so a slow
-        // machine gets a slow battle and not a jerky one. That is counted in
-        // frames of a 60 Hz screen: a faster one gets the same battle in more,
-        // smaller steps. It used to get a tick and a quarter per frame all the
-        // same, which on 144 Hz made a war at 2.4 times the pace and the cost.
+        // A battle counts frames (speed × GAME_TEMPO ticks per rAF), so a slow
+        // machine gets a slow battle and not a jerky one. Frames of a 60 Hz
+        // screen, that is: a faster one gets the same battle in more, smaller
+        // steps. It used to get a tick and a quarter per frame all the same,
+        // which on 144 Hz made a war at 2.4 times the pace and the cost.
+        // Online counts frames as well: the lockstep gate below makes the
+        // faster machine wait for the slower one, which so sets the pace for
+        // both, down to ONLINE_MIN_PACE. (Until January 2027 online went by the
+        // clock, and a machine that drew 30 pictures a second played it nearly
+        // twice as fast as the same battle at home.)
+        // By the clock go the spectator/balance mode, and online a tab in the
+        // background, which gets no frames.
         // GAME_TEMPO is fractional, so leftover fractions accumulate across
         // frames — at 1.25 that's five ticks every four frames, not a lost
         // quarter-tick.
@@ -8709,7 +8714,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const elapsed = lastFrameTimeRef.current ? now - lastFrameTimeRef.current : 16.7;
           lastFrameTimeRef.current = now;
           // No floor of one tick a frame: a 144 Hz screen would run ahead of the clock
-          ticksF = Math.min(240, (elapsed / 16.7) * speedRef.current.speed * GAME_TEMPO);
+          const byClock = Math.min(240, (elapsed / 16.7) * speedRef.current.speed * GAME_TEMPO);
+          ticksF = lockstepRef.current && screen ? Math.max(ticksF, byClock * ONLINE_MIN_PACE) : byClock;
         }
         tempoCarryRef.current += ticksF;
         let ticks = Math.floor(tempoCarryRef.current);
@@ -8735,6 +8741,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // @lat: [[lat.md/game-loop#Game loop#The tick loop]]
   const tick = useCallback((frameAt: number) => {
     if (!gameOverRef.current) {
+      lastPictureRef.current = performance.now();
       runFrame(frameAt);
       requestRef.current = requestAnimationFrame(tick);
     }
@@ -8747,10 +8754,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   // Timer backstop, ONLINE ONLY: rAF stops in a backgrounded tab, which
   // would freeze this sim and stall the peer at the confirmation frontier.
-  // The interval runs UNCONDITIONALLY (document.hidden is unreliable in
-  // headless and during occlusion) — double-driving alongside rAF is safe
-  // because online pacing is wall-clock catch-up: each runFrame computes
-  // ticks from real elapsed time, so extra calls just top up to schedule.
+  // It goes by the frames that did not come and not by document.hidden, which
+  // is unreliable in headless and during occlusion, and keeps out of the way
+  // while they do come: on top of them it would speed the battle up.
   // Local play deliberately keeps the old behavior — pausing when you
   // alt-tab is a feature when no one else is waiting on your sim.
   useEffect(() => {
@@ -8760,7 +8766,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // rate. (A real browser clamps background timers to ~1Hz — the match then
     // runs slow-motion rather than freezing, and the peer sees the wait UI.)
     const iv = setInterval(() => {
-      if (!gameOverRef.current) runFrame(performance.now());
+      const now = performance.now();
+      if (!gameOverRef.current && now - lastPictureRef.current > 250) runFrame(now, false);
     }, 100);
     return () => clearInterval(iv);
   }, [lockstep, runFrame]);

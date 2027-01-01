@@ -46,7 +46,7 @@ A new **Online** section on the splash menu alongside the existing mode options:
 - **Input feel**: a small fixed input delay (~100 ms) applies to *both* players' commands equally. Spawning and orders feel "on click" — the delay is below perception for this game's pace (units already take seconds to matter).
 - **Stall handling**: if the opponent's data stops arriving, the sim freezes for both (never runs ahead) behind a "Waiting for opponent…" overlay with a seconds counter.
 - **Pause**: either player may pause; the pause banner names who paused. Either player may resume. (No pause-abuse guard in v1 — this is friendly play.)
-- **Game speed**: the 2× toggle is disabled in online matches (both sims must agree on pacing; v1 keeps it simple).
+- **Game speed**: the 2× toggle is disabled in online matches (both sims must agree on pacing; v1 keeps it simple). The battle runs as fast as the slower of the two machines would play it alone, but never below half speed.
 - **Fog of war**: if enabled by the host, each player sees through their *own* team's eyes, like single-player fog.
 
 ### 4.4 Match end

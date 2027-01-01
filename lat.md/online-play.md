@@ -38,6 +38,10 @@ Its `ticksAllowed(nextTick)` is the gate wired into [[game-loop#The tick
 loop]] — the sim only advances as far as both peers have confirmed. A timer
 backstop covers backgrounded tabs, where `requestAnimationFrame` throttles.
 
+Both peers count frames, as local play does, so an online battle has the pace of a
+local one. The gate makes the faster machine wait, which lets the slower one set the
+pace for both, down to `ONLINE_MIN_PACE`. Covered by smoke84.
+
 ## Session / lobby lifecycle
 
 [[services/online.ts#OnlineSession]] owns the lobby → ready → match → in-match
