@@ -1,5 +1,6 @@
-import { TerrainObject } from '../types';
+import { MapType, TerrainObject } from '../types';
 import { Rail, railX } from '../goldTrain';
+import { channelsOf, type Channel } from './channels';
 
 // The shape of the high ground, in one place. The renderer used to know it
 // twice (a cone mesh here, a plateau formula there), so units floated over the
@@ -67,6 +68,9 @@ export const pitAt = (x: number, z: number): number => {
 export interface Relief {
     key: string;
     rail?: Rail; // the line that is cut through it
+    bank: (x: number, z: number) => number;   // what of it is the river's bank
+    wade: (x: number, z: number) => number;   // how deep one stands in the river there, 0 on land and on a bridge
+    water: (x: number, z: number) => number;  // the same, where it is water and not the sand of a wadi
     bare: (x: number, z: number) => number;   // the ground before anybody shot at it: for what is built once
     land: (x: number, z: number) => number;   // the ground
     height: (x: number, z: number) => number; // what one stands on: the ground, or a bridge over it
@@ -77,13 +81,51 @@ export interface Relief {
 // The railway goes through a hill in a cutting, not over it
 const CUT_FLOOR = 14, CUT_EDGE = 40;
 
-const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief => {
+// ── Banks and shallows ──────────────────────────────────────────────────────
+// A river lies between banks that stand up a little from the land, and whoever is in it stands
+// that much deeper. The water itself is drawn at ground level: what of a man is under it is
+// hidden by the ground the water lies on (River.tsx).
+const BANK_HIGH = 2.4, WADE = { water: 8.6, ice: 8.6, sand: 3.2, dry: 0 };
+/** Where the ice is broken: a stretch of the river each, `open` from 1 down to 0 while it freezes over (River.tsx) */
+export const ICE_OPEN = new Map<string, { x: number; z: number; open: number }>();
+const openAt = (x: number, z: number) => { let k = 0; for (const h of ICE_OPEN.values()) if (Math.abs(h.x - x) < 60) k += h.open * Math.min(1, Math.max(0, (13 - Math.abs(h.z - z)) / 6)); return Math.min(1, k); };
+/** The waterline is no straight edge: how far it moves out at a place. The water's shader does the same sum */
+export const shoreline = (z: number, side: number): number => 2 * Math.sin(z * 0.113 + side * 2.1) + 1.5 * Math.sin(z * 0.047 + side * 5.3);
+/** How much of the bank stands at a distance from the edge of the channel: 0 in the water and out in the field, 1 on top */
+export const bankShape = (d: number): number => d <= -7 || d >= 24 ? 0 : d < 2 ? smooth((d + 7) / 9) : d <= 7 ? 1 : 1 - smooth((d - 7) / 17);
+interface Stream { ch: Channel; kind: keyof typeof WADE; coast: boolean }
+const streamsOf = (terrain: TerrainObject[], map?: MapType): Stream[] => {
+    if (!map || map === MapType.URBAN || map === MapType.VOLCANO || map === MapType.MOON) return [];
+    return channelsOf(terrain).map(ch => ({ ch, kind: map === MapType.WINTER ? 'ice' : !terrain.some(t => t.type === 'river' && Math.abs(t.x - ch.xAt(t.y)) < 5) ? 'dry' : map === MapType.DESERT ? 'sand' : 'water', coast: map === MapType.ARCHIPELAGO }));
+};
+
+const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined, streams: Stream[], bridges: TerrainObject[]): Relief => {
     const shapes: HillShape[] = hills.map(h => {
         const p = Math.abs(Math.sin(h.x * 12.9898 + h.y * 78.233) * 43758.5453) % (Math.PI * 2);
         return { x: h.x, z: h.y, r: h.size, c2: Math.cos(p), s2: Math.sin(p), c3: Math.cos(p * 2.3), s3: Math.sin(p * 2.3), ph: p };
     });
-    const bare = (x: number, z: number) => {
+    const bank = (x: number, z: number) => {
         let top = 0;
+        for (const { ch, coast } of streams) {
+            const off = x - ch.xAt(z), side = off < 0 ? -1 : 1, d = Math.abs(off) - ch.width / 2; if (d > 28 || d < -11) continue;
+            let k = bankShape(d + shoreline(z, side)) * (0.68 + 0.32 * Math.sin(z * 0.031 + side * 1.4)); if (!k) continue;
+            // Level where a road or the railway goes through it, and flat where the strait meets the sea
+            for (const b of bridges) { const far = Math.abs(z - b.y) - (b.height || 40) / 2; if (far < 20 && Math.abs(x - b.x) < (b.width || 85)) k *= far <= 3 ? 0 : smooth((far - 3) / 17); }
+            if (rail) { const r = Math.abs(railX(rail, z) - x); if (r < 20) k *= r <= 10 ? 0 : smooth((r - 10) / 10); }
+            if (coast) k *= 0.7 * smooth(Math.min(1, Math.max(0, Math.min(z + 14, 504 - z) / 26)));
+            top = Math.max(top, BANK_HIGH * k);
+        }
+        return top;
+    };
+    const wade = (x: number, z: number) => {
+        for (const { ch, kind } of streams) {
+            const off = x - ch.xAt(z), d = Math.abs(off) - ch.width / 2 + shoreline(z, off < 0 ? -1 : 1);
+            if (d < -1 && WADE[kind]) return (kind === 'ice' && !ICE_OPEN.size) || deckAt(x, z) > 0.05 ? 0 : WADE[kind] * smooth(Math.min(1, (-1 - d) / 14)) * (kind === 'ice' ? openAt(x, z) : 1);
+        }
+        return 0;
+    };
+    const bare = (x: number, z: number) => {
+        let top = streams.length ? bank(x, z) : 0;
         for (const h of shapes) {
             const dx = x - h.x, dz = z - h.z, reach = h.r * 1.1;
             if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
@@ -106,6 +148,9 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
     return {
         key,
         rail,
+        bank,
+        wade,
+        water: (x, z) => streams[0]?.kind === 'sand' ? 0 : wade(x, z),
         bare,
         land,
         height,
@@ -122,14 +167,15 @@ const buildRelief = (key: string, hills: TerrainObject[], rail?: Rail): Relief =
 // burns out, but the hills in it never change, so the same Relief object is
 // handed back for as long as the hills are the same ones.
 const BY_ARRAY = new WeakMap<TerrainObject[], Relief>();
-let last: Relief = buildRelief('', []);
-export const reliefOf = (terrain: TerrainObject[]): Relief => {
+let last: Relief = buildRelief('', [], undefined, [], []);
+export const reliefOf = (terrain: TerrainObject[], map?: MapType): Relief => {
     let r = BY_ARRAY.get(terrain);
     if (r) return r;
     const hills = terrain.filter(t => t.type === 'hill');
     const rail = terrain.find(t => t.type === 'rail')?.rail;
-    const key = hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|') + (rail ? `/${rail.x.toFixed(1)},${rail.swing}` : '');
-    if (key !== last.key) last = buildRelief(key, hills, rail);
+    const streams = streamsOf(terrain, map), bridges = terrain.filter(t => t.type === 'bridge');
+    const key = streams.map(s => `${s.kind}${s.ch.xAt(200).toFixed(1)}`).join() + bridges.map(b => Math.round(b.y)).join() + hills.map(h => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.size.toFixed(1)}`).join('|') + (rail ? `/${rail.x.toFixed(1)},${rail.swing}` : '');
+    if (key !== last.key) last = buildRelief(key, hills, rail, streams, bridges);
     r = last;
     // An array that is still being filled must not pin an empty answer
     if (terrain.length) BY_ARRAY.set(terrain, r);

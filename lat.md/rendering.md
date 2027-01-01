@@ -155,6 +155,16 @@ The land's shader leaves the hole out by a small map of the field (`uPits`), and
 everything else that lies flat. Men kneel in it, hulls dip and climb, rain fills it, and what
 was thrown out lies about. What stands beside it keeps its footing. smoke75 looks into one.
 
+## The river
+
+Men wade through it, and what falls into it makes a splash instead of a fire.
+
+`wade` in `utils/relief.ts` says how deep a man stands at a place, and the ground under the
+water hides his legs. `components/Water.tsx` draws the water, one ribbon whose shader knows how
+far it is to the bank, and the rings and drops, two draw calls for all of them. The banks and
+the ice are in `components/River.tsx`. Where the water ends is worked out by the land and by
+the shader, each for itself; smoke76 compares them in the picture.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

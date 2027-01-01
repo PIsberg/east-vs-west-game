@@ -33,7 +33,8 @@ hill rule stays "within `size` of the centre".
 
 `Country` in `components/Landscape.tsx` builds the land outside the playfield
 once per map. Rivers run through it because `channelsOf` in
-`components/River.tsx` continues the engine's segments past both ends.
+`utils/channels.ts` continues the engine's segments past both ends. What runs in
+them: [[rendering#The river]].
 
 ## Occupiable buildings
 

@@ -11,6 +11,7 @@ import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y,
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, statueOf, trooper, UNIFORM, type Ground, type Role } from './soldier';
+import { Spray } from './Water';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { lcg } from './groundTexture';
@@ -544,11 +545,16 @@ const groundAt = (x: number, z: number) => RELIEF.land(x, z); // without the bri
 const reachOf = (u: Unit) => Math.min(17, u.width * 0.36);
 const standsAt = (u: Unit, x = u.position.x, z = u.position.y) => {
     if (u.type === UnitType.GUNBOAT) return groundAt(x, z);
-    const y = lift(x, z); if (!PITS.length || getMoveClass(u.type) === 'foot') return y;
+    const y = lift(x, z);
+    // On foot he goes into the river up to his hips, and into the sand of a wadi over his ankles
+    if (getMoveClass(u.type) === 'foot') return ROLE_OF[u.type] ? y - RELIEF.wade(x, z) : y;
+    if (!PITS.length) return y;
     const e = reachOf(u); return Math.max(y, (lift(x + e, z) + lift(x - e, z) + lift(x, z + e) + lift(x, z - e)) / 4);
 };
 const UP = new THREE.Vector3(0, 1, 0);
 const MOVE_CLASS_LEANS = new Set(['wheeled', 'tracked']);
+// A shell that goes off in the river is water, not fire (Water.tsx); a bomb is both
+const douse = (p: Particle) => (p.alt ?? 8) < 14 && RELIEF.water(p.position.x, p.position.y) > 2 ? THREE.MathUtils.clamp((p.size - 16) / 40, 0, 0.5) : 1;
 const TMP_NORMAL = new THREE.Vector3();
 const TMP_TILT = new THREE.Quaternion();
 const TMP_YAW = new THREE.Quaternion();
@@ -798,9 +804,6 @@ const GROUND_OF: Record<MapType, Ground> = {
     [MapType.COUNTRYSIDE]: 'green', [MapType.ARCHIPELAGO]: 'green', [MapType.URBAN]: 'city', [MapType.DESERT]: 'sand', [MapType.WINTER]: 'snow', [MapType.VOLCANO]: 'ash', [MapType.MOON]: 'vac',
 };
 let GROUND: Ground = 'green';
-// The water of the map on show, for who lies down in it
-let WATERS: TerrainObject[] = [], watered: TerrainObject[] | null = null;
-const wadesAt = (x: number, y: number) => WATERS.some(r => Math.abs(y - r.y) < 12 && Math.abs(x - r.x) < (r.width ?? 60) / 2);
 const THROW_MS = 950;     // sim ms a grenade takes him
 // How high up the gun of a man on foot is right now: his rounds leave from there
 const MUZZLE_ALT = new Map<string, number>(), MUZZLE_OUT = new Map<string, number>();
@@ -830,7 +833,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     }, [obj, man]);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
-    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, rolls: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
+    const s = useRef({ wet: 0, bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, rolls: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
     useFrame((_, dt) => {
         const m = s.current, was = m.going, gone = SIM_NOW - m.now;
         if (gone > 0) { // where he got to in the last third of a second, in px a tick
@@ -847,14 +850,15 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         // A paratrooper who has somewhere to go comes down over his shoulder
         const drop = role === 'paratrooper' ? SIM_NOW - (unit.spawnTime ?? 0) - DROP_MS : 1e9;
         if (drop < 0) m.rolls = false; else if (drop < ROLL * 500 && m.going) m.rolls = true;
+        const wet = RELIEF.wade(unit.position.x, unit.position.y); // up to where he stands in the river
         const shooting = isShooting(unit), ducks = (unit.suppressedUntil ?? 0) > SIM_NOW || !!unit.escort;
         const clip = man.pick({
             going: m.going, slow: c < 0.36, shooting, ducks, task: unit.task, drop, rolls: m.rolls, still: SIM_NOW - m.since,
             charging: (unit.abilityUntil ?? 0) > SIM_NOW / SIM_MS_PER_TICK,
             backwards: m.going && isPointing(unit) && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3,
             throwing: SIM_NOW - (unit.threwAt ?? -1e9) < THROW_MS,
-            low: ducks && !(unit.escort && shooting) || unit.orders === 'hold' || !!unit.isEntrenched || !!unit.isInCover || (luck < 0.7 && SIM_NOW - m.since > REST_MS + luck * 1500),
-            upright: !!unit.byHand || wadesAt(unit.position.x, unit.position.y),
+            low: wet < 4 && (ducks && !(unit.escort && shooting) || unit.orders === 'hold' || !!unit.isEntrenched || !!unit.isInCover || (luck < 0.7 && SIM_NOW - m.since > REST_MS + luck * 1500)),
+            upright: !!unit.byHand || wet > 1.2, wades: wet > 4,
         });
         const now = actions[clip], once = man.once.has(clip);
         if (now && (now !== m.act || (clip !== 'Throw' && !once && !now.isRunning()))) { // React's strict mode stops them once behind our back
@@ -873,6 +877,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             if (glint.current) place(glint.current, man.glass[clip]);
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
+        if (wet || m.wet) { MUZZLE_ALT.set(unit.id, man.muzzle[m.clip][1] * scale - wet); m.wet = wet; }
         if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, drop < 1e4 ? drop / 1000 : (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
         if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
         if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
@@ -1684,7 +1689,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM) {
                 const s = u.width * 0.5 + 4;
                 // In a hole the ring lies on what the ground is like where it is, not in the middle
-                const rim = PITS.length && !cfg.isFlying ? Math.max(groundY, (lift(ux + s, uz) + lift(ux - s, uz)) / 2, (lift(ux, uz + s) + lift(ux, uz - s)) / 2) : groundY;
+                const rim = groundY < 0 && !PITS.length ? lift(ux, uz) : PITS.length && !cfg.isFlying ? Math.max(groundY, (lift(ux + s, uz) + lift(ux - s, uz)) / 2, (lift(ux, uz + s) + lift(ux, uz - s)) / 2) : groundY;
                 dummy.position.set(ux, rim + 0.5, uz);
                 if (u.type === UnitType.GUNBOAT) dummy.quaternion.identity(); else dummy.quaternion.copy(seat(ux, uz));
                 dummy.scale.set(s, 1, s);
@@ -2088,7 +2093,7 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
     });
     const scale = TROOPER_SCALE(p.fallen!.type);
     return (
-        <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]} rotation={[0, Math.PI / 2 - (flat ? was!.face : p.rot ?? 0), 0]}>
+        <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y) - Math.min(2.6, RELIEF.wade(p.position.x, p.position.y)), p.position.y]} rotation={[0, Math.PI / 2 - (flat ? was!.face : p.rot ?? 0), 0]}>
             <group ref={tumble}>
                 <group ref={rig} scale={scale}><primitive object={obj} /></group>
             </group>
@@ -2927,11 +2932,10 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     CB_MODE = cb;
     AIRLESS = airless(mapType);
     GROUND = GROUND_OF[mapType];
-    if (terrain !== watered) { watered = terrain; WATERS = terrain.filter(t => t.type === 'river' && !t.frozen); }
     setPlainLand(fx === 'low');
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
     if (simNow !== undefined) SIM_NOW = simNow;
-    RELIEF = reliefOf(terrain);
+    RELIEF = reliefOf(terrain, mapType);
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
     dig(terrain, mapType, [...posts([capture, ...(flanks ?? [])], 11), ...posts(mines, 20), ...posts(banners?.map(b => b.home), 9)]);
 
@@ -3048,7 +3052,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />
                 <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
-                <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
+                <RiverRenderer terrain={terrain} mapType={mapType} relief={RELIEF} fx={fx} />
                 <Suspense fallback={null}><Strongpoints terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} /></Suspense>
                 <Bridges terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} marker={<RepairMarker />} />
                 {/* Dirt roads leading up to each bridge */}
@@ -3097,7 +3101,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <InstancedParticles particles={particles} />
                 <Wildlife key={mapType} mapType={mapType} terrain={terrain} units={units} particles={particles} lift={groundAt} shadows={fx !== 'low'} />
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
-                <FireLayer particles={particles} lift={liftAt} />
+                <FireLayer particles={particles} lift={liftAt} douse={douse} />
+                <Spray units={units} particles={particles} projectiles={projectiles} channels={channelsOf(terrain)} wade={RELIEF.water} icy={mapType === MapType.WINTER} fx={fx} />
 
                 <Canopies units={units} now={simClock} lift={lift} tint={teamTint} luckOf={luckOf} />
                 {flyovers.map(f => <Flyover3D key={f.id} fly={f} />)}

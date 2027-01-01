@@ -45,3 +45,4 @@ export const cut = (g: THREE.BufferGeometry, rnd: () => number, size: [number, n
 // One geometry for all the small ones, which are strewn by the hundred: two sizes of face, no more
 let dice = 9; const roll = () => { dice = (dice * 16807) % 2147483647; return dice / 2147483647; };
 export const GEO_BOULDER = shadeFoliage(cut(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.08), roll, [1, 1, 1], 9, 0.1));
+export const GEO_PEBBLE = shadeFoliage(lumpy(new THREE.IcosahedronGeometry(1, 0), 0.14)); // a quarter of the work, for machines that need it

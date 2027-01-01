@@ -293,7 +293,7 @@ const flagMaterial = () => {
 
 export interface Rifleman { geometry: THREE.BufferGeometry; material: THREE.Material; muzzle: V3 }
 interface Post { up: number; want: boolean; aim: number; kick: number; flash: number }
-interface Live { t: TerrainObject; plan: House; bits: Bit<HousePiece>[]; skin: number; y: number; ruin: boolean; dust: boolean; dug: boolean; posts: Post[]; nests: Opening[]; first: number; cd: number; look: number; flag: number; char: number; busy: number; flames: { obj: THREE.Object3D; out: () => void }[]; low: number }
+interface Live { t: TerrainObject; plan: House; bits: Bit<HousePiece>[]; skin: number; y: number; ruin: boolean; dust: boolean; dug: boolean; posts: Post[]; nests: Opening[]; cd: number; look: number; flag: number; char: number; busy: number; flames: { obj: THREE.Object3D; out: () => void }[]; low: number }
 const MATRIX = new THREE.Matrix4(), POS = new THREE.Vector3(), ROT = new THREE.Quaternion(), SCALE = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), TINT = new THREE.Color(), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const MEN = 9; // at most so many show themselves at once
 /** Out of `n` stones, how many a house in that state still has */
@@ -306,7 +306,7 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
     const west = useRef<THREE.InstancedMesh>(null!), east = useRef<THREE.InstancedMesh>(null!), shots = useRef<THREE.InstancedMesh>(null!), cloth = useRef<THREE.InstancedMesh>(null!), group = useRef<THREE.Group>(null!);
     const blasts = useRef(new Blasts()).current;
     const made = useMemo(() => {
-        const n = { box: 0, log: 0, bag: 0, bay: 0, shop: 0 }; let first = 0;
+        const n = { box: 0, log: 0, bag: 0, bay: 0, shop: 0 }; let men = 0;
         const list = mine.map((t): Live => {
             const plan = houseOf(t, mapType), w = t.width || 57, d = t.height || 44, bits = plan.pieces.map(p => bitOf(p, n[p.shape]++));
             if (t.occupiable) bits.push(bitOf<HousePiece>({ shape: 'log', size: [1, 20, 1], at: [plan.pole[0], plan.pole[1] + 9, plan.pole[2]], rot: [0, 0, 0], color: '#6b6560', soot: 0.5 }, n.log++)); // its flagpole, always the last one
@@ -318,11 +318,11 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
             if (!ruin) skin.map(o => [Math.hypot(o.p.at[0] - hx, o.p.at[2] - hz), o] as const).sort((p, q) => p[0] - q[0]).slice(0, skin.length - standing(skin.length, t)).forEach(([, o]) => lost(o));
             // Behind what is left of the walls one can still lie
             const nests = [0, 1, 2, 3, 4, 5].map(i => { const a = i * Math.PI / 3 + 0.4; return { x: Math.cos(a) * w * 0.33, z: Math.sin(a) * d * 0.33, y: plan.mound * 0.5 + 0.5, out: a }; });
-            const l: Live = { t, plan, bits, skin: skin.length, y, ruin, dust, dug, posts: Array.from({ length: t.occupiable ? Math.max(plan.windows.length, 6) : 0 }, () => ({ up: 0, want: false, aim: 0, kick: 0, flash: 0 })), nests, first, cd: 0, look: 0, flag: dug ? 1 : 0, char: t.state === 'burning' || dust ? 1 : 0, busy: 2, flames: [], low: dust ? 0.5 : 1 };
-            if (t.occupiable) first += MEN;
+            const l: Live = { t, plan, bits, skin: skin.length, y, ruin, dust, dug, posts: Array.from({ length: t.occupiable ? Math.max(plan.windows.length, 6) : 0 }, () => ({ up: 0, want: false, aim: 0, kick: 0, flash: 0 })), nests, cd: 0, look: 0, flag: dug ? 1 : 0, char: t.state === 'burning' || dust ? 1 : 0, busy: 2, flames: [], low: dust ? 0.5 : 1 };
+            if (t.occupiable) men += MEN;
             return l;
         });
-        return { list, n, men: Math.max(1, first) };
+        return { list, n, men: Math.max(1, men) };
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
     const wave = useMemo(flagMaterial, []);
     useEffect(() => () => { for (const b of made.list) b.flames.forEach(f => f.out()); }, [made]);
@@ -337,7 +337,7 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
                 b.plan.out.add(o.p); hurl(o, o.p.at[0], o.p.at[2], 0.5, Math.random() * 0.15); b.busy = 3;
             }
         });
-        let manned = 0; // nobody in any house: nobody to draw
+        const seen = { W: 0, E: 0, shots: 0 }; // nobody in any house: nobody to draw
         made.list.forEach((b, nr) => {
             const { t, plan, bits } = b, w = (t.width || 57) / 2, d = (t.height || 44) / 2, dust = !!t.occupiable && t.state === 'burnt', ruin = t.state === 'burnt' || !!t.isRubble, held = t.occupant ?? null;
             const heap = (x: number, z: number) => Math.max(0, 1 - Math.max(Math.abs(x) / (w + 4), Math.abs(z) / (d + 4)) ** 2) * plan.mound;
@@ -395,11 +395,10 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
                     const back = 0.8 + p.kick * 1.3 + (1 - p.up) * 2.5, high = b.y + s.y + 5.6 - man.muzzle[1] * scale - (1 - p.up) * 11, cx = Math.cos(p.aim), cz = Math.sin(p.aim), reach = man.muzzle[2] * scale, ax = Math.cos(s.out), az = Math.sin(s.out);
                     POS.set(t.x + s.x - ax * (back + 3) - cx * 2, high, t.y + s.z - az * (back + 3) - cz * 2); ROT.setFromAxisAngle(UP, Math.PI / 2 - p.aim);
                     MATRIX.compose(POS, ROT, SCALE.setScalar(scale));
-                    (held === Team.EAST ? east : west).current.setMatrixAt(b.first + k, MATRIX); (held === Team.EAST ? west : east).current.setMatrixAt(b.first + k, HIDE);
-                    if (p.flash > 0) { POS.set(POS.x + cx * reach, high + man.muzzle[1] * scale, POS.z + cz * reach); ROT.setFromAxisAngle(UP, -p.aim); shots.current.setMatrixAt(b.first + k, MATRIX.compose(POS, ROT, SCALE.setScalar(0.9 + Math.random() * 0.5))); } else shots.current.setMatrixAt(b.first + k, HIDE);
-                    k++; manned = b.first + k;
+                    if (held === Team.EAST) east.current.setMatrixAt(seen.E++, MATRIX); else west.current.setMatrixAt(seen.W++, MATRIX);
+                    if (p.flash > 0) { POS.set(POS.x + cx * reach, high + man.muzzle[1] * scale, POS.z + cz * reach); ROT.setFromAxisAngle(UP, -p.aim); shots.current.setMatrixAt(seen.shots++, MATRIX.compose(POS, ROT, SCALE.setScalar(0.9 + Math.random() * 0.5))); }
+                    k++;
                 }
-                for (; k < MEN; k++) for (const m of [west, east, shots]) m.current.setMatrixAt(b.first + k, HIDE);
 
                 // ── The flag ──
                 b.flag += Math.sign((held !== null ? 1 : 0) - b.flag) * Math.min(Math.abs((held !== null ? 1 : 0) - b.flag), dt * (held !== null ? 0.9 : 2));
@@ -438,7 +437,7 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
                 show(mesh[o.p.shape].current, o, t.x, b.y, t.y);
             }
         });
-        for (const m of [west, east, shots]) { m.current.count = manned; if (manned) m.current.instanceMatrix.needsUpdate = true; }
+        for (const [m, n] of [[west, seen.W], [east, seen.E], [shots, seen.shots]] as const) { m.current.count = n; if (n) m.current.instanceMatrix.needsUpdate = true; }
         cloth.current.instanceMatrix.needsUpdate = true;
     });
     return <group ref={group} name="houses" userData={{ houses: made.list }}>

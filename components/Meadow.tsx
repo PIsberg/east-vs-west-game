@@ -5,11 +5,13 @@ import { CANVAS_HEIGHT, CANVAS_WIDTH, HORIZON_Y, UNIT_CONFIG, getMoveClass } fro
 import { MapType, Particle, TerrainObject, Unit, UnitType } from '../types';
 import { railX } from '../goldTrain';
 import { TREAD, foliage, foliageShadow } from './Forest';
-import { GEO_BOULDER } from './flora';
+import { GEO_BOULDER, GEO_PEBBLE } from './flora';
 import { lcg } from './groundTexture';
 import { DEPTH } from './kit';
 import { HOLES, IN_PIT, PIT_HEAD } from './pits';
 import { Species, sprig } from './trees';
+import { channelsOf } from '../utils/channels';
+import { shoreline } from '../utils/relief';
 
 // ── The ground remembers ────────────────────────────────────────────────────
 // A small map of the field, three units to a cell, says where it has been trodden on, which
@@ -51,19 +53,21 @@ const stamp = (x: number, y: number, r: number, flat: number, burnt: number, dx:
 
 // ── What grows where ────────────────────────────────────────────────────────
 
-interface Sowing { kind: Species; n: number; from: number; to: number; tones: string[]; wide?: number; shadow?: boolean; patches?: boolean }
+interface Sowing { kind: Species; n: number; from: number; to: number; tones: string[]; wide?: number; shadow?: boolean; patches?: boolean; bank?: [number, number] }
 const SOWN: Partial<Record<MapType, Sowing[]>> = {
     [MapType.COUNTRYSIDE]: [
         { kind: 'grass', n: 2600, from: 3.4, to: 7.6, tones: ['#5c9a30', '#6aa838', '#79b040', '#8fae48'], patches: true },
         { kind: 'poppy', n: 150, from: 5, to: 7, tones: ['#e5392b', '#f2f2ec', '#f5cf3a', '#d94a7a'], patches: true },
         { kind: 'bush', n: 26, from: 8, to: 13, tones: ['#ffffff', '#e2f0c8', '#cfe6d2'], shadow: true },
         { kind: 'fern', n: 34, from: 3.4, to: 5.4, tones: ['#ffffff', '#e8ffd8'] },
+        { kind: 'reed', n: 210, from: 9, to: 17, tones: ['#7f9c3c', '#8fa748', '#6f9038'], bank: [-4.5, 3] },
     ],
     [MapType.ARCHIPELAGO]: [
         { kind: 'grass', n: 2100, from: 3.4, to: 7.2, tones: ['#3f9a50', '#4fae58', '#63b657'], patches: true },
         { kind: 'poppy', n: 110, from: 5, to: 7.5, tones: ['#f0568a', '#f7f3ea', '#f6a93b'], patches: true },
         { kind: 'fern', n: 74, from: 4.5, to: 8, tones: ['#ffffff', '#d8ffe0', '#f0ffd0'], shadow: true },
         { kind: 'bush', n: 14, from: 8, to: 13, tones: ['#dff5df', '#ffffff'], shadow: true },
+        { kind: 'reed', n: 70, from: 6, to: 11, tones: ['#7fae4c', '#8fbb58'], bank: [2, 9] },
     ],
     [MapType.DESERT]: [
         { kind: 'grass', n: 520, from: 3, to: 6.4, tones: ['#c9a35a', '#d8b56a', '#a98a48'], patches: true },
@@ -75,6 +79,7 @@ const SOWN: Partial<Record<MapType, Sowing[]>> = {
         { kind: 'grass', n: 620, from: 3.4, to: 7, tones: ['#b9a878', '#c8b98c', '#a2946a'], patches: true },
         { kind: 'juniper', n: 20, from: 6, to: 10, tones: ['#ffffff'], shadow: true },
         { kind: 'scrub', n: 14, from: 7, to: 10, tones: ['#b8a89a', '#a09488'] },
+        { kind: 'reed', n: 130, from: 8, to: 14, tones: ['#cdb17a', '#bfa068', '#d8c08c'], bank: [-3.5, 3] },
     ],
     [MapType.VOLCANO]: [
         { kind: 'grass', n: 240, from: 3, to: 5.6, tones: ['#7a6552', '#5e4d42', '#8a6f52'], patches: true },
@@ -82,10 +87,13 @@ const SOWN: Partial<Record<MapType, Sowing[]>> = {
     ],
 };
 /** Loose stones: cinders on the Volcano, pebbles on the Moon */
-const STONES: Partial<Record<MapType, { n: number; size: number; tones: string[] }>> = {
+const STONES: Partial<Record<MapType, { n: number; size: number; tones: string[]; bank?: number }>> = {
+    [MapType.COUNTRYSIDE]: { n: 150, size: 2.3, tones: ['#7c7a70', '#918d80', '#676860', '#8a7f6a'], bank: 1 },
+    [MapType.ARCHIPELAGO]: { n: 90, size: 2, tones: ['#8f897c', '#a69c88', '#6f6d68'], bank: 1 },
+    [MapType.WINTER]: { n: 90, size: 2.2, tones: ['#8b95a0', '#a5afb8', '#717c88'], bank: 1 },
     [MapType.VOLCANO]: { n: 70, size: 1.9, tones: ['#3a3230', '#2a2423', '#4c4039'] },
     [MapType.MOON]: { n: 130, size: 1.5, tones: ['#8f9096', '#7b7c82', '#a0a1a6'] },
-    [MapType.DESERT]: { n: 60, size: 1.5, tones: ['#b98a55', '#a57746', '#cfa06a'] },
+    [MapType.DESERT]: { n: 130, size: 1.7, tones: ['#b98a55', '#a57746', '#cfa06a'], bank: 0.6 },
 };
 const MAT_STONE = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
 MAT_STONE.onBeforeCompile = s => { // none over a hole
@@ -110,14 +118,20 @@ const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapTyp
         const rail = terrain.find(t => t.type === 'rail')?.rail, inside = (l: typeof wet, x: number, z: number, more: number) => l.some(b => Math.abs(x - b.x) < b.w + more && Math.abs(z - b.y) < b.h + more);
         const free = (x: number, z: number, more = 0) => !(rail && Math.abs(x - railX(rail, z)) < 13 + more) && !inside(wet, x, z, more) && !inside(built, x, z, more);
         const lush = (x: number, z: number) => 0.5 + 0.28 * Math.sin(x * 0.021 + 1.7) * Math.cos(z * 0.027 - 0.4) + 0.22 * Math.sin(x * 0.053 + z * 0.041); // where it grows thick
-        const sow = (mesh: THREE.InstancedMesh, n: number, from: number, to: number, tones: string[], patches: boolean, stone: boolean, p0 = 0.02) => {
+        const sow = (mesh: THREE.InstancedMesh, n: number, from: number, to: number, tones: string[], patches: boolean, stone: boolean, p0 = 0.02, bank?: [number, number], share = bank ? 1 : 0) => {
             let k = 0;
             for (let tries = 0; tries < n * 9 && k < n; tries++) {
                 let x = 12 + rnd() * (CANVAS_WIDTH - 24), z = HORIZON_Y + 12 + rnd() * (CANVAS_HEIGHT - HORIZON_Y - 20);
                 if (patches && stands.length && rnd() < 0.16) { const s = stands[Math.floor(rnd() * stands.length)], a = rnd() * 6.283, r = 7 + rnd() * 13; x = s.x + Math.cos(a) * r; z = s.y + Math.sin(a) * r; } // nobody mows round a rock
-                const thick = lush(x, z);
+                const thick = lush(x, z), wade = !!bank && channels.length > 0 && (share === 1 || rnd() < share);
+                if (wade) { // along the water, in stands with room between them
+                    const ch = channels[Math.floor(rnd() * channels.length)], side = rnd() < 0.5 ? -1 : 1, d = bank![0] + rnd() * (bank![1] - bank![0]);
+                    if (!stone && Math.sin(z * 0.041 + side * 2 + ch.width) + Math.sin(z * 0.093 - side) * 0.7 < 0.25) continue;
+                    x = ch.xAt(z) + side * (ch.width / 2 + d - shoreline(z, side));
+                    if (rail && Math.abs(x - railX(rail, z)) < 11 || inside(built, x, z, 3)) continue;
+                } else
                 if (patches && rnd() > thick * thick * 1.5 + 0.06) continue;
-                if (z < HORIZON_Y + 8 || z > CANVAS_HEIGHT - 4 || !free(x, z, patches || stone ? 0 : 9)) continue;
+                if (z < HORIZON_Y + 8 || z > CANVAS_HEIGHT - 4 || (!wade && !free(x, z, patches || stone ? 0 : 9))) continue;
                 const s = from + (to - from) * (patches ? 0.65 * thick + 0.35 * rnd() : rnd());
                 d.position.set(x, lift(x, z) - (stone ? s * 0.2 : p0 * s), z); d.rotation.set(0, rnd() * 6.283, 0); d.scale.set(s, s * (stone ? 0.6 : 0.88 + rnd() * 0.24), s);
                 d.updateMatrix(); mesh.setMatrixAt(k, d.matrix);
@@ -125,14 +139,15 @@ const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapTyp
             }
             mesh.count = k; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         };
+        const channels = mapType === MapType.URBAN || mapType === MapType.MOON || mapType === MapType.VOLCANO ? [] : channelsOf(terrain);
         const beds = group.current.children as THREE.InstancedMesh[];
-        plots.forEach((p, i) => sow(beds[i], p.n, p.from, p.to, p.tones, !!p.patches, false, p.kind === 'grass' ? 0.12 : 0.02));
-        if (stones) sow(beds[plots.length], stones.n, stones.size * 0.5, stones.size * 1.5, stones.tones, false, true);
+        plots.forEach((p, i) => sow(beds[i], p.n, p.from, p.to, p.tones, !!p.patches, false, p.kind === 'grass' ? 0.12 : 0.02, p.bank));
+        if (stones) sow(beds[plots.length], stones.n, stones.size * 0.5, stones.size * 1.5, stones.tones, false, true, 0, stones.bank ? [-6.5, 5] : undefined, stones.bank);
     }, [mapType, plots, stones, site, lift]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return <group ref={group} name="meadow" userData={{ treadAt, waves: TREAD.uWaves.value, chop: TREAD.uChop.value }}>
         {plots.map(p => <instancedMesh key={p.kind} name={p.kind} args={[p.shape, made.paint, p.n]} frustumCulled={false} raycast={() => {}} receiveShadow castShadow={!!p.shadow} customDepthMaterial={made.shade} />)}
-        {stones && <instancedMesh name="stones" args={[GEO_BOULDER, MAT_STONE, stones.n]} frustumCulled={false} raycast={() => {}} receiveShadow castShadow customDepthMaterial={DEPTH.tinted} />}
+        {stones && <instancedMesh name="stones" args={[fx === 'low' ? GEO_PEBBLE : GEO_BOULDER, MAT_STONE, stones.n]} frustumCulled={false} raycast={() => {}} receiveShadow castShadow customDepthMaterial={DEPTH.tinted} />}
     </group>;
 }, (a, b) => a.site === b.site && a.mapType === b.mapType && a.fx === b.fx && a.lift === b.lift);
 
