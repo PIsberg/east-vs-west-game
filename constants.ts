@@ -963,6 +963,9 @@ export const GAME_TEMPO = 1.25;
 // Frames closer together than this come from a screen faster than 60 Hz, and carry
 // their share of the ticks instead of a full helping (runFrame in GameCanvas.tsx)
 export const FAST_FRAME_MS = 14.5;
+// Online both machines count frames too, and the slower one sets the pace for both. But never
+// below this share of it, or one old laptop would bring the other player's battle to a crawl
+export const ONLINE_MIN_PACE = 0.5;
 
 // Sim-clock resolution: how many milliseconds of SIMULATION time one tick
 // represents. Chosen so sim-time tracks the wall clock at 1× speed (60 fps ×
