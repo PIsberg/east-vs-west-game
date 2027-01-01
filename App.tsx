@@ -101,7 +101,7 @@ const CHALLENGES: Challenge[] = [
 // Foot units allowed under the Boots Only restriction
 const INFANTRY_ALLOWED = new Set([
   UnitType.SOLDIER, UnitType.SNIPER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER,
-  UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MINE_PERSONAL,
+  UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MINE_PERSONAL, UnitType.OBSTACLE,
 ]);
 // Air-delivered ordnance sharing the Air Command rearm clock (mirrors the engine set)
 const AIR_OPS_UI = new Set([
@@ -1029,6 +1029,7 @@ const App: React.FC = () => {
               { type: UnitType.ROCKET_LAUNCHER, label: "ROCKETS" },
               { type: UnitType.ANTI_AIR, label: "ANTI-AIR" },
               { type: UnitType.MINE_TANK, label: "T.MINE" },
+              { type: UnitType.OBSTACLE, label: "OBSTACLE" },
               { type: UnitType.BUNKER, label: "BUNKER" },
               { type: UnitType.GUNBOAT, label: "GUNBOAT" }
             ] },

@@ -25,6 +25,7 @@ export enum UnitType {
   NAPALM = 'NAPALM',
   MINE_PERSONAL = 'MINE_PERSONAL',
   MINE_TANK = 'MINE_TANK',
+  OBSTACLE = 'OBSTACLE', // a row of them: terrain once it is laid (obstacles.ts)
   DRONE = 'DRONE',
   ANTI_AIR = 'ANTI_AIR',
   NUKE = 'NUKE',
@@ -77,7 +78,7 @@ export interface TerrainObject {
   id: string;
   x: number;
   y: number;
-  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'rail' | 'bed'; // 'bed': a river gone dry (landmarks.ts), which is land to everybody
+  type: 'tree' | 'hill' | 'bush' | 'rock' | 'river' | 'bridge' | 'building' | 'crate' | 'barrel' | 'wreck' | 'crater' | 'obstacle' | 'rail' | 'bed'; // 'bed': a river gone dry (landmarks.ts), which is land to everybody
   size: number;
   width?: number;
   height?: number;
@@ -88,6 +89,8 @@ export interface TerrainObject {
   chasm?: boolean;  // a gap in the ground (Moon): men leap it, machines need a bridge, whoever is over it without one falls
   natural?: boolean; // bridge that grew there: an arch of rock, which nothing breaks. Or a crater older than the war
   breach?: boolean;  // 'bridge' only: the rubble of the wall tower, a way through the wall (landmarks.ts)
+  owner?: Team;      // 'obstacle' only: whoever laid it, whose own vehicles it lets through,
+  ready?: number;    // and the tick from which it stands (obstacles.ts)
   fuse?: number;     // 'barrel' only: the next in the row went off, and this one does at that tick (wildfire.ts)
   thaw?: number;     // 'river' only: ice that a shell broke, and the tick it has frozen over again (landmarks.ts)
   landmark?: boolean; // 'building' only: the ground the landmark stands on. Drawn by components/Landmarks.tsx

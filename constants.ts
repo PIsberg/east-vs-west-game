@@ -106,7 +106,7 @@ export const factionAllowed = (team: Team, type: UnitType, asym: boolean): boole
 };
 // Bought with a second click that says where; everything else musters at its edge
 export const TARGETED_TYPES = new Set<UnitType>([
-  UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
+  UnitType.AIRBORNE, UnitType.AIRSTRIKE, UnitType.MISSILE_STRIKE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK, UnitType.OBSTACLE,
   UnitType.NUKE, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.GUNSHIP, UnitType.SATELLITE, UnitType.CRUISE, UnitType.SMOKE,
 ]);
 // May `team` buy this, there? The HUD asks so a bad click does nothing; the sim
@@ -115,7 +115,7 @@ export const canPlace = (team: Team, type: UnitType, pos?: { x: number; y: numbe
   if (type === UnitType.NAPALM || type === UnitType.LEVIATHAN || type === UnitType.ZEPPELIN || type === UnitType.MOLE || type === UnitType.WALKER) return false; // the airstrike's canister and the bosses: not for sale
   if (TARGETED_TYPES.has(type) !== !!pos) return false;
   const ownHalf = !pos || (team === Team.WEST ? pos.x <= 400 : pos.x >= 400);
-  if (type === UnitType.BUNKER) return ownHalf;
+  if (type === UnitType.BUNKER || type === UnitType.OBSTACLE) return ownHalf;
   if (type === UnitType.NUKE) return !ownHalf || pos!.x === 400;
   return true;
 };
@@ -388,6 +388,17 @@ export const UNIT_CONFIG = {
     height: 14,
     colorWest: '#1e3a8a',
     colorEast: '#7f1d1d',
+  },
+  // A row of three. Everything else about them is in obstacles.ts
+  [UnitType.OBSTACLE]: {
+    cost: 50,
+    health: 120,
+    speed: 0,
+    damage: 0,
+    width: 18,
+    height: 18,
+    colorWest: '#57534e',
+    colorEast: '#a8a29e',
   },
   [UnitType.DRONE]: {
     cost: 45,

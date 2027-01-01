@@ -29,6 +29,7 @@ export const shelters = (o: TerrainObject, man: Pick<Unit, 'team'>): boolean => 
   switch (o.type) {
     case 'tree': return o.state !== 'broken' && o.state !== 'burning' && o.state !== 'burnt';
     case 'rock': case 'wreck': case 'crater': return true;
+    case 'obstacle': return o.state !== 'broken';
     // A house with room in it takes him in (the garrison pass); its corners are for whoever finds it full
     case 'building': return !o.landmark && o.state !== 'burning' && (o.state === 'burnt' || !o.occupiable || (o.occupant === man.team && (o.garrisonUnits?.length ?? 0) >= (o.capacity ?? 0)));
     default: return false;

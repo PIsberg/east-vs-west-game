@@ -182,7 +182,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
-| **Engineer** | Detects & defuses enemy mines, repairs bridges, welds damaged vehicles & bunkers back to health anywhere on the map, and puts a thrown track back on. Unarmed. | Everything that shoots. |
+| **Engineer** | Detects & defuses enemy mines, cuts up their tank obstacles, repairs bridges, welds damaged vehicles & bunkers back to health anywhere on the map, and puts a thrown track back on. Unarmed. | Everything that shoots. |
 | **Mortar** | Indirect splash fire at long range. Stops to shoot. | Any vehicle that reaches it. |
 
 ### Vehicles
@@ -198,6 +198,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Rocket Launcher** | Six rockets, one after the other, high over everybody's head. You see each of them fly and count in the rack how many are left. Lands them on the thickest knot of enemies: deadly for whoever stands still, and it aims ahead of whoever walks. Cannot hit anything closer than 120, and drives away from it instead. | Tanks, Jeeps, Helicopters, anybody who gets close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |
+| **Obstacle** | A row of three, in your own half: steel hedgehogs for West, concrete teeth for East. Enemy vehicles go round the row if there is a way round, and push through if there is none (a tank in 3 seconds, a jeep in 5). Your own vehicles and everybody on foot walk past. Infantry takes cover behind them. At most 12 pieces at a time. | Shells, rockets, missiles, Engineers, the Mammoth. |
 | **Bunker** | Static strongpoint placed anywhere on your half. | Artillery, being bypassed. |
 | **Gunboat** | Naval gun platform — station it on a river or channel to guard the crossings. | Artillery, aircraft. |
 

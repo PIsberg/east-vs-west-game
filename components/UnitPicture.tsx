@@ -5,7 +5,7 @@ import { Team, UnitType } from '../types';
 // photographs from the game's own models. Change the list, run the script.
 export const UNIT_SHEET = [
   UnitType.SOLDIER, UnitType.SNIPER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER, UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MINE_PERSONAL,
-  UnitType.JEEP, UnitType.TRANSPORT, UnitType.TANK, UnitType.MAMMOTH, UnitType.TESLA, UnitType.APC, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER, UnitType.ANTI_AIR, UnitType.MINE_TANK, UnitType.BUNKER, UnitType.GUNBOAT,
+  UnitType.JEEP, UnitType.TRANSPORT, UnitType.TANK, UnitType.MAMMOTH, UnitType.TESLA, UnitType.APC, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER, UnitType.ANTI_AIR, UnitType.MINE_TANK, UnitType.OBSTACLE, UnitType.BUNKER, UnitType.GUNBOAT,
   UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE,
 ];
 

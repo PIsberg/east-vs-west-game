@@ -145,6 +145,7 @@ and one a boss drives over leaves a heap. smoke73 watches them.
 ## Crates and barrels
 
 `components/Stores.tsx` draws them as loose pieces with something inside, and `burst` throws those about when the rules call a prop broken.
+`components/Obstacles.tsx` does the same for tank obstacles, which also lean and make way.
 
 A barrel's fuse shows for the moment [[game-loop#Chain reactions]] gives it, then its drum goes up
 in flames and lies burst where it rolled to. The rules forget debris after twelve seconds, the

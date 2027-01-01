@@ -18,6 +18,7 @@ import { lcg } from './groundTexture';
 import { Forest } from './Forest';
 import { Rocks, naturalArch } from './Rocks';
 import { Stores } from './Stores';
+import { Obstacles } from './Obstacles';
 import { Craters } from './Craters';
 import { Flags, spotOf } from './Flags';
 import { cutByPits, dig } from './pits';
@@ -2250,11 +2251,12 @@ const useTerrainNews = (terrain: TerrainObject[]): number => {
 };
 const TerrainItems = React.memo(({ terrain, onCanvasClick, mapType }: { terrain: TerrainObject[], news: number, onCanvasClick: (x: number, y: number) => void, mapType: MapType }) => <>
     {terrain.map(t => {
-        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.type === 'rock' || t.type === 'crate' || t.type === 'barrel' || t.type === 'crater' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest, Rocks, Stores, Craters and Landmarks
+        if (t.type === 'river' || t.type === 'bed' || t.type === 'rail' || t.type === 'tree' || t.type === 'bush' || t.type === 'rock' || t.type === 'crate' || t.type === 'barrel' || t.type === 'obstacle' || t.type === 'crater' || t.breach || t.landmark) return null; // drawn whole by RiverRenderer, Railway, Forest, Rocks, Stores, Craters and Landmarks
         return <TerrainItem key={t.id} item={t} itemState={t.state} itemHealth={renderedHealth(t)} itemOccupant={t.occupant ?? null} itemGarrison={t.garrisonUnits?.length ?? 0} onCanvasClick={onCanvasClick} mapType={mapType} />;
     })}
 </>);
 
+const NO_TICK = { current: 0 };
 const simClock = () => SIM_NOW;
 const Flyover3D = ({ fly }: { fly: any }) => {
     const altitude = flyAltitude(fly.type);
@@ -2916,6 +2918,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
 
                 <Craters key={`craters-${mapType}`} mapType={mapType} relief={RELIEF} />
                 <Stores key={`stores-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} ground={groundAt} seat={seat} />
+                <Obstacles key={`obstacles-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} tick={tickRef ?? NO_TICK} paint={teamTint} ground={groundAt} seat={seat} />
                 <Heights key={`heights-${mapType}`} relief={RELIEF} terrain={terrain} avoid={feet} units={units} particles={particles} mapType={mapType} paint={teamTint} />
                 <Rocks key={`rocks-${mapType}`} terrain={terrain} particles={particles} mapType={mapType} ground={groundAt} />
                 <Forest key={`forest-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} windRef={windRef} lift={groundAt} fx={fx} />

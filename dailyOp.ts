@@ -22,7 +22,7 @@ const AIR = [
   UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.AIRBORNE, UnitType.AIRSTRIKE,
   UnitType.MISSILE_STRIKE, UnitType.CRUISE, UnitType.GUNSHIP, UnitType.NUKE,
 ];
-const DUG_IN = [UnitType.BUNKER, UnitType.TESLA, UnitType.ARTILLERY, UnitType.MORTAR, UnitType.GUNBOAT, UnitType.MINE_TANK, UnitType.MINE_PERSONAL];
+const DUG_IN = [UnitType.BUNKER, UnitType.TESLA, UnitType.ARTILLERY, UnitType.MORTAR, UnitType.GUNBOAT, UnitType.MINE_TANK, UnitType.MINE_PERSONAL, UnitType.OBSTACLE];
 
 const GEAR: Twist[] = [
   { id: 'titans', text: 'Both sides open with a Colossus', gear: 'colossus' },
@@ -34,7 +34,7 @@ const GEAR: Twist[] = [
 ];
 const RULES: Twist[] = [
   { id: 'grounded', text: 'No aircraft, no air strikes', banned: AIR },
-  { id: 'open-war', text: 'No bunkers, guns or mines', banned: DUG_IN },
+  { id: 'open-war', text: 'No bunkers, guns, mines or obstacles', banned: DUG_IN },
   { id: 'rich', text: 'Triple starting funds', money: 3 },
   { id: 'broke', text: 'A third of the starting funds', money: 1 / 3 },
   { id: 'fog', text: 'Fog of war', fog: true },

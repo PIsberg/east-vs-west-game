@@ -31,6 +31,7 @@ const INTEL: Partial<Record<UnitType, { role: string; beats?: UnitType[]; fears?
   [T.ROCKET_LAUNCHER]: { role: 'Six rockets over everybody\'s head, then half a dozen seconds to load. Deadly for whoever stands still, useless against what is close.', beats: [T.MORTAR, T.BUNKER], fears: [T.TANK, T.JEEP, T.HELICOPTER] },
   [T.ANTI_AIR]: { role: 'Shoots down aircraft, drones and the planes that bring strikes.', beats: [T.HELICOPTER, T.FIGHTER, T.DRONE], fears: [T.TANK, T.JEEP, T.SOLDIER] },
   [T.MINE_TANK]: { role: 'Waits for something heavy. Throws trains off the rails too.', beats: [T.TANK, T.APC, T.ARTILLERY], fears: [T.ENGINEER] },
+  [T.OBSTACLE]: { role: 'Three in a row, in your own half. Their vehicles have to go round or push through, yours and everybody on foot walk past. Men take cover behind them.', beats: [T.JEEP, T.APC, T.TANK], fears: [T.ENGINEER, T.ARTILLERY, T.MAMMOTH] },
   [T.BUNKER]: { role: 'Takes 9 seconds to set. Riflemen told to hold nearby walk in and man it.', beats: [T.SOLDIER, T.JEEP], fears: [T.ARTILLERY] },
   [T.GUNBOAT]: { role: 'Anchors on open water and covers both banks.', beats: [T.SOLDIER, T.JEEP], fears: [T.HELICOPTER, T.ARTILLERY] },
   [T.HELICOPTER]: { role: 'Goes over everything. Hunts Tesla coils before anything else.', beats: [T.SOLDIER, T.TANK, T.TESLA], fears: [T.ANTI_AIR, T.FIGHTER] },
