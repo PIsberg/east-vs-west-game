@@ -159,8 +159,9 @@ tells the computer what it is worth. The tick applies the acts. State is
 `landmarkRef`, in the checksum, on a random stream of its own
 (`DOMAIN_LANDMARK`). A side aims at it with the ordinary focus command. A river
 that runs dry becomes `bed` segments, which the rest of the sim reads as land
-([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`. Covered by
-smoke56.
+([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`, the dam
+by `components/Dam.tsx` out of loose pieces. Covered by smoke56, and by smoke81
+for what one sees.
 
 ## War Cards
 

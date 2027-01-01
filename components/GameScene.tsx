@@ -1739,6 +1739,8 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
     const geo = useAlphaGeometry(INST_PARTICLE_GEO, MAX_PARTICLE_INSTANCES);
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const colorObj = useMemo(() => new THREE.Color(), []);
+    // With its first colour a mesh gets another shader: that was the stutter at the first bang of every battle
+    useLayoutEffect(() => { meshRef.current.setColorAt(0, colorObj); meshRef.current.count = 0; }, [colorObj]);
 
     useFrame(() => {
         const mesh = meshRef.current;
@@ -2923,7 +2925,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} terrain={terrain} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
-                {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
+                {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} particles={particles} rail={RELIEF.rail} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
 

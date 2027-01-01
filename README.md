@@ -105,7 +105,7 @@ From 75 seconds on, and every minute and a half or so after that, the battlefiel
 Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
 
 ### Landmarks
-Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands.
+Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands. The dam shows it by itself: every stone that is shot out of it leaves a hole the water comes through.
 
 | Map | What stands there | What happens when it falls |
 | --- | --- | --- |

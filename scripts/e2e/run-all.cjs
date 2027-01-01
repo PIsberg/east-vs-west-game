@@ -73,6 +73,7 @@
  * shells that throw up water (smoke76), flags that go up and down with the capture, fly
  * down the wind and get shot to pieces (smoke77), gold mines at work (smoke78),
  * what lies at a depot and who takes it (smoke79), supply drops and who breaks them open (smoke80),
+ * what the landmarks look like under fire and after it (smoke81),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

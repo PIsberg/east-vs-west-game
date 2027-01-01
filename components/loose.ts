@@ -7,7 +7,7 @@ import { Kit, type V3 } from './kit';
 // what can happen to one of them: it sits in its place, flies off, floats, lies about, and is
 // carried back. When and why is up to whoever owns it (Bridges.tsx, Houses.tsx).
 
-export type Shape = 'box' | 'log' | 'bag' | 'bay' | 'shop' | 'stone';
+export type Shape = 'box' | 'log' | 'bag' | 'bay' | 'shop' | 'stone' | 'spire';
 export interface Piece {
     shape: Shape; size: V3; at: V3;
     rot: V3;         // turned about Y first, then X, then Z
@@ -37,6 +37,7 @@ export const GEO: Record<Shape, THREE.BufferGeometry> = {
         for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.86 + 0.2 * Math.sin(x * 9 + y * 5) * Math.cos(z * 7); p.setXYZ(i, x * k, y * k, z * k); }
         g.computeVertexNormals(); return g;
     })(),
+    spire: (() => { const g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4).toNonIndexed(); g.computeVertexNormals(); return g; })(), // a roof with four sides
     // A bay of a city wall with the hole for its window, and one with a shop front. The glass is
     // a piece of its own. Painted, so their meshes need vertexColors
     bay: new Kit().box(0.24, 1, 0.8, '#dcdcdc', [-0.38, 0, 0]).box(0.24, 1, 0.8, '#dcdcdc', [0.38, 0, 0]).box(0.54, 0.4, 0.8, '#cfcfcf', [0, -0.3, 0]).box(0.54, 0.16, 0.8, '#dcdcdc', [0, 0.42, 0])

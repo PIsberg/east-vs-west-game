@@ -1,0 +1,55 @@
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { DEPTH } from './kit';
+import { AIR, GEO, LIES, bitOf, fly, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
+import { NOISE } from './Water';
+
+// ── What a landmark is made of ──────────────────────────────────────────────
+// Loose pieces (loose.ts), all of them in a few instanced meshes. `think` says what becomes of
+// them, once a picture; what is in the air falls and lies down by itself.
+
+export interface Block extends Piece { tag?: string }
+export type Bits = Bit<Block>[];
+const SHAPES = ['box', 'log', 'bag', 'stone', 'spire'] as const satisfies readonly Shape[];
+
+/** Built things out in the weather: blotches, streaks down the walls, damp and moss at the foot */
+const weathered = (damp: number) => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+    m.onBeforeCompile = s => {
+        s.uniforms.uDamp = { value: damp };
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWall;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wallAt = vec4(position, 1.0);\n#ifdef USE_INSTANCING\nwallAt = instanceMatrix * wallAt;\n#endif\nvWall = (modelMatrix * wallAt).xyz;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWall; uniform float uDamp;\n${NOISE}`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+                float blotch = 0.6 * wn(vec2(vWall.x + vWall.z, vWall.y - vWall.z * 0.4) * 0.3) + 0.4 * wn(vec2(vWall.x - vWall.z, vWall.y + vWall.z * 0.3) * 1.15), run = wn(vec2((vWall.x + vWall.z) * 0.85, vWall.y * 0.045));
+                diffuseColor.rgb *= (0.8 + 0.34 * blotch) * (1.0 - 0.24 * smoothstep(0.58, 0.92, run));
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.1, 0.045), uDamp * (0.35 + 0.65 * blotch) * smoothstep(13.0 * (0.4 + blotch), 0.0, vWall.y));`);
+    };
+    m.customProgramCacheKey = () => 'weathered';
+    return m;
+};
+
+export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works' }: {
+    plan: Block[]; x: number; z: number; floor: (x: number, z: number) => number; think: (bits: Bits, dt: number) => void; damp?: number; name?: string;
+}) => {
+    const made = useMemo(() => {
+        const n = Object.fromEntries(SHAPES.map(s => [s, 0])) as Record<Shape, number>;
+        return { bits: plan.map(p => bitOf(p, n[p.shape]++)) as Bits, n };
+    }, [plan]);
+    const mesh = useRef<Partial<Record<Shape, THREE.InstancedMesh | null>>>({});
+    const mat = useMemo(() => weathered(damp), [damp]);
+    const first = useRef(true);
+    useLayoutEffect(() => { first.current = true; for (const o of made.bits) { o.shown = -1; show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0); } return () => mat.dispose(); }, [made, mat]);
+    useFrame((_, delta) => {
+        const dt = Math.min(0.05, delta); think(made.bits, dt);
+        for (const o of made.bits) {
+            if (o.mode === AIR) { if (fly(o, dt, 78, floor(o.pos.x, o.pos.z) + thick(o))) { o.mode = LIES; o.pos.y = floor(o.pos.x, o.pos.z) + thick(o) - 0.3; } }
+            else if (o.mode === LIES && o.age < 1) settle(o, dt);
+            show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0);
+        }
+    });
+    return <group position={[x, 0, z]} name={name} userData={{ bits: made.bits }}>
+        {SHAPES.map(s => made.n[s] > 0 && <instancedMesh key={s} name={s} ref={m => { mesh.current[s] = m; }} args={[GEO[s], mat, made.n[s]]} frustumCulled={false} raycast={() => {}} castShadow receiveShadow customDepthMaterial={DEPTH.tinted} />)}
+    </group>;
+};

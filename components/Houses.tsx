@@ -18,7 +18,7 @@ import { DEPTH, type V3 } from './kit';
 // a flag; there is a man at a window for every man in the house, he looks for whom to shoot
 // at, and the shots come out of his window. For the eye only.
 
-type HouseShape = Exclude<Shape, 'stone'>;
+type HouseShape = Exclude<Shape, 'stone' | 'spire'>;
 interface HousePiece extends Piece {
     shape: HouseShape;
     stub?: boolean; // still stands when the house has come down, but not when the ruin has

@@ -369,7 +369,8 @@ export const Forest = ({ terrain, units, particles, mapType, windRef, lift, fx }
             loose.current.setMatrixAt(i, mat.compose(where.set(l.x, l.y, l.z), quat, big.set(s, s, s)));
             if (l.life <= 0) l.life = -1;
         }
-        loose.current.count = wood.leaves.length; loose.current.visible = any;
+        if (!loose.current.instanceColor) loose.current.setColorAt(0, colour); // or its shader is built when the first tree is hit
+        loose.current.count = any ? wood.leaves.length : 0;
         if (any) loose.current.instanceMatrix.needsUpdate = true;
     });
 

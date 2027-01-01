@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { MapType, Team, TerrainObject } from '../types';
+import { MapType, Particle, Team, TerrainObject } from '../types';
 import { CANVAS_HEIGHT, HORIZON_Y } from '../constants';
 import { BLAZE_TICKS, CRUST, FLOOD, LANDMARK_HP, Landmark, landmarkText, TOPPLE, floodAt } from '../landmarks';
+import type { Rail } from '../goldTrain';
+import { Dam } from './Dam';
 import { Flame } from './FireFx';
 import { Kit } from './kit';
 import { landMaterial, worldUV } from './Landscape';
@@ -30,142 +32,6 @@ const Fate = ({ at = 1, stand, ruin, ...p }: LmProps & { at?: number, stand: Rea
     return <><group ref={a} name="landmark-stands">{stand}</group><group ref={b} name="landmark-ruin" visible={false}>{ruin}</group></>;
 };
 
-const NOISE = `
-    float mh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float mn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
-`;
-
-// ── The dam ─────────────────────────────────────────────────────────────────
-
-const DAM_H = 42;
-const wallKit = (gap: boolean) => {
-    const k = new Kit(), grey = '#a3a8ab', dark = '#7d8388';
-    const slab = (x: number, w: number, h = DAM_H) => {
-        k.box(w, h, 10, grey, [x, h / 2 - 1, 0]);
-        k.box(w, h * 0.55, 7, dark, [x, h * 0.27 - 1, 7]);           // it is thicker at the foot
-        k.box(w + 0.6, 2.4, 14, '#c3c7c9', [x, h, 0]);
-        k.box(w, 3, 1, '#8b9196', [x, h + 2.6, 6.4]);
-    };
-    if (!gap) {
-        slab(0, 128);
-        for (let i = -3; i <= 3; i++) k.box(4, DAM_H - 4, 9, '#8f9599', [i * 17, DAM_H / 2 - 3, 8]);
-        for (const x of [-25.5, -8.5, 8.5, 25.5]) { k.box(8, 9, 2, '#2f3a42', [x, 12, 11.5]); k.box(9.5, 1.6, 3, '#d8b04a', [x, 17.4, 12]); }
-        for (const x of [-42, 42]) { k.box(12, DAM_H + 17, 17, '#959b9f', [x, DAM_H / 2 + 7, 0]); k.box(14, 3, 19, '#5c6368', [x, DAM_H + 16.5, 0]); k.box(5, 4, 0.6, '#ffe9a8', [x, DAM_H + 9, 8.8]); }
-        k.box(5, 12, 5, '#c05040', [0, DAM_H + 6, 0]);
-    } else {
-        for (const s of [-1, 1]) {
-            slab(s * 47, 34);
-            k.box(12, DAM_H + 17, 17, '#959b9f', [s * 42, DAM_H / 2 + 7, 0]); k.box(14, 3, 19, '#5c6368', [s * 42, DAM_H + 16.5, 0]);
-            k.box(12, 27, 10, grey, [s * 26, 12, 1], [0.1, 0, s * 0.16]);
-            k.box(9, 13, 9, dark, [s * 17, 5, 12], [0.5, s * 0.4, s * 0.5]);
-            k.box(7, 6, 8, grey, [s * 9, 2, 27 + s * 5], [0.4, 0.8 * s, 0.2]);
-            k.box(11, 7, 6, '#8f9599', [s * 34, 2, 24], [0.2, 0.5 * s, 0.35 * s]);
-        }
-    }
-    return k.done();
-};
-
-// The reservoir is a hill with a lake in it, cut from the same turf as the land
-const bankOf = (map: MapType, x: number, z: number) => {
-    const g = new THREE.BoxGeometry(1, 1, 1, 10, 4, 10).toNonIndexed(), p = g.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-        const u = p.getX(i) * 2, v = p.getZ(i) * 2, up = p.getY(i) + 0.5, wide = 1 - 0.42 * up;
-        const bump = 1 + 0.07 * Math.sin(u * 4 + v * 7);
-        p.setXYZ(i, u * 172 * wide * bump, up * (DAM_H - 3) - 0.5, -92 + v * (v > 0 ? 92 : 128 * wide));
-    }
-    g.computeVertexNormals();
-    return worldUV(g, x, z);
-};
-
-const floodMaterial = () => new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uFront: { value: 0 }, uFade: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; varying vec3 vAt; void main() { vUv = uv; vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-        uniform float uTime, uFront, uFade; varying vec2 vUv; varying vec3 vAt;
-        ${NOISE}
-        void main() {
-            float back = uFront - vAt.z; if (back < 0.0) discard;
-            float n = mn(vec2(vUv.x * 7.0, vUv.y * 16.0 - uTime * 2.6)) * 0.6 + mn(vec2(vUv.x * 19.0, vUv.y * 40.0 - uTime * 4.2)) * 0.4;
-            vec3 c = mix(vec3(0.13, 0.095, 0.05), vec3(0.34, 0.29, 0.2), n);
-            float foam = smoothstep(0.62, 0.86, n + 0.42 * exp(-back / 26.0));
-            c = mix(c, vec3(0.86, 0.88, 0.84), foam * 0.85);
-            float edge = min(vUv.x, 1.0 - vUv.x);
-            gl_FragColor = vec4(c, uFade * smoothstep(0.0, 0.13, edge + (n - 0.5) * 0.12) * 0.94);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-        }`,
-});
-// The wave itself: a sheet across the valley, bent into a breaker by the vertex shader
-const crestMaterial = () => new THREE.ShaderMaterial({
-    transparent: true, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uHigh: { value: 0 } },
-    vertexShader: `
-        uniform float uTime, uHigh; varying vec2 vUv; varying float vUp;
-        ${NOISE}
-        void main() {
-            vUv = uv;
-            float side = sin(uv.x * 3.14159), k = uv.y, h = uHigh * (0.45 + 0.55 * side) * (0.8 + 0.4 * mn(vec2(uv.x * 9.0, uTime * 2.4)));
-            vUp = k;
-            // Up its back, over the top and down its face
-            vec3 p = vec3(position.x, sin(k * 2.5) * h, mix(-30.0, 9.0 + h * 0.35, k * k) - (1.0 - side) * 12.0);
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-        }`,
-    fragmentShader: `
-        uniform float uTime, uHigh; varying vec2 vUv; varying float vUp;
-        ${NOISE}
-        void main() {
-            float n = mn(vec2(vUv.x * 16.0, vUp * 7.0 - uTime * 3.0)) * 0.6 + mn(vec2(vUv.x * 44.0, vUp * 15.0 - uTime * 5.0)) * 0.4;
-            vec3 c = mix(vec3(0.11, 0.09, 0.055), vec3(0.4, 0.36, 0.27), n * (0.4 + 0.6 * vUp));
-            c = mix(c, vec3(0.95, 0.97, 0.95), smoothstep(0.42, 0.8, n * 0.8 + vUp * 0.5));
-            gl_FragColor = vec4(c, smoothstep(0.0, 0.25, vUp) * smoothstep(0.0, 0.08, min(vUv.x, 1.0 - vUv.x)) * step(0.5, uHigh));
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-        }`,
-});
-
-const Dam = ({ mapType, channel, x, y, ...p }: LmProps & { mapType: MapType, channel: Channel, x: number, y: number }) => {
-    const wide = channel.width + FLOOD.half * 2;
-    const [whole, broken, bank, sheet, crestGeo] = useMemo(() => [wallKit(false), wallKit(true), bankOf(mapType, x, y),
-        ribbon(channel, [{ d: -wide / 2, y: 1.6, a: 1 }, { d: 0, y: 2.8, a: 1 }, { d: wide / 2, y: 1.6, a: 1 }], undefined, HORIZON_Y - 20, CANVAS_HEIGHT + 240),
-        new THREE.PlaneGeometry(wide + 8, 1, 40, 12)], [mapType, channel, wide, x, y]);
-    const flood = useMemo(floodMaterial, []), wave = useMemo(crestMaterial, []);
-    const crest = useRef<THREE.Mesh>(null!), lake = useRef<THREE.Mesh>(null!), jets = useRef<THREE.Group>(null!);
-    const lakeMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2f6f93', roughness: 0.22 }), []);
-    const BLUE = useMemo(() => new THREE.Color('#2f6f93'), []), MUD = useMemo(() => new THREE.Color('#5d4a2e'), []);
-    useEffect(() => () => { flood.dispose(); wave.dispose(); lakeMat.dispose(); TIDE.dry = 0; }, [flood, wave, lakeMat]);
-    useFrame(({ clock }) => {
-        const t = since(p), front = t < 0 ? -1e4 : floodAt(p.lmRef.current!, p.tickRef.current);
-        const over = t - FLOOD.from - FLOOD.run;
-        flood.uniforms.uTime.value = wave.uniforms.uTime.value = clock.elapsedTime;
-        flood.uniforms.uFront.value = t < FLOOD.from ? -1e4 : front;
-        flood.uniforms.uFade.value = 1 - ease(over / FLOOD.dry);
-        const high = t < FLOOD.from ? 0 : 25 * ease((t - FLOOD.from) / 26) * (1 - ease((over + 20) / 50));
-        wave.uniforms.uHigh.value = high;
-        crest.current.position.set(channel.xAt(front), 0, front);
-        crest.current.visible = high > 0.5 || clock.elapsedTime < 1;
-        TIDE.dry = ease((over - FLOOD.dry * 0.35) / (FLOOD.dry * 0.65));
-        const empty = ease((t - FLOOD.from) / 260);
-        lake.current.position.y = DAM_H - 2.2 - 0.5 * empty; // it lies on the bank's flat top, and leaves mud there
-        lakeMat.color.copy(BLUE).lerp(MUD, empty); lakeMat.roughness = 0.22 + 0.7 * empty;
-        jets.current.visible = t < 0;
-        jets.current.children.forEach((c, i) => { c.scale.y = 1 + 0.06 * Math.sin(clock.elapsedTime * 7 + i * 2); });
-    });
-    return (
-        <>
-            <group position={[x, 0, y]}>
-                <Fate {...p} at={FLOOD.from} stand={<Part geo={whole} />} ruin={<Part geo={broken} />} />
-                <mesh geometry={bank} material={landMaterial(mapType, false)} receiveShadow castShadow />
-                <mesh ref={lake} material={lakeMat} position={[0, DAM_H - 2.2, -78]} rotation={[-Math.PI / 2, 0, 0]} scale={[90, 72, 1]}><circleGeometry args={[1, 40]} /></mesh>
-                <group ref={jets}>
-                    {[-25.5, -8.5, 8.5, 25.5].map(jx => <mesh key={jx} position={[jx, 6, 14.5]} rotation={[-0.35, 0, 0]}><planeGeometry args={[6, 13]} /><meshBasicMaterial color="#d7e8ef" transparent opacity={0.75} side={THREE.DoubleSide} /></mesh>)}
-                </group>
-            </group>
-            <mesh geometry={sheet} material={flood} renderOrder={1} name="flood" />
-            <mesh ref={crest} geometry={crestGeo} material={wave} frustumCulled={false} renderOrder={2} />
-        </>
-    );
-};
 
 // ── The sluice ──────────────────────────────────────────────────────────────
 
@@ -410,7 +276,7 @@ const Tag = ({ map, viewer, high, x, y, tint, ...p }: LmProps & { map: MapType, 
         // The other side's aim is its own business
         const by = l ? [Team.WEST, Team.EAST].filter(t => l.marked[t] && (viewer === null || viewer === t)) : [];
         const show = !!l && !l.fell && !l.away && (by.length > 0 || l.hp < LANDMARK_HP);
-        ref.current.visible = show;
+        ref.current.scale.setScalar(1e-4); // never out of the picture, or its shader is built when it is first wanted
         if (!l || !show) return;
         const pulse = by.length ? 1 + 0.05 * Math.sin(clock.elapsedTime * 6) : 1;
         ref.current.scale.set(76 * pulse, 76 * TAG_H / TAG_W * pulse, 1);
@@ -429,7 +295,7 @@ const Tag = ({ map, viewer, high, x, y, tint, ...p }: LmProps & { map: MapType, 
         g.fillStyle = left > 0.5 ? '#fbbf24' : left > 0.25 ? '#fb923c' : '#ef4444'; g.fillRect(18, 52, (TAG_W - 36) * left, 14);
         tex.needsUpdate = true;
     });
-    return <sprite ref={ref} material={mat} position={[x, high, y]} renderOrder={20} visible={false} />;
+    return <sprite ref={ref} material={mat} position={[x, high, y]} renderOrder={20} />;
 };
 
 const HIGH: Partial<Record<Landmark['kind'], [high: number, w: number, h: number, d: number]>> = {
@@ -447,7 +313,7 @@ const Hit = ({ at, size, onPick }: { at: [number, number, number], size: [number
     );
 };
 
-export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, ...p }: LmProps & {
+export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, particles, rail, ...p }: LmProps & { particles: Particle[]; rail?: Rail;
     mapType: MapType; terrain: TerrainObject[]; lift: (x: number, z: number) => number; viewer: Team | null; tint: (t: Team) => string; onPick: (x: number, y: number) => void;
 }) => {
     const l = p.lmRef.current;
@@ -457,7 +323,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, ...p }
     const ground = kind === 'dam' || kind === 'sluice' ? 0 : lift(x, y);
     return (
         <group name="landmark">
-            {kind === 'dam' && ch && <Dam {...p} mapType={mapType} channel={ch} x={x} y={y} />}
+            {kind === 'dam' && ch && <Dam lmRef={p.lmRef} tickRef={p.tickRef} particles={particles} ground={lift} mapType={mapType} channel={ch} rail={rail} />}
             {kind === 'sluice' && ch && <Sluice {...p} x={x} y={y} width={ch.width} />}
             {kind === 'tower' && <Tower {...p} x={x} y={y} />}
             {kind === 'refinery' && <Refinery {...p} x={x} y={y} lift={lift} />}

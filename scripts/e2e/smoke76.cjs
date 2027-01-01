@@ -54,7 +54,7 @@ const no = u => u.toFixed(1);
       const out = { water: 0, bank: 0, of: 0 }, wig = (z, s) => 2 * Math.sin(z * 0.113 + s * 2.1) + 1.5 * Math.sin(z * 0.047 + s * 5.3), blue = l => mean(l, 2) - mean(l, 0);
       const all = segs().slice().sort((a, b) => a.y - b.y), xAt = z => { const i = all.findIndex(s => s.y > z), a = all[i - 1], b = all[i]; return a.x + (b.x - a.x) * (z - a.y) / (b.y - a.y); };
       const free = z => bridges().every(b => Math.abs(b.t.y - z) > 45), w = all[0].w / 2; out.miss = [];
-      const hidden = ['meadow', 'spray', 'flags'].map(n => __ewScene.getObjectByName(n)).filter(Boolean); for (const o of hidden) o.visible = false;
+      const hidden = ['meadow', 'spray', 'flags', 'supplies'].map(n => __ewScene.getObjectByName(n)).filter(Boolean); for (const o of hidden) o.visible = false;
       for (let z = 345; z < 445; z += 7) if (free(z)) {
         const x = xAt(z); await t.look(x, z, [0, 1, 0.12], 150);
         for (const s of [-1, 1]) { const edge = w - 2.4 - wig(z, s), a = blue(await t.snap(x + s * (edge - 5), z, 0, 0.8)), b = blue(await t.snap(x + s * (edge + 4), z, 1.5, 0.8)); out.of++; if (a > -10) out.water++; else out.miss.push([Math.round(z), s, 'in', Math.round(a)]); if (b < -10) out.bank++; else out.miss.push([Math.round(z), s, 'out', Math.round(b)]); }
