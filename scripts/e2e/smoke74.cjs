@@ -172,7 +172,7 @@ field({
     out.ruin = { rubble: !!t.isRubble, skin: c.bits.filter(o => o.p.skin && home(o)).length, stubs: c.bits.filter(o => o.p.stub && home(o)).length, heap: c.bits.filter(o => o.p.heap && home(o)).length };
     out.roof = differs(out.roof, await snap(t.x, t.y, c.y + c.plan.high - 4, 6));
     // Two men are enough to hold that too. They lie low in it
-    for (let i = 0; i < 4 && !t.garrisonUnits.length; i++) { await clear(); await crew('EAST', c, -1, 2); } // whoever got out of it alive would shoot them
+    for (let i = 0; i < 4 && t.occupant !== 'EAST'; i++) { await clear(); if (t.occupant) { t.garrisonUnits = []; t.occupant = null; } await crew('EAST', c, -1, 2); } // whoever got out of it alive would shoot them, or crawl back in first
     await until(() => seen(c, 'EAST').length === 2 && c.posts.every(p => !p.want || p.up > 0.9), 5000);
     out.nest = [t.occupant, seen(c, 'EAST').length, Math.min(...seen(c, 'EAST')) + 19, c.plan.mound]; // a man is 19 high
     t.health = 0; await until(() => c.dust && c.low === 0.5 && !c.bits.some(o => o.mode === 1), 15000); await wait(300);

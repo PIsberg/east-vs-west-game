@@ -70,7 +70,8 @@
  * are hit and come down to a ruin, city blocks a giant tank drives through (smoke74),
  * crates that burst the way they are pushed, barrels that take off and craters
  * that are holes (smoke75), a river men wade through, ice that breaks under them and
- * shells that throw up water (smoke76),
+ * shells that throw up water (smoke76), flags that go up and down with the capture, fly
+ * down the wind and get shot to pieces (smoke77),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

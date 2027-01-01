@@ -19,6 +19,7 @@ import { Forest } from './Forest';
 import { Rocks, naturalArch } from './Rocks';
 import { Stores } from './Stores';
 import { Craters } from './Craters';
+import { Flags, spotOf } from './Flags';
 import { cutByPits, dig } from './pits';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
@@ -160,21 +161,19 @@ const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
     </>;
 };
 
-const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) => {
-    const ownerColor = cap.owner === Team.WEST ? '#1d4ed8' : cap.owner === Team.EAST ? eastColor('#b91c1c') : '#a8a29e';
-    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
-    const pct = Math.min(1, Math.abs(cap.progress) / 300);
-    return <>
-        <FlagSite x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} small={!!small} />
-        {pct > 0.02 && (
-            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
-                </Drape>
-            </group>
-        )}
-    </>;
-};
+// The circle one has to stand in, in the colour of whoever holds it. What stands in it is <Flags>
+const FlagGround = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
+    <Baked><group position={[x, groundAt(x, y), y]}>
+        <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
+            <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
+        </Drape>
+        <Drape cx={x} cz={y} r0={r - 3.5} r1={r} y={0.3} segs={48}>
+            <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
+        </Drape>
+    </group></Baked>
+));
+const ringColor = (owner: Team | null) => owner === Team.WEST ? '#1d4ed8' : owner === Team.EAST ? eastColor('#b91c1c') : '#a8a29e';
+const flagPaint = (team: Team) => team === Team.WEST ? '#2463d8' : eastColor('#cc2a26', '#e08a06');
 
 // Capture the Flag: the ring round a stand, and the one under a flag that is not on it
 const FlagHome = React.memo(({ x, y, color }: { x: number, y: number, color: string }) => <>
@@ -189,65 +188,6 @@ const FlagMark = ({ x, y, color }: { x: number, y: number, color: string }) => (
         <meshBasicMaterial color={color} transparent opacity={0.9} depthWrite={false} depthTest={false} toneMapped={false} />
     </mesh>
 );
-
-const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, y: number, r: number, ownerColor: string, held: boolean, small: boolean }) => {
-    const poleH = small ? 40 : 58;
-    const bannerW = small ? 9 : 13, bannerH = small ? 6 : 8.5;
-    // Sandbag ring around the foot: the objective reads as a dug-in position
-    const bags = small ? 6 : 8;
-    return (
-        <Baked><group position={[x, groundAt(x, y), y]}>
-            {/* Held ground: a faint owner-tinted wash inside the zone */}
-            <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
-            </Drape>
-            {/* Zone marker */}
-            <Drape cx={x} cz={y} r0={r - 3.5} r1={r} y={0.3} segs={48}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
-            </Drape>
-            {/* Capture dial: an unlit track with the leader's arc filling it */}
-            <Drape cx={x} cz={y} r0={r * 0.34} r1={r * 0.34 + 5} y={0.4} segs={40}>
-                <meshBasicMaterial color="#0c0a09" transparent opacity={0.35} depthWrite={false} />
-            </Drape>
-            {/* Earth berm + sandbags at the foot of the pole */}
-            <mesh position={[0, 1, 0]} castShadow receiveShadow>
-                <cylinderGeometry args={[small ? 6 : 8, small ? 7.5 : 10, 2.4, 12]} />
-                <meshStandardMaterial color="#6b5a41" roughness={1} />
-            </mesh>
-            {Array.from({ length: bags }, (_, i) => {
-                const a = (i / bags) * Math.PI * 2;
-                const rr = small ? 6.5 : 8.5;
-                return (
-                    <mesh key={i} position={[Math.cos(a) * rr, 2.6, Math.sin(a) * rr]} rotation={[0, -a, 0]} scale={[3.4, 1.5, 2.4]} castShadow>
-                        <sphereGeometry args={[1, 8, 6]} />
-                        <meshStandardMaterial color={i % 2 ? '#7c6142' : '#8a6f4d'} roughness={1} />
-                    </mesh>
-                );
-            })}
-            {/* Flag pole with a finial */}
-            <mesh position={[0, poleH / 2 + 2, 0]} castShadow>
-                <cylinderGeometry args={[0.7, 0.9, poleH, 8]} />
-                <meshStandardMaterial color="#9ca3af" roughness={0.5} metalness={0.35} />
-            </mesh>
-            <mesh position={[0, poleH + 3, 0]} castShadow>
-                <sphereGeometry args={[1.6, 10, 8]} />
-                <meshStandardMaterial color="#d6b45a" roughness={0.35} metalness={0.6} />
-            </mesh>
-            {/* Banner: two panels at a slight angle so the cloth reads as
-                hanging rather than as a signboard, with a darker shadowed half */}
-            <group position={[0, poleH - bannerH / 2, 0]}>
-                <mesh position={[bannerW * 0.26, 0, bannerW * 0.05]} rotation={[0, 0.13, 0]} castShadow>
-                    <boxGeometry args={[bannerW * 0.55, bannerH, 0.4]} />
-                    <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
-                </mesh>
-                <mesh position={[bannerW * 0.78, -0.4, -bannerW * 0.06]} rotation={[0, -0.16, 0.04]} castShadow>
-                    <boxGeometry args={[bannerW * 0.5, bannerH * 0.92, 0.4]} />
-                    <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
-                </mesh>
-            </group>
-        </group></Baked>
-    );
-});
 
 // Jitters the whole world with an absolute, decaying offset. Absolute offsets
 // (not camera deltas) stay compatible with OrbitControls — nothing accumulates.
@@ -2937,7 +2877,9 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     if (simNow !== undefined) SIM_NOW = simNow;
     RELIEF = reliefOf(terrain, mapType);
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
-    dig(terrain, mapType, [...posts([capture, ...(flanks ?? [])], 11), ...posts(mines, 20), ...posts(banners?.map(b => b.home), 9)]);
+    const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = posts(mines, 24);
+    // Where the flags stand in their circles; no shell digs under them
+    dig(terrain, mapType, [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...posts(mines, 20), ...posts(banners?.map(b => b.home), 9)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
@@ -3065,16 +3007,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                         />
                     </mesh>
                 )))}
-                {capture && <CapturePoint3D cap={capture} />}
-                {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
+                {caps.map((c, i) => <FlagGround key={`cf${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={ringColor(c.owner)} held={!!c.owner} />)}
+                <Flags key={`flags-${mapType}`} caps={caps} big={capture} max={300} terrain={terrain} avoid={digs} units={units} particles={particles} mapType={mapType} ground={groundAt} paint={flagPaint} />
                 {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
-                {flagGrid?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
                 {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
                     <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
 
                 {banners?.map(b => <React.Fragment key={`bn${b.team}`}>
                     <FlagHome x={b.home.x} y={b.home.y} color={teamTint(b.team)} />
-                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={teamTint(b.team)} />
+                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={flagPaint(b.team)} stiff={AIRLESS} />
                     {stateOfBanner(b) !== 'home' && <FlagMark x={b.x} y={b.y} color={teamTint(b.team)} />}
                 </React.Fragment>)}
 

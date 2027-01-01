@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BUILDING_FIRE_RANGE, BUILDING_MAX_GUNS, UNIT_CONFIG } from '../constants';
 import { MapType, Particle, Team, TerrainObject, Unit, UnitType } from '../types';
+import { clothGeometry, clothMaterial, downwind, ragged } from './cloth';
 import { burnAt } from './FireFx';
 import { lcg } from './groundTexture';
 import { AIR, Bit, bitOf, Blasts, carry, COMING, fly, GEO, HOME, hurl, isThere, LIES, lost, Piece, recall, seedOf, settle, Shape, show, thick } from './loose';
@@ -273,22 +274,6 @@ const raise = (map: MapType, w: number, d: number, seed: number, held: boolean):
 const PLANS = new WeakMap<TerrainObject, House>();
 export const houseOf = (t: TerrainObject, map: MapType): House => { let p = PLANS.get(t); if (!p) PLANS.set(t, p = raise(map, t.width || 57, t.height || 44, seedOf(t), !!t.occupiable)); return p; };
 
-// ── The cloth of the flags ──────────────────────────────────────────────────
-
-export const FLAG_TIME = { value: 0 };
-const FLAG = (() => { const g = new THREE.PlaneGeometry(13, 8, 12, 3).translate(6.9, 0, 0); return g; })();
-const flagMaterial = () => {
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide, forceSinglePass: true });
-    m.onBeforeCompile = s => {
-        s.uniforms.uFlag = FLAG_TIME;
-        s.vertexShader = 'uniform float uFlag;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-            float fly = position.x * 0.075, beat = uFlag * 7.0 - position.x * 0.62 + instanceMatrix[3][0];
-            transformed.z += sin(beat) * fly * 1.5; transformed.y += sin(beat * 0.5) * fly * 0.5 - fly * fly * 1.1;`)
-            .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = normalize(vec3(-cos(uFlag * 7.0 - position.x * 0.62 + instanceMatrix[3][0]) * 0.55, 0.0, 1.0));');
-    };
-    return m;
-};
-
 // ── Who is in it, and what the war does to it ───────────────────────────────
 
 export interface Rifleman { geometry: THREE.BufferGeometry; material: THREE.Material; muzzle: V3 }
@@ -324,13 +309,14 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
         });
         return { list, n, men: Math.max(1, men) };
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-    const wave = useMemo(flagMaterial, []);
+    const stiff = mapType === MapType.MOON, wave = useMemo(() => clothMaterial(stiff), [stiff]), sheets = useMemo(() => clothGeometry(0.9, Math.max(1, made.list.length)), [made]);
+    useEffect(() => () => sheets.dispose(), [sheets]);
+    useEffect(() => () => wave.dispose(), [wave]);
     useEffect(() => () => { for (const b of made.list) b.flames.forEach(f => f.out()); }, [made]);
     useEffect(() => { for (const b of made.list) for (const o of b.bits) { o.shown = -1; show(mesh[o.p.shape].current, o, b.t.x, b.y, b.t.y); } for (const m of [west, east, shots, cloth]) for (let i = 0; i < m.current.instanceMatrix.count; i++) { m.current.setMatrixAt(i, HIDE); m.current.instanceMatrix.needsUpdate = true; } }, [made, fx]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useFrame((_, delta) => {
         const dt = Math.min(0.05, delta), g = mapType === MapType.MOON ? 14 : 78;
-        FLAG_TIME.value += dt;
         blasts.hear(live.current.particles, dt, p => { // the panes near it burst
             for (const b of made.list) if (Math.abs(p.x - b.t.x) < (b.t.width || 57) / 2 + p.r * 1.5 + 8 && Math.abs(p.y - b.t.y) < (b.t.height || 44) / 2 + p.r * 1.5 + 8) for (const o of b.bits) {
                 if (o.p.pane === undefined || o.mode !== HOME || Math.hypot(b.t.x + o.p.at[0] - p.x, b.t.y + o.p.at[2] - p.y, o.p.at[1] * 0.7) > p.r * 1.5 + 8) continue;
@@ -404,7 +390,7 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
                 b.flag += Math.sign((held !== null ? 1 : 0) - b.flag) * Math.min(Math.abs((held !== null ? 1 : 0) - b.flag), dt * (held !== null ? 0.9 : 2));
                 const pole = bits[bits.length - 1], px = ruin ? w * 0.36 : plan.pole[0], pz = ruin ? d * 0.2 : plan.pole[2], py = ruin ? plan.mound * 0.5 * b.low : plan.pole[1];
                 if (dust ? pole.mode !== 4 : pole.p.at[0] !== px) { pole.p.at = [px, py + 9, pz]; pole.pos.set(px, py + 9, pz); pole.mode = dust ? 4 : HOME; pole.size = dust ? 0 : 1; pole.q.copy(pole.home); b.busy = Math.max(b.busy, 0.5); }
-                if (b.flag > 0.02 && !dust) { cloth.current.setMatrixAt(nr, MATRIX.compose(POS.set(t.x + px + 0.3, b.y + py + 2 + 12.6 * b.flag, t.y + pz), ROT.identity(), SCALE.setScalar(1))); if (held !== null) { cloth.current.setColorAt(nr, TINT.set(paint(held))); cloth.current.instanceColor!.needsUpdate = true; } } else cloth.current.setMatrixAt(nr, HIDE);
+                if (b.flag > 0.02 && !dust) { cloth.current.setMatrixAt(nr, MATRIX.compose(POS.set(t.x + px + 0.3, b.y + py + 2 + 12.6 * b.flag, t.y + pz), downwind(ROT, stiff), SCALE.setScalar(1))); if (held !== null) { ragged(sheets, nr, 0.8 * (1 - (t.health ?? 1) / (t.maxHealth || t.health || 1)), held); cloth.current.setColorAt(nr, TINT.set(paint(held))); cloth.current.instanceColor!.needsUpdate = true; } } else cloth.current.setMatrixAt(nr, HIDE);
 
                 // ── The fire ──
                 const hot = t.state === 'burning' ? 1 : 0;
@@ -447,6 +433,6 @@ export const Houses = ({ terrain, units, particles, mapType, fx, ground, men, sc
         <instancedMesh key={'w' + key} ref={west} name="garrison:WEST" args={[men.W.geometry, men.W.material, made.men]} frustumCulled={false} raycast={() => {}} dispose={null} />
         <instancedMesh key={'e' + key} ref={east} name="garrison:EAST" args={[men.E.geometry, men.E.material, made.men]} frustumCulled={false} raycast={() => {}} dispose={null} />
         <instancedMesh key={'s' + key} ref={shots} args={[flash.geometry, flash.material, made.men]} frustumCulled={false} raycast={() => {}} dispose={null} />
-        <instancedMesh key={'c' + key} ref={cloth} args={[FLAG, wave, Math.max(1, made.list.length)]} frustumCulled={false} raycast={() => {}} castShadow dispose={null} />
+        <instancedMesh key={'c' + key} ref={cloth} args={[sheets, wave, Math.max(1, made.list.length)]} frustumCulled={false} raycast={() => {}} castShadow dispose={null} />
     </group>;
 };

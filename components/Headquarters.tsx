@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Team } from '../types';
 import { CANVAS_WIDTH, HQ_OUT, HQ_Y } from '../constants';
+import { airless } from '../lunar';
+import { clothGeometry, clothMaterial, downwind } from './cloth';
 import { Flame } from './FireFx';
 import { Kit, type V3 } from './kit';
 import { Baked } from './Scenery';
@@ -99,35 +101,16 @@ const MAT_CHARRED = new THREE.MeshStandardMaterial({ vertexColors: true, roughne
 const MAT_BEACON = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3020').multiplyScalar(3), toneMapped: false });
 const GEO_BEACON = new THREE.SphereGeometry(1.3, 8, 6);
 
-/** The colours over the roof: a field in the side's own, with a white star on a bar */
-const flagTexture = (color: string) => {
-    const cv = document.createElement('canvas');
-    cv.width = 192; cv.height = 112;
-    const g = cv.getContext('2d');
-    if (g) {
-        g.fillStyle = color; g.fillRect(0, 0, 192, 112);
-        g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, 0, 192, 14); g.fillRect(0, 98, 192, 14);
-        g.fillStyle = '#ffffff'; g.beginPath();
-        for (let i = 0; i < 10; i++) { const r = i % 2 ? 14 : 34, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(96 + Math.cos(a) * r, 58 + Math.sin(a) * r); }
-        g.fill();
-    }
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-};
-
-const Colours = ({ color, torn }: { color: string, torn: boolean }) => {
-    const geo = useMemo(() => new THREE.PlaneGeometry(34, 20, 14, 3).translate(17, 0, 0), []);
-    const mat = useMemo(() => new THREE.MeshStandardMaterial({ map: flagTexture(color), side: THREE.DoubleSide, roughness: 0.85, emissive: new THREE.Color(color), emissiveIntensity: 0.25 }), [color]);
+/** The colours over the roof, twice as big as any on the field */
+const Colours = ({ color, torn, team, stiff }: { color: string, torn: boolean, team: Team, stiff: boolean }) => {
+    const ref = useRef<THREE.Mesh>(null!);
+    const geo = useMemo(() => clothGeometry(2.2, 0, team, torn ? 0.85 : 0), [team, torn]), mat = useMemo(() => clothMaterial(stiff, color), [stiff, color]);
     useEffect(() => () => geo.dispose(), [geo]);
-    useEffect(() => () => { mat.map?.dispose(); mat.dispose(); }, [mat]);
-    useFrame(({ clock }) => {
-        const p = geo.getAttribute('position') as THREE.BufferAttribute, t = clock.elapsedTime;
-        for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(x * 0.3 - t * 5) * x * 0.09); }
-        p.needsUpdate = true;
-    });
-    return <mesh geometry={geo} material={mat} scale={torn ? [0.62, 0.8, 1] : 1} castShadow />;
+    useEffect(() => () => mat.dispose(), [mat]);
+    useFrame(() => { downwind(ref.current.quaternion, stiff); if (team === Team.EAST) ref.current.quaternion.premultiply(ABOUT); });
+    return <mesh ref={ref} geometry={geo} material={mat} castShadow />;
 };
+const ABOUT = new THREE.Quaternion(0, 1, 0, 0); // the East's stands the other way round, the wind does not
 
 /** Turns a group about its foot to where it lies once `down`, faster as it goes */
 const Topple = ({ down, at, to, children }: { down: boolean, at: V3, to: V3, children: React.ReactNode }) => {
@@ -172,7 +155,7 @@ export const Headquarters = React.memo(({ team, stage, mapType, cb }: { team: Te
             </Topple>
             <Topple down={stage >= 4} at={[19, 0, -14]} to={[1.2, 0, 0.5]}>
                 <Part g="pole" />
-                <group position={[0.8, 51, 0]} rotation={[0, west ? -0.5 : Math.PI + 0.5, 0]}><Colours color={color} torn={stage >= 3} /></group>
+                <group position={[0.8, 51, 0]}><Colours color={color} torn={stage >= 3} team={team} stiff={airless(mapType)} /></group>
             </Topple>
             {stage >= 1 && <><Flame size={17} position={[-10, 5, -HUT_Z]} /><Flame size={11} position={[4, 4, -HUT_Z + 3]} /></>}
             {stage >= 2 && <><Flame size={26} position={[-27, 10, -20]} /><Flame size={15} position={[-27, 11, -9]} /></>}

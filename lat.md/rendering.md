@@ -165,6 +165,16 @@ far it is to the bank, and the rings and drops, two draw calls for all of them. 
 the ice are in `components/River.tsx`. Where the water ends is worked out by the land and by
 the shader, each for itself; smoke76 compares them in the picture.
 
+## The flags
+
+How high a flag hangs is how far the place has been won: down goes the old one, up the new one.
+
+`components/Flags.tsx` draws the pole, the works at its foot and the dial of every place one
+fights for, and lets the war at them: bags fly, the pole bends, the cloth tears, and whoever
+holds it mends it. `spotOf` finds free ground for the foot inside the circle of the rules. All
+flags of the game are made of `components/cloth.ts`. smoke77 hoists them, shells them and
+steals them.
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per
