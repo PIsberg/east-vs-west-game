@@ -37,6 +37,7 @@ import type { Force } from '../forces';
 import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
 import { Depots } from './Depots';
+import { PRIZE, Supplies } from './Supplies';
 import type { Depot } from '../depots';
 import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
@@ -2360,58 +2361,13 @@ const Flyover3D = ({ fly }: { fly: any }) => {
     );
 };
 
-// Supply crate: parachutes down, then sits beaconed until claimed or despawned
-const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80', gold: '#fbbf24' };
-const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
-    const color = CRATE_COLORS[crate.type];
-    const landed = crate.alt <= 0;
-    const fading = crate.life < 240 ? (Math.floor(Date.now() / 200) % 2 === 0 ? 0.4 : 1) : 1; // blink before despawn
-    return (
-        <group position={[crate.x, crate.alt + lift(crate.x, crate.y), crate.y]}>
-            {/* Gold off the train is a heap, not a parcel */}
-            {crate.type === 'gold' ? <GoldHeap /> : <group rotation={[0, 0.5, 0]}>
-                <mesh position={[0, 4, 0]} castShadow>
-                    <boxGeometry args={[10, 8, 10]} />
-                    <meshStandardMaterial color="#78350f" roughness={1} transparent opacity={fading} />
-                </mesh>
-                <mesh position={[0, 4, 0]}>
-                    <boxGeometry args={[10.3, 2.2, 10.3]} />
-                    <meshBasicMaterial color={color} toneMapped={false} transparent opacity={fading} />
-                </mesh>
-            </group>}
-            {/* Down on its own rocket where a parachute has nothing to hold on to */}
-            {!landed && AIRLESS && <group rotation={[Math.PI, 0, 0]}><Flame size={13} /></group>}
-            {/* Parachute while descending */}
-            {!landed && !AIRLESS && (
-                <group position={[0, 22, 0]}>
-                    <mesh>
-                        <sphereGeometry args={[14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
-                        <meshStandardMaterial color="#e7e5e4" side={THREE.DoubleSide} />
-                    </mesh>
-                    {[[-8, 0], [8, 0], [0, -8], [0, 8]].map(([lx, lz], i) => (
-                        <mesh key={i} position={[lx * 0.5, -7, lz * 0.5]} rotation={[lz !== 0 ? (lz > 0 ? -0.5 : 0.5) : 0, 0, lx !== 0 ? (lx > 0 ? 0.5 : -0.5) : 0]}>
-                            <cylinderGeometry args={[0.15, 0.15, 15]} />
-                            <meshBasicMaterial color="#d6d3d1" />
-                        </mesh>
-                    ))}
-                </group>
-            )}
-            {/* Landing beacon */}
-            {landed && (
-                <group>
-                    <mesh position={[0, 0.5, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={1 + 0.12 * Math.sin(Date.now() * 0.008)}>
-                        <ringGeometry args={[14, 17, 24]} />
-                        <meshBasicMaterial color={color} transparent opacity={0.6 * fading} toneMapped={false} depthWrite={false} />
-                    </mesh>
-                    <mesh position={[0, 20, 0]}>
-                        <cylinderGeometry args={[0.6, 1.4, 32, 6]} />
-                        <meshBasicMaterial color={color} transparent opacity={0.35 * fading} toneMapped={false} depthWrite={false} />
-                    </mesh>
-                </group>
-            )}
-        </group>
-    );
-};
+// Where one has to stand to get it, which is what the rules ask. The parcel itself is <Supplies>
+const SupplyRing = React.memo(({ x, y, type }: { x: number, y: number, type: SupplyCrate['type'] }) => (
+    <>
+        <Baked><group position={[x, groundAt(x, y), y]}><Drape cx={x} cz={y} r0={32} r1={34} y={0.35} segs={48}><meshBasicMaterial color={PRIZE[type]} transparent opacity={0.55} depthWrite={false} /></Drape></group></Baked>
+        {type === 'gold' && <group position={[x, groundAt(x, y), y]}><GoldHeap /></group>}
+    </>
+));
 
 // Orbital laser: red designator line, then a blinding column from the sky
 const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
@@ -2996,7 +2952,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {lasers?.map(l => <SatelliteLaser3D key={l.id} laser={l} />)}
                 {smokes?.map(s => <SmokeCloud3D key={s.id} smoke={s} />)}
 
-                {crates?.map(c => <SupplyCrate3D key={c.id} crate={c} />)}
+                {crates?.map(c => c.alt <= 0 && <SupplyRing key={c.id} x={c.x} y={c.y} type={c.type} />)}
+                {crates && <Supplies crates={crates} terrain={terrain} mapType={mapType} ground={groundAt} lift={lift} wade={RELIEF.water} />}
               </SceneryLayer>
             </ShakeRig>
 

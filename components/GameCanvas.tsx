@@ -8604,6 +8604,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }).map(o => `${o.type}@${Math.round(o.x)},${Math.round(o.y)}`),
         railX: (y: number) => railRef.current ? railX(railRef.current, y) : null,
         crateList: () => cratesRef.current.map(c => ({ ...c })),
+        callCrate: (x: number, y: number, type: SupplyCrate['type'] = 'cash', alt = 230) => { const c = { id: simId(), x, y, alt, type, life: 1300 }; cratesRef.current.push(c); return c.id; },
+        endCrate: (id: string) => { const c = cratesRef.current.find(c => c.id === id); if (c) { c.alt = 0; c.life = 1; } },
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
         // The special operation: what the script has done, and how the order stands

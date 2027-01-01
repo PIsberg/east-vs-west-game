@@ -176,7 +176,8 @@ flags of the game are made of `components/cloth.ts`. smoke77 hoists them, shells
 steals them. The gold mines are sites of the same kind with a tower instead of bags;
 `components/Mines.tsx` moves wheel, bucket and cart while somebody holds them (smoke78). The depots
 (`components/Depots.tsx`) are made of the same loose pieces and take their state from the
-rules with every picture: loads, net, lamp, fire (smoke79).
+rules with every picture: loads, net, lamp, fire (smoke79). So are the supply drops
+(`components/Supplies.tsx`, smoke80).
 
 ## Drawn on demand
 
