@@ -12,6 +12,7 @@
 - **Rocks worth hiding behind.** Lumps with every triangle the same are gone: mossy granite, layered sandstone, slate on edge under snow, basalt columns, sea-worn boulders, slabs of a broken wall in the city and sharp ones on the Moon. They were drawn up to twice as wide as the rules have them, so a man in cover stood inside one; now he kneels behind it. A round meant for him takes a chip off the rock, a blast knocks a piece out and blackens the rest, and what the Leviathan drives over stays there as a heap. The Volcano's natural arch is made of the same columns.
 - **A city that breaks.** The blocks nobody can hold were boxes with windows painted on. Now they are flats over shops with awnings, balconies, fire escapes, water tanks and signs on the roof. No gun brings one down, but a shell in the street blows in the windows next to it, and when the Leviathan or the Mole drives through one, the whole block comes down over it.
 - **Gates in the city wall.** Tanks used to drive through the wall as if it were not there. Now there are two gates with doors, a lintel and lamps, and what a shell brings down lies in the road until it is cleared.
+- **Fixed: boots that slid.** Below fifteen pictures a second the battle slows down, but the men's legs did not, and everybody trod air.
 - **Fixed: a road painted on the water.** The dirt road ran straight across the river, so a broken bridge still looked like a way over.
 
 ## Units worth a closer look (December 2026)

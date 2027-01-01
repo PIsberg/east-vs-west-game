@@ -91,7 +91,7 @@ field({
       f.wide = Math.round(Math.max(...xs) - Math.min(...xs)); f.dive = Math.round(Math.max(...ys) - Math.min(...ys)); f.stood = stood; f.astern = astern;
       __ewDebug.kill(foe); await skip(4);
       f.atAir = 0;
-      for (let k = 0; k < 4 && !f.atAir; k++) { __ewDebug.spawn(foe, 'DRONE', x + s * 380, 300); for (let i = 0; i < 30 && !f.atAir; i++) { await skip(1); f.atAir += missiles(); } }
+      for (let k = 0; k < 10 && !f.atAir; k++) { __ewDebug.spawn(foe, 'DRONE', x + s * 380, 300); for (let i = 0; i < 45 && !f.atAir; i++) { await skip(1); f.atAir += missiles(); } }
       __ewDebug.kill(team);
       const wreck = await until(() => __ewScene.getObjectByName('downed:' + u.id), 6000);
       await skip(1); f.falls = [];
@@ -124,7 +124,7 @@ field({
       await skip(20);
       const bangs = __ewDebug.fxStats.fireballs, high = []; let away = 0, back = 0, looks = 0;
       for (let i = 0; i < 40; i++) {
-        await skip(3);
+        __ewDebug.hurt(foe, 1); await skip(3); // or its target is gone before it has shown everything
         const k = b('Bomb').scale.x; if (k < 0.05) away++; if (k > 0.9) back++;
         looks = Math.min(looks, b('Eye').rotation.z); high.push(at(b('Body'))[1]);
       }

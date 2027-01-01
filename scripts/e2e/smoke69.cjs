@@ -22,7 +22,7 @@
 const field = require('./field.cjs');
 
 field(async t => {
-  const { wait, until, men, hull, clip, bone, at, apart, clear } = t, r = {};
+  const { wait, until, men, hull, clip, bone, at, apart, clear, skip } = t, r = {};
   __ewDebug.flatten();
   __ewDebug.stance('WEST', 'advance'); __ewDebug.stance('EAST', 'hold');
 
@@ -33,7 +33,7 @@ field(async t => {
   await until(() => FOOT.every(t => men('WEST', t)[0] && bone(men('WEST', t)[0].id, 'LowerLegL')), 20000);
   const seen = {}, from = {};
   for (const t of FOOT) from[t] = men('WEST', t)[0].x;
-  for (let i = 0; i < 60; i++) { await wait(90); for (const t of FOOT) { const u = men('WEST', t)[0], l = u && bone(u.id, 'LowerLegL'); if (l) (seen[t] ??= []).push(l.quaternion.x); } }
+  for (let i = 0; i < 60; i++) { await skip(4); for (const t of FOOT) { const u = men('WEST', t)[0], l = u && bone(u.id, 'LowerLegL'); if (l) (seen[t] ??= []).push(l.quaternion.x); } }
   for (const t of FOOT) { const v = seen[t] ?? [0]; const u = men('WEST', t)[0], went = u ? u.x - from[t] : 0; if (Math.max(...v) - Math.min(...v) < 0.15) r.frozen.push(t + ' went ' + went.toFixed(0) + ' ' + (u && clip(u.id)) + ' ' + v.slice(0, 4).map(n => n.toFixed(3)).join()); }
   r.ids = men('WEST').map(u => u.id.length);
   { const m = men('WEST', 'MEDIC')[0]; r.case = [clip(m.id), +apart(at(bone(m.id, 'WristL')), at(bone(m.id, 'Gun'))).toFixed(1)]; } // he puts it down to kneel
@@ -43,13 +43,12 @@ field(async t => {
   hull(s.id).traverse(o => { if (o.isMesh && o.visible && (() => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; })()) meshes++; });
   r.meshes = meshes;
   // While the boot is on the ground, the ground does not move under it
-  const slide = [];
-  let was = null;
-  for (let i = 0; i < 150; i++) {
+  // By whole steps: on a busy machine his place and his bones are not always out of the same picture
+  const slide = [], down = [null, null];
+  for (let i = 0; i < 400 && slide.length < 8; i++) {
     await new Promise(q => requestAnimationFrame(q));
     const f = ['FootL', 'FootR'].map(n => at(bone(s.id, n))), x = at(hull(s.id))[0];
-    if (was) f.forEach((q, k) => { const low = Math.min(f[0][1], f[1][1]); if (x > was.x + 0.05 && q[1] < low + 0.1 && was.f[k][1] < low + 0.35) slide.push((q[0] - was.f[k][0]) / (x - was.x)); });
-    was = { f, x };
+    f.forEach((q, k) => { if (q[1] < 0.6 && q[1] <= f[1 - k][1]) { down[k] ??= { foot: q[0], x, n: 0 }; down[k].to = [q[0], x]; } else if (down[k]) { const d = down[k], went = d.to[1] - d.x; if (went > 2.5) slide.push((d.to[0] - d.foot) / went); down[k] = null; } });
   }
   slide.sort((a, c) => a - c);
   r.slide = slide.length ? +slide[slide.length >> 1].toFixed(2) : null; // 0: planted, 1: carried along like a statue
@@ -164,7 +163,7 @@ field(async t => {
 }, (out, check) => {
   check(!out.frozen.length, 'slides over the field in a frozen pose: ' + out.frozen.join(' | '));
   check(out.meshes === 1, 'a rifleman is ' + out.meshes + ' meshes');
-  check(out.slide !== null && Math.abs(out.slide) < 0.45, 'his boots slide: ' + out.slide + ' of his own speed');
+  check(out.slide !== null && Math.abs(out.slide) < 0.3, 'his boots slide: ' + out.slide + ' of his own speed');
   check(out.stands, 'no pose for standing about');
   check(out.kneels, 'told to hold, he does not take a knee');
   check(out.kneelFire, 'does not shoot from the knee');

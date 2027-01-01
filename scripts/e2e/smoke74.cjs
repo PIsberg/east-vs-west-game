@@ -87,8 +87,8 @@ field({
     out.drawn = [all().length, __ewDebug.buildings.length];
     // Where the men at the windows are, seen from the middle of that house
     const seen = (b, team) => {
-      const m = __ewScene.getObjectByName('garrison:' + team).instanceMatrix.array, l = [];
-      for (let i = b.first; i < b.first + 9; i++) if (Math.abs(m[i * 16]) + Math.abs(m[i * 16 + 2]) > 0.01) l.push([m[i * 16 + 12] - b.t.x, m[i * 16 + 13] - b.y, m[i * 16 + 14] - b.t.y]);
+      const all = __ewScene.getObjectByName('garrison:' + team), m = all.instanceMatrix.array, l = [];
+      for (let i = 0; i < all.count; i++) if (Math.abs(m[i * 16 + 12] - b.t.x) < b.t.width / 2 + 12 && Math.abs(m[i * 16 + 14] - b.t.y) < b.t.height / 2 + 12) l.push([m[i * 16 + 12] - b.t.x, m[i * 16 + 13] - b.y, m[i * 16 + 14] - b.t.y]);
       return l;
     };
     const mean = (l, f) => l.reduce((n, o) => n + f(o), 0) / (l.length || 1), gear = b => b.bits.filter(o => o.p.gear);
@@ -130,8 +130,8 @@ field({
   storm: async ({ until, wait, look, snap, skip, men, clear, differs }) => {
     const out = {}, all = () => __ewScene.getObjectByName('houses')?.userData.houses ?? [], home = o => o.mode === 0;
     const seen = (b, team) => {
-      const m = __ewScene.getObjectByName('garrison:' + team).instanceMatrix.array, l = [];
-      for (let i = b.first; i < b.first + 9; i++) if (Math.abs(m[i * 16]) + Math.abs(m[i * 16 + 2]) > 0.01) l.push(m[i * 16 + 13] - b.y);
+      const all = __ewScene.getObjectByName('garrison:' + team), m = all.instanceMatrix.array, l = [];
+      for (let i = 0; i < all.count; i++) if (Math.abs(m[i * 16 + 12] - b.t.x) < b.t.width / 2 + 12 && Math.abs(m[i * 16 + 14] - b.t.y) < b.t.height / 2 + 12) l.push(m[i * 16 + 13] - b.y);
       return l;
     };
     const mean = (l, f) => l.reduce((n, o) => n + f(o), 0) / (l.length || 1);
@@ -172,7 +172,7 @@ field({
     out.ruin = { rubble: !!t.isRubble, skin: c.bits.filter(o => o.p.skin && home(o)).length, stubs: c.bits.filter(o => o.p.stub && home(o)).length, heap: c.bits.filter(o => o.p.heap && home(o)).length };
     out.roof = differs(out.roof, await snap(t.x, t.y, c.y + c.plan.high - 4, 6));
     // Two men are enough to hold that too. They lie low in it
-    await clear(); await crew('EAST', c, -1, 2); // whoever got out of it alive would shoot them
+    for (let i = 0; i < 4 && !t.garrisonUnits.length; i++) { await clear(); await crew('EAST', c, -1, 2); } // whoever got out of it alive would shoot them
     await until(() => seen(c, 'EAST').length === 2 && c.posts.every(p => !p.want || p.up > 0.9), 5000);
     out.nest = [t.occupant, seen(c, 'EAST').length, Math.min(...seen(c, 'EAST')) + 19, c.plan.mound]; // a man is 19 high
     t.health = 0; await until(() => c.dust && c.low === 0.5 && !c.bits.some(o => o.mode === 1), 15000); await wait(300);

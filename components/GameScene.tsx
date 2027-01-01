@@ -879,7 +879,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         }
         if (wet || m.wet) { MUZZLE_ALT.set(unit.id, man.muzzle[m.clip][1] * scale - wet); m.wet = wet; }
         if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, drop < 1e4 ? drop / 1000 : (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
-        if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
+        if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.04, 1.8); // a slow machine has a slow battle, and his feet are no faster
         if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
         if (m.bolt && SIM_NOW >= m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
         // Gone to ground among the trees, his side's colour drains out of him
