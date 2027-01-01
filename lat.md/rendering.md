@@ -97,7 +97,9 @@ one skinned mesh in which wheels, track links, turret, barrel and hatch all move
 `run()` puts it into the joints; React has no part in it. The Mammoth has a second gun
 of its own kind: `Duty.pod` turns and tilts the launcher on its roof while the turret
 follows `aim` (smoke87). On the rocket launcher `Duty.salvo` and `Duty.charge` say how many
-rockets one sees in the rack (smoke88). Each side has its own
+rockets one sees in the rack (smoke88). What has been upgraded ([[game-loop#Upgrades]]) is
+a plan of its own per level: `fitOut` finds the sides and the roof of any machine with a ray and
+bolts plates, muzzles and exhausts on, `decorate` does it for the men (smoke90). Each side has its own
 design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
 sinks or falls out of the sky is shown a moment longer than the rules know it
 (`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also

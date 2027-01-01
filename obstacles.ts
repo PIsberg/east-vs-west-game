@@ -29,8 +29,8 @@ export const stands = (o: TerrainObject): boolean => o.type === 'obstacle' && o.
 export const bars = (o: TerrainObject, team: Team, tick: number): boolean => stands(o) && o.owner !== team && tick >= (o.ready ?? 0);
 
 /** Where the pieces of a row come to stand: across the field, a little out of line */
-export const rowAt = (at: Vector2D): Vector2D[] =>
-  Array.from({ length: OBSTACLES.row }, (_, i) => ({ x: at.x + (i % 2 ? 5 : -2), y: at.y + (i - (OBSTACLES.row - 1) / 2) * OBSTACLES.gap }));
+export const rowAt = (at: Vector2D, row: number = OBSTACLES.row): Vector2D[] =>
+  Array.from({ length: row }, (_, i) => ({ x: at.x + (i % 2 ? 5 : -2), y: at.y + (i - (row - 1) / 2) * OBSTACLES.gap }));
 
 /** Is there room for one? The water, the road to a bridge, houses and whatever else stands there say no */
 export const fits = (at: Vector2D, things: TerrainObject[]): boolean =>

@@ -194,6 +194,18 @@ their own, so the good hands of a seed are what they always were. The offer carr
 `until`: at that tick its first card counts, and the next good deal waits for it.
 Otherwise a bad hand could simply be ignored. Covered by smoke67.
 
+## Upgrades
+
+For money a side makes one kind of unit better for the rest of the battle, in three steps.
+
+The steps and prices are data in `upgrades.ts`; the levels are lockstep state
+([[online-play#Determinism foundation]]) and a step travels as a sim command. Health is
+stamped on the unit, on those in the field when the step is bought and on everyone who
+arrives later (`kitOut`). Damage, speed, reloading and the special gains of strikes, smoke,
+mines, medics and engineers are read where the number is committed, as with [[game-loop#War Cards]].
+The computer spends on what it has bought most of ([[cpu-ai#Difficulty vs personality]]), and the
+levels march along in [[game-loop#The Long March]]. Covered by smoke90.
+
 ## The single projectile resolver
 
 There is exactly ONE projectile resolver in `tick()` — do not add a second.

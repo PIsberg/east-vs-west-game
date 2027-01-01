@@ -1385,18 +1385,77 @@ const DESIGNS = {
 export type Design = keyof typeof DESIGNS;
 export const isBuilt = (type: string): type is Design => type in DESIGNS;
 
+/**
+ * What an upgrade (upgrades.ts) looks like, for any machine: bricks of extra armor along its
+ * sides, a heavier muzzle with a gilded ring, a pair of exhausts. Nobody measured them out for
+ * each: a probe looks where the sides and the roof are, and the pieces go there.
+ */
+const fitOut = (y: Yard, type: Design, grade: number) => {
+    const ray = new THREE.Raycaster(), solid = (joint: string) => y.parts.filter(g => g.getAttribute('skinIndex').getX(0) === y.names.indexOf(joint)).map(g => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+    const body = y.joints.Body ? 'Body' : 'Frame', hull = solid(body), box = new THREE.Box3();
+    for (const m of hull) box.expandByObject(m);
+    const hit = (on: THREE.Object3D[], from: V3, way: V3) => { ray.set(new THREE.Vector3(...from), new THREE.Vector3(...way)); return ray.intersectObjects(on, false)[0]?.point; };
+    /** A row of bricks on both sides of a joint, from `a` to `b` along it, at the height `h` */
+    const bricks = (joint: string, on: THREE.Object3D[], a: number, b: number, h: number, n: number, tall: number, least: number) => {
+        const step = (b - a) / n;
+        for (const s of [1, -1]) for (let i = 0; i < n; i++) {
+            const x = a + (i + 0.5) * step, at = [-0.3, 0, 0.3].map(k => hit(on, [x + k * step, h, s * 60], [0, 0, -s])).filter(Boolean) as THREE.Vector3[];
+            if (at.length < 3) continue;
+            const z = Math.max(...at.map(p => Math.abs(p.z)));
+            if (z < least) continue;
+            y.box(joint, [step * 0.84, tall, 1.1], HUE.coat, i % 2 ? 0.8 : 0.62, [x, h, s * (z + 0.45)]).box(joint, [step * 0.5, 0.35, 0.3], HUE.steel, 0, [x, h + tall * 0.28, s * (z + 1.05)]);
+        }
+    };
+    const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), flies = type === 'HELICOPTER' || type === 'FIGHTER' || type === 'DRONE';
+    if (flies) bricks(body, hull, mid.x - size.x * 0.02, mid.x + size.x * 0.3, mid.y, 3, Math.min(2, size.y * 0.3), 0.8);
+    else bricks(body, hull, mid.x - size.x * 0.34, mid.x + size.x * 0.34, mid.y + size.y * 0.12, type === 'JEEP' ? 4 : 6, Math.min(2.8, size.y * 0.3), size.z * 0.28);
+    if (y.joints.Turret && !flies) {
+        const turret = solid('Turret'), t = new THREE.Box3();
+        for (const m of turret) t.expandByObject(m);
+        const w = t.getSize(new THREE.Vector3()), c = t.getCenter(new THREE.Vector3());
+        if (w.x > 10) bricks('Turret', turret, c.x - w.x * 0.18, c.x + w.x * 0.3, c.y, 4, Math.min(2.6, w.y * 0.45), w.z * 0.2);
+    }
+    if (grade > 1) for (const { joint, at } of y.tips) {
+        // The bore runs from the joint the barrel hangs on to the tip
+        const tip = new THREE.Vector3(...at), from = new THREE.Vector3(...y.joints[joint].at); from.z = tip.z;
+        const way = tip.clone().sub(from);
+        if (way.length() < 2.5) way.set(1, 0, 0);
+        const far = way.length(); way.normalize();
+        let r = 0.45, R = 0.45; // the barrel behind the muzzle, and the muzzle as it is
+        const v = new THREE.Vector3(), axis = new THREE.Vector3();
+        for (const m of solid(joint)) { const P = m.geometry.getAttribute('position'); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).sub(tip); const d = v.dot(way); axis.copy(v).addScaledVector(way, -d); if (axis.length() > (joint === body ? 0.8 : 2.4) || d > 0.5) continue; if (d > -2.5) R = Math.max(R, axis.length()); else if (d > -far * 0.75 && d < -3.5) r = Math.max(r, axis.length()); } }
+        const along = (d: number) => tip.clone().addScaledVector(way, -d).toArray() as V3, len = Math.min(2.6, far * 0.25), wide = Math.max(R * 1.06, Math.min(r * 1.35, R + 0.5));
+        y.tube(joint, along(len), along(0.1), wide, wide, HUE.steel, 0.15, 10).tube(joint, along(len + 1.5), along(len + 0.7), wide * 1.02, wide * 1.02, HUE.gold, 0, 10);
+    }
+    if (grade > 1 && !y.tips.length) for (const s of [1, -1]) { // nothing to shoot with: cans and boxes on the outside
+        const x = mid.x + size.x * 0.16, p = hit(hull, [x, mid.y + size.y * 0.1, s * 60], [0, 0, -s]);
+        if (p) for (let i = 0; i < 3; i++) y.box(body, [1.9, 2.6, 1.3], i === 1 ? HUE.gold : HUE.olive, 0.1, [x + (i - 1) * 2.3, p.y, p.z + s * 1.4]);
+    }
+    if (grade > 2) for (const s of [1, -1]) {
+        // On a lorry behind the cab, not among the men
+        // A box with a rotor in it is wider than the hull: inwards until there is a roof to stand on
+        const truck = type === 'TRANSPORT', x = box.min.x + size.x * (truck ? 0.6 : 0.13), p = [0.4, 0.32, 0.24, 0.16, 0.1, 0.05].slice(truck ? 0 : 2).map(k => hit(hull, [x, 90, s * size.z * k], [0, -1, 0])).find(Boolean);
+        if (!p) continue;
+        const z = p.z;
+        if (flies) y.tube(body, [x + 3, p.y + 0.5, z], [x - 2.5, p.y + 0.9, z], 0.8, 1, HUE.steel, 0, 9).tube(body, [x - 2.5, p.y + 0.9, z], [x - 3, p.y + 0.93, z], 1.1, 1.1, HUE.gold, 0, 9);
+        else y.tube(body, [x, p.y - 0.5, z], [x - 0.7, p.y + 4.6, z], 0.75, 0.75, HUE.steel, 0, 9).tube(body, [x - 0.7, p.y + 4.4, z], [x - 1.9, p.y + 5.7, z], 0.75, 0.95, HUE.dark, 0, 9).tube(body, [x - 0.28, p.y + 1.6, z], [x - 0.42, p.y + 2.5, z], 0.95, 0.95, HUE.gold, 0, 9);
+    }
+    for (const m of hull) m.material.dispose();
+};
+
 const PLANS = new Map<string, Plan>();
-/** Drawn once per type and side */
-export const planOf = (type: Design, side: Side): Plan => {
-    let p = PLANS.get(type + side);
+/** Drawn once per type, side and upgrade */
+export const planOf = (type: Design, side: Side, grade = 0): Plan => {
+    let p = PLANS.get(type + side + grade);
     if (!p) {
         const { build, pose, wreck, springs } = DESIGNS[type], y = new Yard();
         build(y, side);
+        if (grade && !type.startsWith('MINE')) fitOut(y, type, grade);
         const geometry = mergeBufferGeometries(y.parts, false)!;
         y.parts.forEach(g => g.dispose());
         geometry.computeBoundingSphere();
         geometry.boundingSphere!.radius *= 1.25;
-        PLANS.set(type + side, p = { geometry, names: y.names, joints: y.joints, wheels: y.wheels, tracks: y.tracks, tips: y.tips, pose, wreck, springs });
+        PLANS.set(type + side + grade, p = { geometry, names: y.names, joints: y.joints, wheels: y.wheels, tracks: y.tracks, tips: y.tips, pose, wreck, springs });
     }
     return p;
 };

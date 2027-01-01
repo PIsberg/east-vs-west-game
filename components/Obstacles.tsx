@@ -131,7 +131,7 @@ export const Obstacles = ({ terrain, units, particles, mapType, tick, paint, gro
                 else if (d < 46 && Math.abs(dz) < 22) { az = Math.max(-22, Math.min(22, (dz < 0 ? -1 : 1) * 25 - dz)) * Math.min(1, (46 - d) / 16); ax = 0; }
             }
             const health = t.health ?? OBSTACLES.health; if (health < r.was) r.shake = 1; r.was = health;
-            const worn = 1 - health / OBSTACLES.health, lean = 0.1 * r.shake + 0.42 * worn, k = Math.min(1, dt * 5);
+            const worn = Math.max(0, 1 - health / (t.maxHealth ?? OBSTACLES.health)), lean = 0.1 * r.shake + 0.42 * worn, k = Math.min(1, dt * 5);
             if (lx || lz) { r.lean.x += (lx * lean - r.lean.x) * k; r.lean.y += (lz * lean - r.lean.y) * k; } else if (worn && !r.lean.lengthSq()) r.lean.set(0.3 * worn, 0);
             const near = Math.min(1, dt * 3.5), mx = (ax - r.x) * near, mz = (az - r.z) * near; r.x += mx; r.z += mz;
             r.shake = Math.max(0, r.shake - dt * 3);

@@ -21,7 +21,7 @@ export interface BattleReport {
   // A special operation, how it went, and whether that was the last of them; an
   // endless battle has the wave it got to instead
   op?: { stars: number; why: string; all?: boolean; wave?: number;
-    march?: { line: number; cash: number; army: { type: UnitType; kills: number }[]; done?: boolean; oaths?: number } }; // the Long March: what is left, and was it the capital
+    march?: { line: number; cash: number; army: { type: UnitType; kills: number }[]; gear?: Partial<Record<UnitType, number>>; done?: boolean; oaths?: number } }; // the Long March: what is left, and was it the capital
 }
 
 export interface Career {

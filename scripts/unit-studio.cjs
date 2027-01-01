@@ -3,7 +3,7 @@
  *
  *   node scripts/unit-studio.cjs SNIPER [out.png]      (dev server running)
  *   --then="js"   one more row: runs that (id: the unit), then eight pictures
- *   --team=EAST  --map=COUNTRYSIDE  --foe=TRANSPORT:150  --near=1  --query=...
+ *   --team=EAST  --map=COUNTRYSIDE  --foe=TRANSPORT:150  --near=1  --grade=3 (upgrades)  --query=...
  *
  * First row: standing, from the front, the side, the back, and as the player sees
  * it. Second row: on the move. Then the shot, one picture after the other from the
@@ -33,7 +33,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await new Promise(r => setTimeout(r, 3500)); // models
   const [foe, away = '150'] = arg('foe', 'TRANSPORT:150').split(':');
   p.on('console', m => { if (/^studio/.test(m.text())) console.log(m.text()); });
-  const url = await p.evaluate(async ({ type, team, foe, away, near, then, far }) => {
+  const url = await p.evaluate(async ({ type, team, foe, away, near, then, far, grade }) => {
     const frame = () => new Promise(r => requestAnimationFrame(r)), wait = ms => new Promise(r => setTimeout(r, ms));
     const s = team === 'WEST' ? 1 : -1, other = team === 'WEST' ? 'EAST' : 'WEST', gl = __ewGL, cam = __ewCamObj;
     const W = 360, H = 270, rows = [], sheet = [];
@@ -66,6 +66,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const y = type === 'GUNBOAT' ? 330 : 312, boat = __ewDebug.riverSegs.find(r => Math.abs(r.y - y) < 12);
     if (type !== 'GUNBOAT') __ewDebug.flatten();
     __ewDebug.setWeather('clear', 600); __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold');
+    for (let i = 0; i < grade; i++) { __ewDebug.setMoney(team, 5000); __ewDebug.upgrade(team, type); __ewDebug.fastForward(1); }
     let id = put(team, type, type === 'GUNBOAT' ? boat.x : 400 - s * 165, y); await wait(1200);
     // Paratroopers come by plane, four at a time: the first one down has the stage
     if (type === 'AIRBORNE') { while (!__ewDebug.roster().length) __ewDebug.fastForward(10); __ewDebug.fastForward(330); id = __ewDebug.roster()[0].id; await wait(900); }
@@ -81,7 +82,7 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     const out = document.createElement('canvas'); out.width = W * 4; out.height = H * rows.length; const g = out.getContext('2d');
     rows.forEach((r, j) => r.forEach((c, i) => g.drawImage(c, i * W, j * H)));
     return out.toDataURL('image/png');
-  }, { type, team: arg('team', 'WEST'), foe, away, near: +arg('near', 1), then: arg('then', ''), far: +arg('far', 95) });
+  }, { type, team: arg('team', 'WEST'), foe, away, near: +arg('near', 1), then: arg('then', ''), far: +arg('far', 95), grade: +arg('grade', 0) });
   fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
   console.log(file);
   await b.close();

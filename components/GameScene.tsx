@@ -705,7 +705,7 @@ const REST_MS = 2600;     // stood this long with nothing to do, he takes a knee
 const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role, flash?: number, flashColor?: string }) => {
     const scale = TROOPER_SCALE(unit.type);
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
-    const man = trooper(scene, animations, role, unit.team === Team.WEST ? 'W' : 'E', GROUND);
+    const man = trooper(scene, animations, role, unit.team === Team.WEST ? 'W' : 'E', GROUND, unit.grade);
     const coat = { materials: ['*'], color: teamTint(unit.team), strength: 0.8, rim: 0.7, camo: 7 };
     const obj = useTintedClone(MODEL_URL.soldier, [coat], man.scene);
     const group = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null!), tilt = useRef<THREE.Group>(null!), glint = useRef<THREE.Sprite>(null), seam = useRef<THREE.Sprite>(null);
@@ -926,7 +926,7 @@ const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode })
     return <group ref={ref}>{children}</group>;
 };
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
-    const m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team]);
+    const grade = unit.grade ?? 0, m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E', grade), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team, grade]);
     useMemo(() => (m.bones.Rotor ?? (m.bones.Prop0 && m.bones.Body))?.add(rotorDisc(unit.type, unit.team === Team.WEST ? 'W' : 'E')), [m]);
     useEffect(() => () => { m.mesh.skeleton.dispose(); for (const k of [unit.id, unit.id + '^']) { MUZZLE_ALT.delete(k); MUZZLE_OUT.delete(k); } }, [m, unit.id]);
     const frame = useRef<THREE.Group>(null!), muzzle = useRef<THREE.Group>(null);
@@ -1042,7 +1042,7 @@ let restless = 0;
 // Read another field of the unit in there, and it has to be named here.
 const looksOf = (u: Unit, focused: boolean, selected: boolean): string => {
     if (!CALM.has(u.type) || focused || selected || u.byHand || u.falling !== undefined) return 'r' + restless++;
-    if (ROLE_OF[u.type] || isBuilt(u.type)) return [u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0, u.width, u.height, u.type === UnitType.BUNKER ? (u.buildUntil ? -1 : u.garrison ?? 0) : 0].join(); // the rest runs in Trooper and MachineModel
+    if (ROLE_OF[u.type] || isBuilt(u.type)) return [u.grade ?? 0, u.lastHitTime && SIM_NOW - u.lastHitTime < 140 ? 1 : 0, u.orders ?? '', u.isEntrenched ? altitudeOf(u) + 1 : 0, u.veterancy ?? 0, u.colossus ? 1 : 0, u.width, u.height, u.type === UnitType.BUNKER ? (u.buildUntil ? -1 : u.garrison ?? 0) : 0].join(); // the rest runs in Trooper and MachineModel
     const pace = u.vel ? Math.hypot(u.vel.x, u.vel.y) : 0;
     const firing = u.attackCooldown > ((UNIT_CONFIG[u.type] as any).attackSpeed - flashTicks(u.type));
     return [
@@ -1109,7 +1109,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {/* Geometry based on Type */}
                 {
                     unit.type === UnitType.SOLDIER && (
-                        <Suspense fallback={null}><Trooper unit={unit} role="rifleman" flash={0.8} /></Suspense>
+                        <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="rifleman" flash={0.8} /></Suspense>
                     )
                 }
                 {isBuilt(unit.type) && !config.isFlying && <MachineModel unit={unit} design={unit.type} gunYaw={gunYaw} scale={unit.colossus ? COLOSSUS.scale : 1} />}
@@ -1129,17 +1129,17 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                 {unit.type === UnitType.ZEPPELIN && <Zeppelin team={unit.team} paint={teamTint(unit.team)} stage={unit.bossStage ?? 0} seed={unit.id.charCodeAt(0)} />}
                 {
                     unit.type === UnitType.SPECIAL_FORCES && (
-                        <Suspense fallback={null}><Trooper unit={unit} role="commando" flash={1.7} /></Suspense>
+                        <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="commando" flash={1.7} /></Suspense>
                     )
                 }
 
                 {/* His canopy is drawn with all the others (Canopies) */}
-                {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
+                {unit.type === UnitType.AIRBORNE && <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="paratrooper" flash={0.8} /></Suspense>}
 
                 {
                     unit.type === UnitType.SNIPER && (
                         // A pale crack, not a fireball: his tells are the dust it lifts and the glint of his scope
-                        <Suspense fallback={null}><Trooper unit={unit} role="sniper" flash={1.5} flashColor={fireFx.flashColor} /></Suspense>
+                        <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="sniper" flash={1.5} flashColor={fireFx.flashColor} /></Suspense>
                     )
                 }
 
@@ -1156,13 +1156,13 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
                     )
                 }
 
-                {unit.type === UnitType.FLAMETHROWER && <Suspense fallback={null}><Trooper unit={unit} role="flamer" /></Suspense>}
+                {unit.type === UnitType.FLAMETHROWER && <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="flamer" /></Suspense>}
 
-                {unit.type === UnitType.MEDIC && <Suspense fallback={null}><Trooper unit={unit} role="medic" flash={0} /></Suspense>}
+                {unit.type === UnitType.MEDIC && <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="medic" flash={0} /></Suspense>}
 
-                {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper unit={unit} role="engineer" flash={0} /></Suspense>}
+                {unit.type === UnitType.ENGINEER && <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="engineer" flash={0} /></Suspense>}
 
-                {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper unit={unit} role="mortar" flash={2.2} /></Suspense>}
+                {unit.type === UnitType.MORTAR && <Suspense fallback={null}><Trooper key={unit.grade ?? 0} unit={unit} role="mortar" flash={2.2} /></Suspense>}
 
                 {/* How many are in the bunker, "2/4": the label the strongpoints have */}
                 {unit.type === UnitType.BUNKER && !unit.buildUntil && (() => {
@@ -1513,6 +1513,9 @@ const GEO_BLOB_FLAT = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const MAT_INST_RING = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
 const MAT_INST_BLOB = withInstanceAlpha(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
 const MAT_INST_BAR = new THREE.MeshBasicMaterial();
+// One per upgrade of his kind (upgrades.ts), flat on the ground at the edge of his ring
+const GEO_PIP = (() => { const s = new THREE.Shape(); ([[0, 0], [2.6, 2.4], [5.2, 0], [5.2, 1.6], [2.6, 4], [0, 1.6]] as const).forEach(([x, y], i) => i ? s.lineTo(x - 2.6, y - 2) : s.moveTo(x - 2.6, y - 2)); return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2); })();
+const MAT_INST_PIP = new THREE.MeshBasicMaterial({ color: '#ffc93c', toneMapped: false, side: THREE.DoubleSide });
 
 // Airborne units hang under a parachute on the way in; drones and fighters fly.
 const unitYOffset = (unit: Unit) => {
@@ -1527,18 +1530,18 @@ const unitYOffset = (unit: Unit) => {
 const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terrain: TerrainObject[], cbMode: boolean }) => {
     const ringRef = useRef<THREE.InstancedMesh>(null!);
     const blobRef = useRef<THREE.InstancedMesh>(null!);
-    const barRef = useRef<THREE.InstancedMesh>(null!);
+    const barRef = useRef<THREE.InstancedMesh>(null!), pipRef = useRef<THREE.InstancedMesh>(null!);
     const ringGeo = useAlphaGeometry(GEO_RING_FLAT, MAX_UNIT_INSTANCES);
     const blobGeo = useAlphaGeometry(GEO_BLOB_FLAT, MAX_UNIT_INSTANCES);
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const col = useMemo(() => new THREE.Color(), []);
 
     useFrame(({ camera }) => {
-        const ring = ringRef.current, blob = blobRef.current, bar = barRef.current;
-        if (!ring || !blob || !bar) return;
+        const ring = ringRef.current, blob = blobRef.current, bar = barRef.current, pip = pipRef.current;
+        if (!ring || !blob || !bar || !pip) return;
         const ringA = ring.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
         const blobA = blob.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
-        let r = 0, b = 0, h = 0;
+        let r = 0, b = 0, h = 0, p = 0;
         // Health bars turn to the camera, which from the driver's seat looks along the field
         const e = camera.matrixWorld.elements, rx = e[0] / (Math.hypot(e[0], e[2]) || 1), rz = e[2] / (Math.hypot(e[0], e[2]) || 1);
 
@@ -1563,6 +1566,14 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 ring.setColorAt(r, col.set(u.team === Team.WEST ? '#3b82f6' : (cbMode ? '#f59e0b' : '#ef4444')));
                 ringA.setX(r, u.camouflaged ? 0.1 : 0.32);
                 r++;
+                for (let i = 0; i < (u.grade ?? 0) && !u.camouflaged && p < MAX_UNIT_INSTANCES; i++) { // towards whoever looks at it
+                    const off = (i - (u.grade! - 1) / 2) * 6, px = ux + rx * off - rz * (s + 3), pz = uz + rz * off + rx * (s + 3);
+                    dummy.position.set(px, Math.max(rim, cfg.isFlying ? -9 : lift(px, pz)) + 2, pz); // over the grass
+                    dummy.rotation.set(0, Math.atan2(-rz, rx), 0);
+                    dummy.scale.setScalar(1);
+                    dummy.updateMatrix();
+                    pip.setMatrixAt(p++, dummy.matrix);
+                }
             }
 
             // Shadow blob under aircraft
@@ -1604,7 +1615,8 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             }
         }
 
-        ring.count = r; blob.count = b; bar.count = h;
+        ring.count = r; blob.count = b; bar.count = h; pip.count = p;
+        pip.instanceMatrix.needsUpdate = true;
         for (const [m, a] of [[ring, ringA], [blob, blobA]] as const) {
             m.instanceMatrix.needsUpdate = true;
             if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -1619,6 +1631,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
             <instancedMesh ref={ringRef} args={[ringGeo, MAT_INST_RING, MAX_UNIT_INSTANCES]} frustumCulled={false} />
             <instancedMesh ref={blobRef} args={[blobGeo, MAT_INST_BLOB, MAX_UNIT_INSTANCES]} frustumCulled={false} />
             <instancedMesh ref={barRef} args={[GEO_HEALTH_BAR, MAT_INST_BAR, MAX_UNIT_INSTANCES]} frustumCulled={false} />
+            <instancedMesh name="grades" ref={pipRef} args={[GEO_PIP, MAT_INST_PIP, MAX_UNIT_INSTANCES]} frustumCulled={false} />
         </>
     );
 };
@@ -1919,7 +1932,7 @@ const hold = (o: THREE.Object3D, on: boolean) => {
 };
 const Fallen = React.memo(({ p }: { p: Particle }) => {
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
-    const lean = trooper(scene, animations, ROLE_OF[p.fallen!.type] ?? 'rifleman', p.fallen!.team === Team.WEST ? 'W' : 'E', GROUND);
+    const lean = trooper(scene, animations, ROLE_OF[p.fallen!.type] ?? 'rifleman', p.fallen!.team === Team.WEST ? 'W' : 'E', GROUND, p.fallen!.grade);
     // From the pose he was hit in: flat he stays flat, off his knee he starts half way down
     const [was] = useState(() => p.toss ? undefined : POSTURE.get(p.fallen!.id)), flat = !!was?.flat;
     const death = flat ? 'DeathLow' : 'Death';
@@ -1994,10 +2007,10 @@ const Hulk = ({ of = UnitType.TANK, team, seed }: { of?: UnitType, team?: Team, 
 
 // What has been shot out of the sky comes down spinning, and a boat goes under by the stern
 const Downed = React.memo(({ p }: { p: Particle }) => {
-    const { type, team, id } = p.downed!, luck = luckOf(id), ref = useRef<THREE.Group>(null!), fire = useRef<THREE.Group>(null!), quench = useRef<() => void>(null), sway = useRef(atRest()).current;
+    const { type, team, id, grade } = p.downed!, luck = luckOf(id), ref = useRef<THREE.Group>(null!), fire = useRef<THREE.Group>(null!), quench = useRef<() => void>(null), sway = useRef(atRest()).current;
     const [life] = useState(p.life), sinks = p.alt === undefined;
     useEffect(() => { const out = quench.current = burnAt(fire.current, sinks ? 13 : type === UnitType.DRONE ? 4 : 9); return out; }, [sinks]);
-    const m = useMemo(() => assemble(planOf(type as Design, team === Team.WEST ? 'W' : 'E'), tintedMaterial(STEEL, STEEL_COAT(team), true), DEPTH.skinned), [type, team]);
+    const m = useMemo(() => assemble(planOf(type as Design, team === Team.WEST ? 'W' : 'E', grade), tintedMaterial(STEEL, STEEL_COAT(team), true), DEPTH.skinned), [type, team, grade]);
     useEffect(() => () => m.mesh.skeleton.dispose(), [m]);
     useFrame((_, dt) => {
         const g = ref.current, age = life - p.life, ground = (p.alt === undefined ? groundAt : lift)(p.position.x, p.position.y);

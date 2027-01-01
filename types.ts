@@ -185,6 +185,7 @@ export interface Unit {
   colossus?: boolean;     // the War Cards super-heavy: a tank, only much more so
   tag?: string;           // what a script calls this one (operations.ts)
   bossStage?: number;     // the damage stage a boss has announced (bosses.ts)
+  grade?: number;         // how many upgrades his kind had when it was last changed: for the eye (upgrades.ts)
   freshUntil?: number;    // sim ms: came up through a depot, with full pouches (depots.ts)
   dig?: Dig;              // the Iron Mole: up, down, or about to come up, and where
   coil?: Coil;            // the Storm Walker: charging, lit or dark
@@ -257,9 +258,9 @@ export interface Particle {
   rot?: number;     // Ground-plane orientation (radians) for directional decals
   isBolt?: boolean; // Vertical sky-to-ground lightning bolt
   isMeteor?: boolean; // on its way down to `position`; life counts METEOR.flight..0 (lunar.ts)
-  downed?: { type: UnitType; team: Team; id: string }; // Shot out of the sky, or a boat going under: what is left of it, `rot` the way it was heading
+  downed?: { type: UnitType; team: Team; id: string; grade?: number }; // Shot out of the sky, or a boat going under: what is left of it, `rot` the way it was heading
   isCorpse?: boolean; // A fallen soldier: `fallen` is who, `rot` the way he faced, `toss` how hard a blast threw him
-  fallen?: { type: UnitType; team: Team; id: string }; // whose body it is, and how he was last seen
+  fallen?: { type: UnitType; team: Team; id: string; grade?: number }; // whose body it is, and how he was last seen
   toss?: number;
   isShockwave?: boolean; // Expanding ground ring; size = max radius, life counts 18..0
   isFireball?: boolean; // Procedural blast (FireFx.tsx); size = radius, life counts FIREBALL_LIFE..0
@@ -313,6 +314,7 @@ export interface GameState {
   flankOwners?: (Team | null)[]; // [top post, bottom post]
   mineOwners?: (Team | null)[];  // goldmine holders (extra income while held)
   incomeLevel?: { [Team.WEST]: number; [Team.EAST]: number };
+  upgrades?: Record<Team, Partial<Record<UnitType, number>>>; // level per kind of unit (upgrades.ts)
   rally?: { [Team.WEST]: RallyState; [Team.EAST]: RallyState };
   // Air Command rearm time per team, in whole seconds (0 = ready to launch)
   airOpsReadyIn?: { [Team.WEST]: number; [Team.EAST]: number };
@@ -368,6 +370,7 @@ export type SimCommand =
   // and checks the placement, so neither side has to trust the other's numbers.
   | { kind: 'spawn'; team: Team; type: UnitType; absolutePos?: { x: number; y: number }; lane?: 'top' | 'mid' | 'bot'; front?: boolean } // front: at a depot of ours, if there is one (depots.ts)
   | { kind: 'command'; team: Team; cmd: TeamCommand }
+  | { kind: 'upgrade'; team: Team; type: UnitType } // the next step for that kind (upgrades.ts); the sim knows which, and its price
   | { kind: 'order'; team: Team; ids: string[]; order?: Stance | null; ability?: 'overdrive' | 'c4' | 'sell' | 'charge' }
   // Per-team on purpose: online, each client commands one side — a whole-record
   // stance write from the guest would stomp the host's stance and vice versa.

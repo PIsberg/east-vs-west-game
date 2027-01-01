@@ -80,6 +80,7 @@
  * the Mammoth: two guns in turn, and a launcher that minds the sky meanwhile (smoke87),
  * the rocket launcher: six rockets one sees fly, a rack one can count, and nothing up close (smoke88),
  * tank obstacles: round a row, through a wall, and nobody but the enemy's vehicles held (smoke89),
+ * upgrades: every step at its price, for those there and those to come, measured gun by gun (smoke90),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):

@@ -40,6 +40,13 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - **Hard choices.** Twice a battle, between the good hands, all three cards on the table are bad, for both sides, and you keep one. They hurt in different places, so look at your army and your purse first: **Sabotage** takes a quarter of the health of every machine you have or buy and means little if you fight with riflemen, **Desertion** sends every third man home, a **War Levy** takes $400 even if you have to owe it, and what breakthroughs pay back, **Mined Roads** put enemy mines in your half and go on doing so, and there are ten more. You have 15 seconds; after that the first card is yours. The computer looks at what it has and takes what hurts it least, except on Easy, where it shuts its eyes.
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
 
+### Upgrades
+For money you make one kind of unit better for the rest of the battle: those already in the field, those in lorries and houses, and everyone you buy after that. Press **Upgrade** at the top of your panel and the cards sell upgrades instead of units; **Shift** and a number key does it without switching.
+- Everything you can buy has **three steps**, each with a name and an effect, and the tip on the card lists them. Most get armor (+30% health), then better rounds (+25% damage), then drill or a new engine (faster reloading, more speed). Others get what suits them: a wider and longer smoke screen, longer rows of tank obstacles, a medic who heals more, supplies for whoever gets out of a lorry, Air Command ready sooner after a strike, shelters that keep your own alive under your own nuke.
+- The dearer the unit, the dearer the step: $55, $75 and $95 for riflemen, $95, $135 and $170 for tanks, $170, $240 and $305 for the Mammoth. It pays if you go on building that kind, and not if you change your mind.
+- You see it: armor plates, then a heavier muzzle with a gold ring, then exhausts on the machines or shin guards on the men, and one golden chevron at its feet per step, on both sides.
+- The computer upgrades what it builds most of, except on Easy. On the Long March upgrades stay with your column. Boot Camp has none.
+
 ### Special Operations
 Ten battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
 
