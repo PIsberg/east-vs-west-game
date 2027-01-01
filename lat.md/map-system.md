@@ -41,6 +41,10 @@ once per map. Rivers run through it because `channelsOf` in
 `utils/channels.ts` continues the engine's segments past both ends. What runs in
 them: [[rendering#The river]].
 
+The Archipelago's ground plane ends with the field, so the country has to reach up to
+it everywhere. Its straits open into the sea at `COAST`, and the sea takes its depth from
+the grid the land is built on, so the surf breaks where the beach is. Covered by smoke83.
+
 ## Occupiable buildings
 
 Houses seeded into the contested middle band of every map

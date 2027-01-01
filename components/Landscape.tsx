@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HQ_OUT, HQ_Y } from '../constants';
 import { basinOf } from '../utils/reservoir';
+import { COAST } from '../utils/channels';
+import { shoreline } from '../utils/relief';
 import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
@@ -188,6 +190,12 @@ const outside = (x: number, z: number) =>
     Math.hypot(Math.max(0, -30 - x, x - CANVAS_WIDTH - 30), Math.max(0, 34 - z, z - CANVAS_HEIGHT - 45));
 
 const SEA_LEVEL = -2;
+/** How far a place is from the edge of the strait nearest to it, as that widens towards the sea, and how far beyond its mouth */
+const strait = (x: number, z: number, channels: Channel[]) => {
+    const beyond = Math.max(COAST[0] - z, z - COAST[1]), open = smoothstep(-14, 40, beyond); let k = Infinity;
+    for (const c of channels) { const off = x - c.xAt(z); k = Math.min(k, Math.abs(off) - c.width / 2 - 26 * open + shoreline(z, off < 0 ? -1 : 1)); }
+    return { k, beyond, open };
+};
 // How far past the field the home island reaches before the beach
 const shoreAt = (x: number, z: number) => 104 + (fbm(x / 130 + 3, z / 130 + 8) - 0.5) * 130;
 
@@ -226,7 +234,7 @@ const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rai
     const south = z > CANVAS_HEIGHT + 45 ? 0.16 : 1;
     // Rivers keep their valley
     let valley = 1;
-    for (const c of channels) valley = Math.min(valley, smoothstep(c.width / 2 + (map === MapType.ARCHIPELAGO ? -14 : 12), c.width / 2 + (map === MapType.ARCHIPELAGO ? 26 : 150), Math.abs(x - c.xAt(z))));
+    if (map !== MapType.ARCHIPELAGO) for (const c of channels) valley = Math.min(valley, smoothstep(c.width / 2 + 12, c.width / 2 + 150, Math.abs(x - c.xAt(z))));
 
     // and so does the railway: a vale through the hills, wider in the mountains
     if (rail && (map !== MapType.ARCHIPELAGO || d > 190)) valley = Math.min(valley, smoothstep(60, 170 + Math.max(0, -z) * 0.2, Math.abs(x - railX(rail, z))));
@@ -240,7 +248,9 @@ const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rai
         const n = fbm(x / 420 + 21, z / 420 + 5);
         const isle = d > 210 ? smoothstep(210, 330, d) * (n - 0.56) * 520 * south : -99;
         const land = Math.max(home, Math.min(170, isle) - 6);
-        return land > SEA_LEVEL - 14 ? land * valley + (SEA_LEVEL - 12) * (1 - valley) : land;
+        // The straits run out between beaches, over a bed that is deep enough for the surf to stay on the sand
+        const { k, beyond } = strait(x, z, channels), floor = -9 - 5 * smoothstep(-5, 60, beyond); valley = Math.min(valley, smoothstep(-26, 0, k));
+        return land > floor ? land * valley + floor * (1 - valley) : land;
     }
     if (map === MapType.DESERT) {
         const dunes = smoothstep(8, 330, d) * (6 + 52 * Math.pow(ridge(x / 330 + 2, z / 170 + z / 900), 1.6));
@@ -268,13 +278,27 @@ const wildHeight = (map: MapType, x: number, z: number, channels: Channel[], rai
     return (roll + range * northern(z)) * south * valley;
 };
 
-const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Rail): THREE.BufferGeometry => {
-    const nx = Math.ceil((X1 - X0) / step), nz = Math.ceil((Z1 - Z0) / step);
+// The lines of its grid. Round the home island they lie close together, for the sake of the beaches
+interface Grid { far: number; near?: { x0: number; x1: number; z0: number; z1: number; step: number } }
+const NEAR = { x0: -228, x1: 1032, z0: -192, z1: 684, step: 7.5 };
+const linesOf = (from: number, to: number, far: number, a?: number, b?: number, near = 1): { at: number[]; cells: [number, number, number] } => {
+    if (a === undefined || b === undefined) { const n = Math.ceil((to - from) / far); return { at: Array.from({ length: n + 1 }, (_, i) => from + i * far), cells: [0, n, 0] }; }
+    const n0 = Math.ceil((a - from) / far), n1 = Math.round((b - a) / near), n2 = Math.ceil((to - b) / far), at: number[] = [];
+    for (let i = 0; i < n0; i++) at.push(from + (a - from) * i / n0);
+    for (let i = 0; i < n1; i++) at.push(a + (b - a) * i / n1);
+    for (let i = 0; i <= n2; i++) at.push(b + (to - b) * i / n2);
+    return { at, cells: [n0, n1, n2] };
+};
+/** What the sea has to know: how deep it is, on the very grid the land is built on, so that the surf lies where the beach is */
+interface Shoals { map: THREE.DataTexture; x: [number, number, number]; z: [number, number, number] }
+const SAND = new THREE.Color('#e6d2a0'), WET_SAND = new THREE.Color('#a48753');
+const buildCountry = (map: MapType, channels: Channel[], grid: Grid, rail?: Rail): { geo: THREE.BufferGeometry; shoals: Shoals | null } => {
+    const { far, near } = grid, LX = linesOf(X0, X1, far, near?.x0, near?.x1, near?.step), LZ = linesOf(Z0, Z1, far, near?.z0, near?.z1, near?.step), xs = LX.at, zs = LZ.at, nx = xs.length - 1, nz = zs.length - 1;
     const H = new Float32Array((nx + 1) * (nz + 1));
     const at = (i: number, j: number) => j * (nx + 1) + i;
     const peak = map === MapType.VOLCANO ? volcanoX(channels) : null;
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-        const x = X0 + i * step, z = Z0 + j * step;
+        const x = xs[i], z = zs[j];
         H[at(i, j)] = countryHeight(map, x, z, channels, rail);
         // The mountain has a finer mesh of its own (Cone); this one passes under it
         if (peak !== null && H[at(i, j)] > 0) H[at(i, j)] = Math.max(0.01, H[at(i, j)] - 34 * smoothstep(VOLCANO.r - 20, VOLCANO.r - 130, Math.hypot(x - peak, z - VOLCANO.z)));
@@ -290,9 +314,8 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     const pos: number[] = [], tint: number[] = [], idx: number[] = [];
     const island = map === MapType.ARCHIPELAGO;
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-        const x = X0 + i * step, z = Z0 + j * step, h = H[at(i, j)];
-        const gx = (H[at(Math.min(nx, i + 1), j)] - H[at(Math.max(0, i - 1), j)]) / (2 * step);
-        const gz = (H[at(i, Math.min(nz, j + 1))] - H[at(i, Math.max(0, j - 1))]) / (2 * step);
+        const x = xs[i], z = zs[j], h = H[at(i, j)], i0 = Math.max(0, i - 1), i1 = Math.min(nx, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(nz, j + 1);
+        const gx = (H[at(i1, j)] - H[at(i0, j)]) / (xs[i1] - xs[i0]), gz = (H[at(i, j1)] - H[at(i, j0)]) / (zs[j1] - zs[j0]);
         const slope = Math.hypot(gx, gz), n = vnoise(x / 45, z / 45);
         pos.push(x, island ? h - 1.15 : h - 1.2 * (1 - Math.min(1, Math.max(0, h) / 4)), z);
         let w = 0;
@@ -303,8 +326,10 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
         } else if (island) {
             const d = outside(x, z);
             w = d < 260 ? smoothstep(shoreAt(x, z) - 46, shoreAt(x, z) - 22, d + n * 14) : 1 - smoothstep(1.5, 7, h + n * 3);
-            for (const ch of channels) w = Math.max(w, 1 - smoothstep(ch.width / 2 + 14, ch.width / 2 + 40, Math.abs(x - ch.xAt(z)) - n * 10));
-            c.copy(rock);
+            // Along the straits the strip of sand from the field (River.tsx, buildBank) goes on, and gets wider
+            const { k, open } = strait(x, z, channels), sand = 0.95 * (1 - smoothstep(11 + 20 * open, 24 + 34 * open, k + n * 4)); w = Math.max(w, sand);
+            c.copy(rock).lerp(SAND, smoothstep(40, 0, k)).lerp(WET_SAND, 0.85 * smoothstep(0.1, -1.9, h) * (d > 0 ? 1 : 0)); // and where the waves get to it is dark
+            if (h < 0.1 && d > 0) w = Math.max(w, 0.95 * smoothstep(0.1, -1, h));
             if (h > 40) { const k = smoothstep(0.5, 0.9, slope); c.lerp(pale, k); w = Math.max(w, k * 0.8); }
         } else {
             const bare = smoothstep(0.45, 0.8, slope) * smoothstep(60, 150, h) + smoothstep(170, 300, h + n * 50) * 0.7;
@@ -316,8 +341,9 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     }
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
         const a = at(i, j), b = a + 1, d = at(i, j + 1), e = d + 1;
-        // Nothing under the field itself: the flat ground plane owns that
-        if (H[a] === 0 && H[b] === 0 && H[d] === 0 && H[e] === 0) continue;
+        // Nothing under the field itself: the flat ground plane owns that. On the island it ends with the field, and
+        // what is level beyond it (beside the railway) has to be drawn, or one looks through into the sea
+        if (island ? outside(xs[i], zs[j]) === 0 && outside(xs[i + 1], zs[j + 1]) === 0 && outside(xs[i], zs[j + 1]) === 0 && outside(xs[i + 1], zs[j]) === 0 : H[a] === 0 && H[b] === 0 && H[d] === 0 && H[e] === 0) continue;
         idx.push(a, d, b, b, d, e);
     }
     const geo = new THREE.BufferGeometry();
@@ -325,7 +351,12 @@ const buildCountry = (map: MapType, channels: Channel[], step: number, rail?: Ra
     geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    return worldUV(geo);
+    let shoals: Shoals | null = null;
+    if (island) { // 32 px of depth in a byte, from 4 above the water down
+        const d = new Uint8Array((nx + 1) * (nz + 1)); for (let i = 0; i < d.length; i++) d[i] = Math.max(0, Math.min(255, Math.round((SEA_LEVEL - H[i] + 4) / 32 * 255)));
+        const t = new THREE.DataTexture(d, nx + 1, nz + 1, THREE.RedFormat); t.unpackAlignment = 1; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; shoals = { map: t, x: LX.cells, z: LZ.cells };
+    }
+    return { geo: worldUV(geo), shoals };
 };
 
 // The volcano itself, in rings round its crater: black flanks, rust and pale
@@ -504,16 +535,21 @@ const City = ({ wallX, rail }: { wallX: number, rail?: Rail }) => {
 
 // ── The sea ─────────────────────────────────────────────────────────────────
 
-const Sea = () => {
-    const time = useRef({ value: 0 });
+// Open water, dark and slow. Towards every beach one sees the sand through it, and the swell
+// runs up as lines of surf. How deep it is anywhere it reads from `Shoals`.
+const Sea = ({ shoals, fx }: { shoals: Shoals, fx: 'high' | 'low' }) => {
+    const time = useRef({ value: 0 }), depths = useRef<{ value: THREE.Texture | null }>({ value: null }); depths.current.value = shoals.map;
+    useEffect(() => () => shoals.map.dispose(), [shoals]);
     const mat = useMemo(() => {
-        const m = new THREE.MeshStandardMaterial({ color: '#0f6287', roughness: 0.32 });
+        const m = new THREE.MeshStandardMaterial({ color: '#0f6287', roughness: 0.32 }), n = (v: number) => v.toFixed(1);
+        // From field units to the grid: three stretches, the middle one finer
+        const line = (v: string, from: number, a: number, b: number, to: number, [n0, n1, n2]: number[]) => `((${v} < ${n(a)} ? (${v} - ${n(from)}) * ${(n0 / (a - from)).toFixed(7)} : ${v} < ${n(b)} ? ${n(n0)} + (${v} - ${n(a)}) * ${(n1 / (b - a)).toFixed(7)} : ${n(n0 + n1)} + (${v} - ${n(b)}) * ${(n2 / (to - b)).toFixed(7)}) + 0.5) / ${n(n0 + n1 + n2 + 1)}`;
         m.onBeforeCompile = s => {
-            s.uniforms.uTime = time.current; Object.assign(s.uniforms, HOLES);
+            s.uniforms.uTime = time.current; s.uniforms.uShoals = depths.current; Object.assign(s.uniforms, HOLES);
             s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
                 .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xz;');
             s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-                uniform float uTime; varying vec2 vSea; ${PIT_HEAD}
+                uniform float uTime; uniform sampler2D uShoals; varying vec2 vSea; ${PIT_HEAD}
                 float sh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
                 float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
                     return mix(mix(sh(i), sh(i + vec2(1.0, 0.0)), f.x), mix(sh(i + vec2(0.0, 1.0)), sh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
@@ -522,14 +558,27 @@ const Sea = () => {
                 float swell = sn(vSea * vec2(0.012, 0.03) + vec2(uTime * 0.05, uTime * 0.22));
                 float chop = sn(vSea * vec2(0.045, 0.11) - vec2(uTime * 0.2, uTime * 0.35));
                 diffuseColor.rgb *= 0.75 + 0.6 * swell;
-                diffuseColor.rgb += vec3(0.5, 0.62, 0.68) * smoothstep(0.8, 0.97, chop * 0.62 + swell * 0.42) * 0.5;`);
+                diffuseColor.rgb += vec3(0.5, 0.62, 0.68) * smoothstep(0.8, 0.97, chop * 0.62 + swell * 0.42) * 0.5;
+                float depth = 28.0;
+                if (vSea.x > ${n(X0)} && vSea.x < ${n(X1)} && vSea.y > ${n(Z0)} && vSea.y < ${n(Z1)}) depth = texture2D(uShoals, vec2(${line('vSea.x', X0, NEAR.x0, NEAR.x1, X1, shoals.x)}, ${line('vSea.y', Z0, NEAR.z0, NEAR.z1, Z1, shoals.z)})).r * 32.0 - 4.0;
+                if (depth < 27.0) {
+                    float grit = 0.6 * sn(vec2(vSea.x * 0.8 + vSea.y * 0.6, vSea.y * 0.8 - vSea.x * 0.6) * 0.23) + 0.4 * sn(vSea * 0.71), weed = smoothstep(0.55, 0.8, sn(vSea * 0.035 + 9.0));
+                    vec3 clear = exp(-vec3(4.4, 1.15, 0.9) * smoothstep(-0.5, 15.0, depth));
+                    vec3 shoal = vec3(0.78, 0.63, 0.34) * (0.84 + 0.26 * grit) * (1.0 - 0.45 * weed * smoothstep(2.0, 8.0, depth)) * clear + vec3(0.015, 0.4, 0.56) * (1.0 - clear);
+                    diffuseColor.rgb = mix(shoal * (0.86 + 0.3 * swell), diffuseColor.rgb, smoothstep(8.0, 26.0, depth));
+                    // Waves that come in, steeper the shallower it gets, and what is left of them on the sand
+                    float luck = sn(vSea * 0.028), roll = fract(depth * 0.2 + uTime * 0.13 + luck * 1.7), wave = smoothstep(0.72, 0.9, roll) * smoothstep(1.0, 0.95, roll) * smoothstep(8.5, 2.5, depth) * smoothstep(0.3, 0.55, sn(vSea * 0.06 + uTime * 0.05));
+                    float lap = smoothstep(1.5, 0.3, depth - 0.7 * sin(uTime * 0.82 + luck * 9.0)) * (0.55 + 0.45 * sn(vSea * 0.5 - uTime * 0.2));
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 0.98), clamp(wave * 0.75 + lap * 0.85, 0.0, 0.92));
+                }`);
         };
+        m.customProgramCacheKey = () => 'sea' + [...shoals.x, ...shoals.z].join();
         return m;
-    }, []);
+    }, [fx]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => () => mat.dispose(), [mat]);
     useFrame(({ clock }) => { time.current.value = clock.elapsedTime; });
     return (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CANVAS_WIDTH / 2, SEA_LEVEL - 1.15, 0]} material={mat} receiveShadow>
+        <mesh name="sea" rotation={[-Math.PI / 2, 0, 0]} position={[CANVAS_WIDTH / 2, SEA_LEVEL - 1.15, 0]} material={mat} receiveShadow>
             <planeGeometry args={[9000, 9000]} />
         </mesh>
     );
@@ -538,13 +587,13 @@ const Sea = () => {
 export const Country = React.memo(({ mapType, terrain, fx }: { mapType: MapType, terrain: TerrainObject[], fx: 'high' | 'low' }) => {
     const channels = channelsOf(terrain);
     const rail = terrain.find(t => t.type === 'rail')?.rail;
-    const geo = useMemo(() => mapType === MapType.URBAN ? null : buildCountry(mapType, channels, fx === 'low' ? 44 : mapType === MapType.ARCHIPELAGO ? 24 : 36, rail), [mapType, channels, fx, rail]);
+    const made = useMemo(() => mapType === MapType.URBAN ? null : buildCountry(mapType, channels, mapType === MapType.ARCHIPELAGO ? { far: fx === 'low' ? 60 : 36, near: fx === 'low' ? { ...NEAR, step: 12 } : NEAR } : { far: fx === 'low' ? 44 : 36 }, rail), [mapType, channels, fx, rail]), geo = made?.geo;
     useEffect(() => () => geo?.dispose(), [geo]);
     return (
         <group>
-            {mapType === MapType.ARCHIPELAGO && <Sea />}
+            {made?.shoals && <Sea shoals={made.shoals} fx={fx} />}
             {mapType === MapType.URBAN && <City wallX={channels[0]?.pts[0].x ?? CANVAS_WIDTH / 2} rail={rail} />}
-            {geo && <mesh geometry={geo} material={landMaterial(mapType, true)} receiveShadow />}
+            {geo && <mesh name="country" geometry={geo} material={landMaterial(mapType, true)} receiveShadow />}
             {mapType === MapType.VOLCANO && <Cone channels={channels} rail={rail} fx={fx} />}
             {WOODS[mapType] && fx !== 'low' && <Woods mapType={mapType} channels={channels} rail={rail} />}
         </group>

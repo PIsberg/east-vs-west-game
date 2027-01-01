@@ -36,14 +36,14 @@ const waterMaterial = (map: MapType, half: number, plain: boolean, coast?: [numb
         transparent: true, depthWrite: false, defines: plain ? { PLAIN: '' } : {},
         uniforms: {
             uTime: { value: 0 }, uDry: { value: 0 }, uHalf: { value: half }, uGloom: { value: 0 }, uFlash: { value: 0 }, uWet: WET.uWet,
-            uBed: { value: new THREE.Color(look.bed) }, uDeep: { value: new THREE.Color(look.deep) }, uClear: { value: new THREE.Vector3(...look.clear) }, uCoast: { value: new THREE.Vector2(...(coast ?? [-1e5, 1e5])) }, uSea: { value: new THREE.Color('#0b4a72') },
+            uBed: { value: new THREE.Color(look.bed) }, uDeep: { value: new THREE.Color(look.deep) }, uClear: { value: new THREE.Vector3(...look.clear) }, uCoast: { value: new THREE.Vector2(...(coast ?? [-1e5, 1e5])) },
             uHorizon: { value: MOOD.horizon }, uZenith: { value: MOOD.zenith },
         },
         vertexShader: `
             attribute float aFade; attribute float aMid; varying float vFade; varying float vOff; varying vec3 vAt;
             void main() { vFade = aFade; vAt = (modelMatrix * vec4(position, 1.0)).xyz; vOff = vAt.x - aMid; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.0); }`,
         fragmentShader: `
-            uniform float uTime, uDry, uHalf, uGloom, uFlash, uWet; uniform vec3 uBed, uDeep, uClear, uHorizon, uZenith, uSea; uniform vec2 uCoast;
+            uniform float uTime, uDry, uHalf, uGloom, uFlash, uWet; uniform vec3 uBed, uDeep, uClear, uHorizon, uZenith; uniform vec2 uCoast;
             varying float vFade; varying float vOff; varying vec3 vAt;
             ${NOISE}
             // How high it stands at a place, twice: long swells, and what the wind does to them
@@ -53,7 +53,7 @@ const waterMaterial = (map: MapType, half: number, plain: boolean, coast?: [numb
                 float shore = ${SHORE('z')};
                 // Running dry, it draws back from the banks and is gone from the middle last
                 float e = uHalf - 2.4 - abs(vOff) - shore - uDry * (uHalf + 8.0);
-                float open = smoothstep(-14.0, 40.0, max(uCoast.x - z, z - uCoast.y)); e += 26.0 * open; // a strait runs out into the sea
+                float open = smoothstep(-14.0, 40.0, max(uCoast.x - z, z - uCoast.y)); e += 26.0 * open - 7.5 * smoothstep(4.0, 34.0, max(uCoast.x - z, z - uCoast.y)); // a strait runs out into the sea, and stays inside its surf
                 float deep = min(1.0, smoothstep(-1.0, 19.0, e) + open);
                 vec3 V = normalize(cameraPosition - vAt);
                 // The bed, where the eye meets it under water
@@ -87,9 +87,8 @@ const waterMaterial = (map: MapType, half: number, plain: boolean, coast?: [numb
                 float lap = abs(e - 1.3 - 0.9 * sin(uTime * 1.2 + z * 0.17 + side)), fleck = wn(vec2(vOff * 0.45, along * 0.2));
                 float foam = smoothstep(1.1, 0.1, lap) * smoothstep(0.35, 0.85, fleck) * 0.5 + smoothstep(0.82, 0.98, fleck) * smoothstep(9.0, 2.0, e) * 0.25; foam *= 1.0 - open;
                 water = mix(water, vec3(0.86, 0.93, 0.95), foam);
-                water = mix(water, uSea * (0.75 + 0.5 * line), 0.85 * open);
                 water *= 1.0 - 0.32 * uGloom; water += uHorizon * 0.3 * uFlash;
-                gl_FragColor = vec4(water, smoothstep(-0.4, 1.5, e) * vFade * 0.98);
+                gl_FragColor = vec4(water, smoothstep(-0.4, 1.5, e) * vFade * 0.98 * (1.0 - smoothstep(4.0, 74.0, max(uCoast.x - z, z - uCoast.y)))); // the sea takes over
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
             }`,

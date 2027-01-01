@@ -15,7 +15,8 @@ const HELP = `
   // A man at a spot, told to stay there
   const man = async (team, x, y, type = 'SOLDIER') => { __ewDebug.stance(team, 'hold'); const had = new Set(t.men(team, type).map(u => u.id)); __ewDebug.spawn(team, type, x, y); const u = await t.until(() => t.men(team, type).find(u => !had.has(u.id) && t.hull(u.id)), 9000);
     for (const o of t.men(team, type)) if (o.id !== u.id && !had.has(o.id)) __ewDebug.shove(o.id, team === 'WEST' ? 40 : 760, 420); return u; };
-  const put = async (u, x, y) => { __ewDebug.shove(u.id, x, y); await t.frame(); await t.frame(); return feet(u.id); };
+  // Measured when the picture has caught up: on a busy machine two pictures later he may still stand where he was
+  const put = async (u, x, y) => { __ewDebug.shove(u.id, x, y); await t.frame(); await t.frame(); await t.until(() => { const p = t.at(t.hull(u.id).parent); return Math.hypot(p[0] - x, p[2] - y) < 3; }, 3000); return feet(u.id); };
   const strike = async (team, type, x, y) => { for (let i = 0; i < 90 && !__ewDebug.spawn(team, type, x, y); i++) await t.skip(100); }; // the planes have to come home first
   const bridges = () => __ewScene.getObjectByName('bridges').userData.bridges;
   // The shaders written here: a sign that says a bridge is down brings one of its own, and that is another matter

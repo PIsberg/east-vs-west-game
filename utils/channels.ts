@@ -12,6 +12,8 @@ export interface Channel {
 }
 
 const NORTH = -1700, SOUTH = 1250;
+/** Where the straits of the archipelago open into the sea, north and south. The land, the water in them and the sea all ask this */
+export const COAST = [10, 505] as const;
 
 const buildChannel = (segs: TerrainObject[]): Channel => {
     const core = [...segs].sort((a, b) => a.y - b.y).map(s => ({ x: s.x, z: s.y }));
