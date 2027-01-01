@@ -12,7 +12,9 @@
  * The refinery: holes that burn, a flare that grows and a pump that slows down as its health goes,
  * three blasts that each take their own part of it, and fire on the ground where the rules burn
  * people and nowhere else. The ship: she lists towards whoever shoots at her, breaks in two, and
- * the wave one sees is where the rules have theirs. The smoke: as wide as the circle no gun sees through.
+ * the wave one sees is where the rules have theirs. The sluice: a gate that sags, slams shut, backs
+ * the lava up and bursts, and a river that is cold to look at when the rules let one walk on it.
+ * The smoke: as wide as the circle no gun sees through.
  *
  * Every part is a battlefield of its own, because each map has one landmark. Names on the
  * command line run only those.
@@ -113,6 +115,24 @@ const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = asyn
     check(wave.every(w => w.off < 2 && w.seen) && wave[0].high > wave[3].high + 4 && wave[3].high > 2, 'the wave: ' + say(wave)); check(out.grass.n > 40 && out.grass.way > 0.4, 'the grass after it: ' + say(out.grass));
     check(after.apart > 12 && after.hold === 1 && after.shells === 1 && after.lie > 40 && !after.tracks && after.dark > 0.5 && !after.sea && after.burns >= 7, 'what is left: ' + say(after)); check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
   }, { swap: ['@BY', by] });
+
+  await part('sluice', 'VOLCANO', async t => {
+    const out = {}; await t.wait(1200); for (const k of ['WEST', 'EAST']) __ewDebug.stance(k, 'hold'); __ewDebug.setWeather('clear', 900); const l = L(), U = __ewScene.getObjectByName('sluice').userData, bits = () => works('sluice'), old = programs(), now = () => __ewDebug.fastForward(0).tick;
+    const gate = () => bits().filter(o => o.p.tag === 'gate'), low = () => { const g = gate().filter(o => o.mode === HOME && o.p.size[1] > 20); return g.length ? g.reduce((s, o) => s + o.pos.y / g.length, 0) - 15 : null; }, pier = () => bits().filter(o => o.p.skin && o.mode !== HOME).length;
+    // The river as one sees it, from above: how red it glows, here and there
+    const river = __ewDebug.riverSegs, xAt = y => river.reduce((a, b) => Math.abs(a.y - y) < Math.abs(b.y - y) ? a : b).x, spots = [], bridges = __ewDebug.bridges; for (let y = 150; y < 440 && spots.length < 3; y += 10) if (bridges.every(b => Math.abs(b.y - y) > 38) && spots.every(s => y - s > 50)) spots.push(y);
+    const red = async y => { await t.look(xAt(y), y, [0, 1, 0.1], 120); const p = await t.snap(xAt(y), y, 0, 20); return p.reduce((s, c) => s + c[0] / p.length, 0); }, seen = async () => { const a = []; for (const y of spots) a.push(await red(y)); return a; };
+    await t.until(() => U.mem.clock > 1.2, 20000); await pics(3); out.whole = { pier: pier(), low: low(), spots: spots.length, red: await seen() };
+    await raze(0.15); await t.until(() => low() < 11, 15000); out.worn = { pier: pier(), low: low() };
+    await fell(); const f = L().fell, to = async n => { __ewDebug.fastForward(Math.max(0, n - now() + f)); await pics(3); }; await to(30); out.shut = { low: low(), chain: bits().filter(o => o.p.tag === 'chain' && o.mode === HOME).length };
+    await to(118); out.crust = { walk: !__ewDebug.inGulf(xAt(300), 300), cool: U.tide.cool, from: U.tide.gate, to: U.tide.fore }; await to(600); out.crust.red = await seen(); const a = { level: U.mem.level, heat: U.heat.value }; await to(2700); out.backed = { a, level: U.mem.level, heat: U.heat.value, low: low() };
+    await to(3425); out.last = { walk: !__ewDebug.inGulf(xAt(300), 300), gate: gate().filter(o => o.mode !== HOME).length }; await to(3500); out.back = { walk: !__ewDebug.inGulf(xAt(300), 300), gate: gate().filter(o => o.mode === HOME).length, red: await seen() };
+    await t.until(() => U.mem.level < 0.5, 9000); out.back.level = U.mem.level; out.compiled = [...programs()].filter(k => !old.has(k)).length; await t.look(); return out;
+  }, (out, check) => {
+    const { whole, worn, shut, crust, backed, last, back } = out; check(!whole.pier && whole.low > 17 && whole.spots === 3 && whole.red.every(v => v > 120), 'as it stands: ' + say(whole)); check(worn.pier >= 10 && worn.low < 11, 'with 15% left: ' + say(worn)); check(shut.low < 2 && !shut.chain, 'half a second after it went: ' + say(shut));
+    check(crust.walk && crust.cool > 0.99 && crust.from < 110 && crust.to > 450 && crust.red.every(v => v < 75), 'one can walk on it, and it looks like this: ' + say(crust)); check(backed.a.level > 5 && backed.level > backed.a.level + 5 && backed.heat > backed.a.heat + 0.3 && backed.low < 2, 'behind the gate: ' + say(backed));
+    check(last.walk && !last.gate, 'just before it bursts: ' + say(last)); check(!back.walk && !back.gate && back.level < 0.5 && back.red.every(v => v > 120), 'the lava is back: ' + say(back)); check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
+  });
 
   await part('smoke', 'DESERT', async t => {
     // From above, before and after: how much of the picture changes, so far from the middle of the circle

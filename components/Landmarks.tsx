@@ -9,6 +9,7 @@ import { Dam } from './Dam';
 import { Refinery } from './Refinery';
 import { Flame } from './FireFx';
 import { Ship } from './Ship';
+import { Sluice } from './Sluice';
 import { Tower } from './Tower';
 import { Kit } from './kit';
 import { landMaterial, worldUV } from './Landscape';
@@ -35,40 +36,6 @@ const Fate = ({ at = 1, stand, ruin, ...p }: LmProps & { at?: number, stand: Rea
     return <><group ref={a} name="landmark-stands">{stand}</group><group ref={b} name="landmark-ruin" visible={false}>{ruin}</group></>;
 };
 
-
-// ── The sluice ──────────────────────────────────────────────────────────────
-
-const Sluice = ({ x, y, width, ...p }: LmProps & { x: number, y: number, width: number }) => {
-    const [frame, gate] = useMemo(() => {
-        const k = new Kit(), h = width / 2;
-        for (const s of [-1, 1]) {
-            k.box(17, 46, 22, '#4a403d', [s * (h + 8), 21, 0]); k.box(21, 5, 26, '#332c2a', [s * (h + 8), 45, 0]);
-            k.box(24, 13, 30, '#3d3533', [s * (h + 11), 5, 3]);
-            k.post(3.4, 3.4, 8, '#8a6d3b', [s * (h - 2), 52, 0], 10);
-            k.box(4, 7, 0.8, '#ff9a3c', [s * (h + 8), 26, 11.3]);
-        }
-        k.box(width + 30, 6, 13, '#5b4b45', [0, 50, 0]); k.box(width + 34, 1.4, 16, '#7a5a38', [0, 53.6, 0]);
-        k.add(new THREE.TorusGeometry(6, 1, 6, 16), '#a88245', [0, 59, 0]);
-        const g = new Kit();
-        g.box(width + 2, 30, 4, '#5f4a3e', [0, 15, 0]);
-        for (let i = -2; i <= 2; i++) g.box(2.4, 30, 6, '#3c2f29', [i * width / 5, 15, 0]);
-        for (const yy of [4, 15, 26]) g.box(width + 2, 2.4, 6, '#8a6d3b', [0, yy, 0]);
-        for (const s of [-1, 1]) g.box(1.2, 22, 1.2, '#2b2422', [s * width * 0.3, 41, 0]);
-        return [k.done(), g.done()];
-    }, [width]);
-    const door = useRef<THREE.Group>(null!);
-    useFrame(() => {
-        const t = since(p);
-        door.current.rotation.set(t < 0 ? 0 : 1.35 * ease(t / 40), 0, t < 0 ? 0 : 0.12 * ease(t / 30));
-        door.current.position.set(0, t < 0 ? 0 : -3 * ease(t / 40), t < 0 ? 0 : 4 * ease(t / 40));
-        // How cold the river is: black while the crust carries, cracking towards the end
-        const on = ease((t - CRUST.from + 90) / 90), left = CRUST.from + CRUST.ticks - t;
-        TIDE.cool = t < 0 ? 0 : on * ease((left + 40) / 60);
-        TIDE.crack = t < 0 ? 0 : clamp01(1 - left / CRUST.crack) * (left > -40 ? 1 : 0);
-    });
-    useEffect(() => () => { TIDE.cool = TIDE.crack = 0; }, []);
-    return <group position={[x, 0, y]}><Part geo={frame} /><group ref={door}><Part geo={gate} /></group></group>;
-};
 
 // ── The depot: fuel tanks on Earth, a rocket on the Moon ────────────────────
 
@@ -182,7 +149,7 @@ const Tag = ({ map, viewer, high, x, y, tint, ...p }: LmProps & { map: MapType, 
 };
 
 const HIGH: Partial<Record<Landmark['kind'], [high: number, w: number, h: number, d: number]>> = {
-    dam: [92, 130, 56, 30], tower: [158, 40, 135, 36], refinery: [82, 78, 46, 56], ship: [66, 46, 44, 86], sluice: [80, 92, 60, 34], depot: [80, 66, 60, 56],
+    dam: [92, 130, 56, 30], tower: [158, 40, 135, 36], refinery: [82, 78, 46, 56], ship: [66, 46, 44, 86], sluice: [92, 92, 70, 34], depot: [80, 66, 60, 56],
 };
 
 const Hit = ({ at, size, onPick }: { at: [number, number, number], size: [number, number, number], onPick: () => void }) => {
@@ -207,7 +174,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, partic
     return (
         <group name="landmark">
             {kind === 'dam' && ch && <Dam lmRef={p.lmRef} tickRef={p.tickRef} particles={particles} ground={lift} mapType={mapType} channel={ch} rail={rail} />}
-            {kind === 'sluice' && ch && <Sluice {...p} x={x} y={y} width={ch.width} />}
+            {kind === 'sluice' && ch && <Sluice {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} width={ch.width} />}
             {kind === 'tower' && <Tower {...p} particles={particles} ground={lift} rail={rail} x={x} y={y} />}
             {kind === 'refinery' && <Refinery {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
             {kind === 'ship' && <Ship {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}

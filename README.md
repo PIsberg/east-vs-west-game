@@ -105,7 +105,7 @@ From 75 seconds on, and every minute and a half or so after that, the battlefiel
 Turn them off with **Nature** on the menu. Challenges and Boot Camp are always played without; online, the host decides.
 
 ### Landmarks
-Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands. They show it by themselves as well: every stone that is shot out of the dam leaves a hole the water comes through, the tower leans the way it will fall, the refinery burns in more and more places while its flare grows, and the ship lists towards whoever shoots at her most.
+Every battlefield has one thing that is worth more broken than whole. It belongs to nobody, either side can bring it down, and it goes down once. The panel in the top left corner names it and says what is left of it; the yellow diamond on the minimap shows where it stands. They show it by themselves as well: every stone that is shot out of the dam leaves a hole the water comes through, the tower leans the way it will fall, the refinery burns in more and more places while its flare grows, the ship lists towards whoever shoots at her most, and the gate of the lava sluice sags. Once it is shut, its glow says how long the crust will last.
 
 | Map | What stands there | What happens when it falls |
 | --- | --- | --- |

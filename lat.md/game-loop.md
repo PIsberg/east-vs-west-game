@@ -159,10 +159,9 @@ tells the computer what it is worth. The tick applies the acts. State is
 `landmarkRef`, in the checksum, on a random stream of its own
 (`DOMAIN_LANDMARK`). A side aims at it with the ordinary focus command. A river
 that runs dry becomes `bed` segments, which the rest of the sim reads as land
-([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`, the dam,
-the tower, the refinery and the ship by `components/Dam.tsx`, `components/Tower.tsx`,
-`components/Refinery.tsx` and `components/Ship.tsx` out of loose pieces
-(`components/Works.tsx`), which go one by one as the health does. The black smoke
+([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`, each in
+a file of its own (`Dam.tsx`, `Tower.tsx`, `Refinery.tsx`, `Ship.tsx`, `Sluice.tsx`)
+out of loose pieces (`components/Works.tsx`), which go one by one as the health does. The black smoke
 of the refinery and the smoke of the shells are one layer, `components/Smoke.tsx`, as wide as the circle that hides. Covered
 by smoke56, and by smoke81 for what one sees.
 
