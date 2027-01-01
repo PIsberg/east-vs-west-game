@@ -16,7 +16,7 @@ export const FURY = { level: 0 };
 
 /** What a landmark has done to the river, 0..1 each (components/Landmarks.tsx sets it): how dry the
  *  water's bed is, how cold the lava, and how far its crust has cracked before it comes back */
-export const TIDE = { dry: 0, cool: 0, crack: 0 };
+export const TIDE = { dry: 0, cool: 0, crack: 0, gate: 0, fore: 0, back: 0 }; // it is cold from `gate` down to `fore`, and hot again down to `back`
 
 const NOISE = `
     float lh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -28,13 +28,14 @@ const NOISE = `
 // them are the ridges of a noise that is bent by a second one.
 const lavaMaterial = () => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uFury: { value: 0 }, uWide: { value: 46 }, uCool: { value: 0 }, uCrack: { value: 0 } },
-    vertexShader: 'attribute float aFade; varying vec2 vUv; varying float vFade; void main() { vUv = uv; vFade = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    uniforms: { uTime: { value: 0 }, uFury: { value: 0 }, uWide: { value: 46 }, uOn: { value: 0 }, uCrack: { value: 0 }, uStill: { value: 0 }, uCold: { value: new THREE.Vector3() } },
+    vertexShader: 'attribute float aFade; varying vec2 vUv; varying float vFade, vDown; void main() { vUv = uv; vFade = aFade; vDown = (modelMatrix * vec4(position, 1.0)).z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-        uniform float uTime, uFury, uWide, uCool, uCrack; varying vec2 vUv; varying float vFade;
+        uniform float uTime, uFury, uWide, uOn, uCrack, uStill; uniform vec3 uCold; varying vec2 vUv; varying float vFade, vDown;
         ${NOISE}
         void main() {
-            vec2 p = vec2(vUv.x * uWide * 0.05, vUv.y * 6.5 - uTime * (0.07 + 0.09 * uFury));
+            float uCool = uOn * smoothstep(uCold.x - 1.0, uCold.x + 2.0, vDown) * smoothstep(uCold.y + 20.0, uCold.y - 20.0, vDown) * smoothstep(uCold.z - 20.0, uCold.z + 20.0, vDown); // here
+            vec2 p = vec2(vUv.x * uWide * 0.05, vUv.y * 6.5 - mix(uTime, uStill, uCool) * (0.07 + 0.09 * uFury));
             float bend = lf(p * 0.8 + vec2(uTime * 0.015, 0.0));
             float ridge = 1.0 - abs(2.0 * lf(p * 1.5 + bend * 1.9) - 1.0);
             float edge = min(vUv.x, 1.0 - vUv.x);
@@ -58,9 +59,9 @@ export const LavaFlow = ({ geo, width, name, tidal = false }: { geo: THREE.Buffe
     const mat = useMemo(lavaMaterial, []);
     useEffect(() => () => mat.dispose(), [mat]);
     useFrame((_, dt) => {
-        const u = mat.uniforms, cool = tidal ? TIDE.cool : 0;
-        u.uTime.value += Math.min(dt, 0.1) * (1 - cool); // crust does not flow
-        u.uFury.value = FURY.level; u.uWide.value = width; u.uCool.value = cool; u.uCrack.value = TIDE.crack;
+        const u = mat.uniforms, on = tidal && TIDE.cool > 0;
+        u.uTime.value += Math.min(dt, 0.1); if (!on) u.uStill.value = u.uTime.value; // crust does not flow
+        u.uFury.value = FURY.level; u.uWide.value = width; u.uOn.value = on ? 1 : 0; u.uCrack.value = TIDE.crack; u.uCold.value.set(TIDE.gate, TIDE.fore, TIDE.back);
     });
     return <mesh name={name} geometry={geo} material={mat} renderOrder={-1} />;
 };

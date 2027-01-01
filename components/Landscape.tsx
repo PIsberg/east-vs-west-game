@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, HQ_OUT, HQ_Y } from '../constants';
 import { HILL_HEIGHT, Relief } from '../utils/relief';
+import { basinOf } from '../utils/reservoir';
 import { Channel, channelsOf } from './River';
 import { Rail, railX } from '../goldTrain';
 import { WET } from './Weather';
@@ -492,7 +493,7 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
     useEffect(() => () => kinds.forEach(k => k.shape.dispose()), [kinds]);
     useEffect(() => {
         const rnd = lcg(777 + mapType.length);
-        const dummy = new THREE.Object3D(), col = new THREE.Color();
+        const dummy = new THREE.Object3D(), col = new THREE.Color(), basin = mapType === MapType.COUNTRYSIDE && channels[0] ? basinOf(channels[0], rail) : null;
         const grow = (mesh: THREE.InstancedMesh, count: number) => {
             let n = 0;
             for (let tries = 0; tries < count * 14 && n < count; tries++) {
@@ -506,6 +507,7 @@ const Woods = ({ mapType, channels, rail }: { mapType: MapType, channels: Channe
                 if (channels.some(c => Math.abs(x - c.xAt(z)) < c.width / 2 + 24)) continue;
                 if (rail && Math.abs(x - railX(rail, z)) < 34) continue;
                 const y = countryHeight(mapType, x, z, channels, rail);
+                if (basin && z < basin.z && basin.height(x - basin.x, z - basin.z) > y + 1) continue; // the reservoir, and the earth round it
                 if (y > 210 || (mapType === MapType.ARCHIPELAGO && y < 3)) continue;
                 const s = 0.6 + rnd() * 0.6;
                 dummy.position.set(x, y - 2, z);

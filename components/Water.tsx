@@ -19,7 +19,7 @@ import { TIDE } from './Lava';
 /** How fast it runs, in px a second. The planks of a broken bridge go with it (Bridges.tsx) */
 export const FLOW = 15;
 
-const LOOK: Partial<Record<MapType, { bed: string; deep: string; clear: [number, number, number] }>> = {
+export const LOOK: Partial<Record<MapType, { bed: string; deep: string; clear: [number, number, number] }>> = {
     [MapType.COUNTRYSIDE]: { bed: '#8d7748', deep: '#174a5c', clear: [2.9, 1.7, 1.9] },
     [MapType.ARCHIPELAGO]: { bed: '#e0c88c', deep: '#0b5878', clear: [3.4, 1.05, 0.85] },
 };
@@ -152,6 +152,9 @@ export const splash = (x: number, z: number, power: number) => {
     ripple(x, z, 7 + 30 * p, 0.6, 1.1 + 0.8 * p);
     if (power > 0.3) { ripple(x, z, 20 * p, 0.6, 1); ripple(x, z, 52 * p, 0.4, 2.6); }
 };
+
+/** Water that falls into water, at the dam. Not counted with what goes into the river */
+export const spill = (x: number, z: number, power: number) => { const { splashes, rings } = pool; splash(x, z, power); pool.splashes = splashes; pool.rings = rings; };
 
 const dropMaterial = () => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,

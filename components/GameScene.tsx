@@ -47,6 +47,7 @@ import { MeteorFall, MoonSky } from './Moon';
 import { FALL_TICKS, airless, leapHeight } from '../lunar';
 import { channelsOf, RiverRenderer } from './River';
 import { Landmarks } from './Landmarks';
+import { Smoke } from './Smoke';
 import type { Landmark } from '../landmarks';
 import { PITS, Relief, reliefOf } from '../utils/relief';
 import { COLOSSUS } from '../warCards';
@@ -1268,47 +1269,7 @@ const UnitBody = React.memo(({ unit, focused, selected }: { unit: Unit, focused:
     );
 });
 
-// Smoke screen: a slowly-churning clump of soft grey billows. Deterministic
-// per-zone layout (seeded by id) so puffs don't jump between frames.
-const SmokeCloud3D = ({ smoke }: { smoke: SmokeZone }) => {
-    const puffs = useMemo(() => {
-        let seed = 0;
-        for (let i = 0; i < smoke.id.length; i++) seed = (seed * 31 + smoke.id.charCodeAt(i)) % 100000;
-        const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-        return Array.from({ length: 9 }, () => ({
-            a: rnd() * Math.PI * 2,
-            d: rnd() * smoke.radius * 0.75,
-            r: 13 + rnd() * 11,
-            h: 6 + rnd() * 14,
-            spin: 0.2 + rnd() * 0.5,
-            phase: rnd() * Math.PI * 2,
-            light: rnd() > 0.5,
-        }));
-    }, [smoke.id, smoke.radius]);
-    // Roll in over ~1.5s, thin out over the last ~2.5s
-    const age = smoke.maxLife - smoke.life;
-    const fade = Math.min(1, age / 90) * Math.min(1, smoke.life / 150);
-    if (fade <= 0) return null;
-    const t = Date.now() * 0.001;
-    return (
-        <group position={[smoke.x, lift(smoke.x, smoke.y), smoke.y]}>
-            {puffs.map((p, i) => {
-                const drift = p.a + t * 0.05 * p.spin;
-                return (
-                    <mesh
-                        key={i}
-                        position={[Math.cos(drift) * p.d, p.h + Math.sin(t * p.spin + p.phase) * 2, Math.sin(drift) * p.d]}
-                        scale={fade * (1 + 0.08 * Math.sin(t * 1.7 + p.phase))}
-                    >
-                        <sphereGeometry args={[p.r, 8, 6]} />
-                        <meshStandardMaterial color={smoke.dark ? (p.light ? '#3b3430' : '#1c1917') : p.light ? '#d6d3d1' : '#a8a29e'} transparent opacity={(smoke.dark ? 0.72 : 0.55) * fade} depthWrite={false} roughness={1} />
-                    </mesh>
-                );
-            })}
-        </group>
-    );
-};
-
+const NO_SMOKE: SmokeZone[] = [];
 const GEO_BLAZE = new THREE.ConeGeometry(0.62, 5, 8).rotateZ(Math.PI / 2).translate(-6.8, 0, 0);
 const MAT_BLAZE = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb257').multiplyScalar(2.2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 const MAT_ROCKET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
@@ -1739,6 +1700,8 @@ const InstancedParticles = ({ particles }: { particles: Particle[] }) => {
     const geo = useAlphaGeometry(INST_PARTICLE_GEO, MAX_PARTICLE_INSTANCES);
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const colorObj = useMemo(() => new THREE.Color(), []);
+    // With its first colour a mesh gets another shader: that was the stutter at the first bang of every battle
+    useLayoutEffect(() => { meshRef.current.setColorAt(0, colorObj); meshRef.current.count = 0; }, [colorObj]);
 
     useFrame(() => {
         const mesh = meshRef.current;
@@ -2778,7 +2741,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
     // Where the flags stand in their circles; no shell digs under them
     const feet = [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs];
-    dig(terrain, mapType, [...feet, ...posts(banners?.map(b => b.home), 9)]);
+    const mark = lmRef?.current, firm = mark && { refinery: 40, ship: 36, depot: 32, tower: 20 }[mark.kind as string]; // on its foundations
+    dig(terrain, mapType, [...feet, ...posts(banners?.map(b => b.home), 9), ...posts(firm ? [mark] : [], firm || 0)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
@@ -2923,7 +2887,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {forceRef && tickRef && <Forces key={`force-${mapType}`} mapType={mapType} forceRef={forceRef} tickRef={tickRef} units={units} terrain={terrain} lift={groundAt} crater={volcanoX(channelsOf(terrain))} />}
-                {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
+                {lmRef && tickRef && <Landmarks key={`landmark-${mapType}`} particles={particles} rail={RELIEF.rail} mapType={mapType} terrain={terrain} lmRef={lmRef} tickRef={tickRef} lift={groundAt} viewer={selectTeam ?? null} tint={teamTint} onPick={onLandmark ?? onCanvasClick} />}
                 {throes && tickRef && <BossThroes list={throes} tickRef={tickRef} tint={teamTint} lift={groundAt} />}
                 <TerrainItems terrain={terrain} news={useTerrainNews(terrain)} onCanvasClick={onCanvasClick} mapType={mapType} />
 
@@ -2950,7 +2914,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {missiles.map(m => <Missile3D key={m.id} m={m} />)}
 
                 {lasers?.map(l => <SatelliteLaser3D key={l.id} laser={l} />)}
-                {smokes?.map(s => <SmokeCloud3D key={s.id} smoke={s} />)}
+                <Smoke smokes={smokes ?? NO_SMOKE} windRef={windRef} ground={lift} />
 
                 {crates?.map(c => c.alt <= 0 && <SupplyRing key={c.id} x={c.x} y={c.y} type={c.type} />)}
                 {crates && <Supplies crates={crates} terrain={terrain} mapType={mapType} ground={groundAt} lift={lift} wade={RELIEF.water} />}

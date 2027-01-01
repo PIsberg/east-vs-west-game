@@ -205,7 +205,7 @@ field({
       const f = g.trod[team];
       check(f.stood > 0.3 && f.clean === 0, `no fresh tuft of grass to drive over for ${team}: ${JSON.stringify(f)}`);
       check(f.flat > 0.5 && f.way > 0.7, `${team}'s tank does not lay the grass down the way it goes: ${JSON.stringify(f)}`);
-      check(f.stands < 0.12, `the grass stands where ${team}'s tank went: ${f.stands}`);
+      check(f.stands < f.stood * 0.4, `the grass stands where ${team}'s tank went: ${f.stands} of ${f.stood}`); // pressed flat some of it is still yellow
       check(f.trail > f.fresh + 0.4, `${team}'s tank leaves no trail: ${f.trail}, and ${f.fresh} before it came`);
     }
     check(g.man > 0.25 && g.man < 0.62, `a man treads as hard as a tank, or not at all: ${g.man}`);

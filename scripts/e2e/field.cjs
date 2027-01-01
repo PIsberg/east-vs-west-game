@@ -82,7 +82,7 @@ const tools = () => {
   t.clear = async () => { await t.until(() => { __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); return !__ewDebug.roster().length; }, 9000); }; // a medic brings them back otherwise
 };
 
-module.exports = async (look, judge, { map = 'COUNTRYSIDE', query = '', mode = 'points' } = {}) => {
+module.exports = async (look, judge, { map = 'COUNTRYSIDE', query = '', mode = 'points', seed = 7 } = {}) => {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: 'new', protocolTimeout: 240000, args: ['--no-sandbox', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const errors = [], fails = [];
@@ -92,7 +92,7 @@ module.exports = async (look, judge, { map = 'COUNTRYSIDE', query = '', mode = '
     await p.setRequestInterception(true);
     p.on('request', r => /crazygames/.test(r.url()) ? r.abort() : r.continue());
     await p.evaluateOnNewDocument((m, mode) => { for (const [k, v] of Object.entries({ 'ewv-hint-troopctl': '1', 'ewv-music': '0', 'ewv-fx': 'low', 'ewv-cards': '0', 'ewv-forces': '0', 'ewv-prefs': JSON.stringify({ v: 2, playerSide: 'WEST', cpuLevel: 'off', gameMode: mode, mapType: m }) })) localStorage.setItem(k, v); }, map, mode);
-    await p.goto(BASE + '?seed=7' + query, { waitUntil: 'load', timeout: 60000 });
+    await p.goto(BASE + '?seed=' + seed + query, { waitUntil: 'load', timeout: 60000 });
     await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
     await p.waitForFunction(() => window.__ewDebug?.fastForward && window.__ewScene, { timeout: 60000 });

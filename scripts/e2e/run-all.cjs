@@ -73,6 +73,7 @@
  * shells that throw up water (smoke76), flags that go up and down with the capture, fly
  * down the wind and get shot to pieces (smoke77), gold mines at work (smoke78),
  * what lies at a depot and who takes it (smoke79), supply drops and who breaks them open (smoke80),
+ * what the landmarks look like under fire and after it (smoke81),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -115,7 +116,8 @@ const run = t => new Promise(done => {
     if (code !== 0) {
       failed++;
       // Edge's shutdown chatter would otherwise push the test's own message out
-      console.log(out.split('\n').filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)).slice(-6).join('\n'));
+      const said = out.split('\n').filter(l => l.trim() && !/could not be terminated|no running instance of the task/.test(l)), faults = said.filter(l => l !== 'OK' && !l.startsWith('{'));
+      console.log((faults.length ? faults.slice(-20) : said.slice(-6)).join('\n')); // a test of many parts can be red in the first of them
     }
     done();
   });
