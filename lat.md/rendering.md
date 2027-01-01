@@ -174,7 +174,9 @@ fights for, and lets the war at them: bags fly, the pole bends, the cloth tears,
 holds it mends it. `spotOf` finds free ground for the foot inside the circle of the rules. All
 flags of the game are made of `components/cloth.ts`. smoke77 hoists them, shells them and
 steals them. The gold mines are sites of the same kind with a tower instead of bags;
-`components/Mines.tsx` moves wheel, bucket and cart while somebody holds them (smoke78).
+`components/Mines.tsx` moves wheel, bucket and cart while somebody holds them (smoke78). The depots
+(`components/Depots.tsx`) are made of the same loose pieces and take their state from the
+rules with every picture: loads, net, lamp, fire (smoke79).
 
 ## Drawn on demand
 

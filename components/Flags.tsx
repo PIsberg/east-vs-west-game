@@ -32,12 +32,11 @@ const siteOf = (terrain: TerrainObject[]) => {
     return s;
 };
 const SPOTS = new WeakMap<CapturePoint, { site: string; spot: Spot }>();
-/** Free ground near the middle of its circle: not in a house, not on the rails, not in the river if it can be helped */
-export const spotOf = (cap: CapturePoint, big: boolean, map: MapType, terrain: TerrainObject[], avoid: { x: number; y: number; r: number }[]): Spot => {
-    const site = siteOf(terrain), had = SPOTS.get(cap);
-    if (had && had.site === site) return had.spot;
-    const room = big ? ROOM.big : ROOM.small, rail = terrain.find(t => t.type === 'rail')?.rail;
-    const blocked = (x: number, z: number, r: number, wade: boolean) => x < 24 || x > CANVAS_WIDTH - 24 || z < HORIZON_Y + 6 || z > CANVAS_HEIGHT - 6
+export interface Taken { x: number; y: number; r: number }
+/** Whether something stands within `r` of a place: a house, a rock, the rails, the river unless one may wade */
+export const standing = (terrain: TerrainObject[], avoid: Taken[]) => {
+    const rail = terrain.find(t => t.type === 'rail')?.rail;
+    return (x: number, z: number, r: number, wade: boolean) => x < 24 || x > CANVAS_WIDTH - 24 || z < HORIZON_Y + 6 || z > CANVAS_HEIGHT - 6
         || !!rail && Math.abs(x - railX(rail, z)) < 12 + r || avoid.some(o => Math.hypot(o.x - x, o.y - z) < o.r + r)
         || terrain.some(t => {
             const dx = Math.abs(t.x - x), dz = Math.abs(t.y - z);
@@ -46,6 +45,12 @@ export const spotOf = (cap: CapturePoint, big: boolean, map: MapType, terrain: T
             if (t.type === 'river' || t.type === 'bed') return dx < (t.width || 52) / 2 + 3 + r && dz < 12 && (!wade || !!t.chasm);
             return Math.hypot(dx, dz) < (t.type === 'rock' ? 16 : t.type === 'tree' ? 9 : t.type === 'crater' ? t.size : t.type === 'crate' || t.type === 'barrel' ? 8 : -99) + r;
         });
+};
+/** Free ground near the middle of its circle: not in a house, not on the rails, not in the river if it can be helped */
+export const spotOf = (cap: CapturePoint, big: boolean, map: MapType, terrain: TerrainObject[], avoid: Taken[]): Spot => {
+    const site = siteOf(terrain), had = SPOTS.get(cap);
+    if (had && had.site === site) return had.spot;
+    const room = big ? ROOM.big : ROOM.small, blocked = standing(terrain, avoid);
     let best: Spot | null = null, least = 1e9;
     const river = terrain.find(t => t.type === 'river' || t.type === 'bed'), dry = river?.type === 'bed' || map === MapType.DESERT; // the wadi
     for (const [how, r] of [['free', room], ['tight', room * 0.55], [dry ? 'bed' : 'water', room * 0.55]] as const) {

@@ -36,8 +36,8 @@ import type { Wind } from '../wildfire';
 import type { Force } from '../forces';
 import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
-import { DepotSite } from './Depots';
-import { stateOf, type Depot } from '../depots';
+import { Depots } from './Depots';
+import type { Depot } from '../depots';
 import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
@@ -2821,7 +2821,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
     const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
     // Where the flags stand in their circles; no shell digs under them
-    dig(terrain, mapType, [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs, ...posts(banners?.map(b => b.home), 9)]);
+    const feet = [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs];
+    dig(terrain, mapType, [...feet, ...posts(banners?.map(b => b.home), 9)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
@@ -2952,8 +2953,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {caps.map((c, i) => <FlagGround key={`cf${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={ringColor(c.owner)} held={!!c.owner} />)}
                 {mines?.map((c, i) => <FlagGround key={`gm${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={c.owner ? ringColor(c.owner) : '#fbbf24'} held={!!c.owner} />)}
                 <Flags key={`flags-${mapType}`} caps={mines ? [...caps, ...mines] : caps} mines={mines ?? []} big={capture} max={300} terrain={terrain} avoid={digs} units={units} particles={particles} mapType={mapType} ground={groundAt} paint={flagPaint} />
-                {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
-                    <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
+                {!!depots?.length && <Depots depots={depots} seen={d => !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2)}
+                    tick={() => tickRef?.current ?? 0} terrain={terrain} avoid={feet} particles={particles} mapType={mapType} ground={groundAt} paint={teamTint} label={labelMaterial} />}
 
                 {banners?.map(b => <React.Fragment key={`bn${b.team}`}>
                     <FlagHome x={b.home.x} y={b.home.y} color={teamTint(b.team)} />
