@@ -2741,7 +2741,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
     // Where the flags stand in their circles; no shell digs under them
     const feet = [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs];
-    const mark = lmRef?.current, firm = mark && { refinery: 40, depot: 32, tower: 20 }[mark.kind as string]; // on its foundations
+    const mark = lmRef?.current, firm = mark && { refinery: 40, ship: 36, depot: 32, tower: 20 }[mark.kind as string]; // on its foundations
     dig(terrain, mapType, [...feet, ...posts(banners?.map(b => b.home), 9), ...posts(firm ? [mark] : [], firm || 0)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales

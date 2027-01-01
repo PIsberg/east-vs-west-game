@@ -160,10 +160,10 @@ tells the computer what it is worth. The tick applies the acts. State is
 (`DOMAIN_LANDMARK`). A side aims at it with the ordinary focus command. A river
 that runs dry becomes `bed` segments, which the rest of the sim reads as land
 ([[map-system#The lava river]]). Drawn by `components/Landmarks.tsx`, the dam,
-the tower and the refinery by `components/Dam.tsx`, `components/Tower.tsx` and
-`components/Refinery.tsx` out of loose pieces (`components/Works.tsx`), which go
-one by one as the health does. Its black smoke and that of the shells is one
-layer, `components/Smoke.tsx`, as wide as the circle that hides. Covered
+the tower, the refinery and the ship by `components/Dam.tsx`, `components/Tower.tsx`,
+`components/Refinery.tsx` and `components/Ship.tsx` out of loose pieces
+(`components/Works.tsx`), which go one by one as the health does. The black smoke
+of the refinery and the smoke of the shells are one layer, `components/Smoke.tsx`, as wide as the circle that hides. Covered
 by smoke56, and by smoke81 for what one sees.
 
 ## War Cards

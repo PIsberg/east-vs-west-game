@@ -8,6 +8,7 @@ import type { Rail } from '../goldTrain';
 import { Dam } from './Dam';
 import { Refinery } from './Refinery';
 import { Flame } from './FireFx';
+import { Ship } from './Ship';
 import { Tower } from './Tower';
 import { Kit } from './kit';
 import { landMaterial, worldUV } from './Landscape';
@@ -67,41 +68,6 @@ const Sluice = ({ x, y, width, ...p }: LmProps & { x: number, y: number, width: 
     });
     useEffect(() => () => { TIDE.cool = TIDE.crack = 0; }, []);
     return <group position={[x, 0, y]}><Part geo={frame} /><group ref={door}><Part geo={gate} /></group></group>;
-};
-
-// ── The ammunition ship ─────────────────────────────────────────────────────
-
-const shipKit = (part: 'whole' | 'bow' | 'stern') => {
-    const k = new Kit(), dead = part !== 'whole';
-    const hull = dead ? '#2b2624' : '#48565f', keel = dead ? '#1f1a19' : '#8c3a2c', deck = dead ? '#241f1d' : '#9b7b55', white = dead ? '#3a3533' : '#dfe2df';
-    const z0 = part === 'bow' ? 2 : -40, z1 = part === 'stern' ? -4 : 34, mid = (z0 + z1) / 2, len = z1 - z0;
-    k.box(23, 7, len, hull, [0, 9.5, mid]); k.box(21, 6, len, keel, [0, 4, mid]); k.box(21.6, 0.8, len, deck, [0, 13.2, mid]);
-    for (const s of [-1, 1]) k.box(0.9, 2.4, len, white, [s * 11.2, 14.4, mid]);
-    if (part !== 'stern') {
-        const prow = (y0: number, h: number, w: number, c: string, reach: number) => {
-            const g = new THREE.CylinderGeometry(1, 1, h, 3).rotateY(Math.PI); g.scale(w / 1.732, 1, reach / 1.5); k.add(g, c, [0, y0, 34 + reach / 3]);
-        };
-        prow(9.5, 7, 23, hull, 24); prow(4, 6, 21, keel, 19); prow(13.2, 0.8, 21.6, deck, 23);
-        k.post(0.9, 1.2, 24, white, [0, 25, 20], 8); k.box(1, 1, 24, dead ? '#2a2523' : '#d8a43a', [0, 30, 10], [0.35, 0, 0]);
-        for (let i = 0; i < (dead ? 3 : 9); i++) k.box(6, 5, 7, dead ? '#332d2a' : i % 2 ? '#6b7a45' : '#5c6a3b', [(i % 3 - 1) * 6.6, 16 + (i > 5 ? 5 : 0), 6 + Math.floor(i / 3) % 2 * 8], dead ? [0.3 * i, i, 0.2] : [0, 0, 0]);
-        if (!dead) for (let i = 0; i < 6; i++) k.box(6.1, 1.2, 1.6, '#d9a520', [(i % 3 - 1) * 6.6, 16.6, 5.6 + Math.floor(i / 3) * 8]);
-    }
-    if (part !== 'bow') {
-        k.box(17, 9, 15, white, [0, 18, -28], dead ? [0.1, 0, 0.14] : [0, 0, 0]);
-        if (!dead) { k.box(15, 6, 10, white, [0, 25, -29]); k.box(15.4, 2.2, 10.4, '#27404f', [0, 25.6, -29]); k.box(19, 0.9, 12, '#8c3a2c', [0, 28.4, -29]); }
-        k.post(2.8, 3.2, dead ? 6 : 13, dead ? '#231e1c' : '#c4482f', [0, dead ? 24 : 34, -33], 12);
-        if (!dead) k.post(3.3, 3.3, 2, '#22262a', [0, 40, -33], 12);
-    }
-    return k.done();
-};
-const Ship = ({ x, y, lift, ...p }: LmProps & { x: number, y: number, lift: (x: number, z: number) => number }) => {
-    const [whole, bow, stern] = useMemo(() => [shipKit('whole'), shipKit('bow'), shipKit('stern')], []);
-    return (
-        <group position={[x, lift(x, y) - 2, y]} rotation={[0, 0.32, 0]}>
-            <Fate {...p} stand={<group rotation={[0.03, 0, 0.13]}><Part geo={whole} /></group>}
-                ruin={<><group position={[7, -3, 12]} rotation={[-0.22, 0.34, 0.5]}><Part geo={bow} /></group><group position={[-6, -3, -9]} rotation={[0.24, -0.3, -0.42]}><Part geo={stern} /></group></>} />
-        </group>
-    );
 };
 
 // ── The depot: fuel tanks on Earth, a rocket on the Moon ────────────────────
@@ -244,7 +210,7 @@ export const Landmarks = ({ mapType, terrain, lift, viewer, tint, onPick, partic
             {kind === 'sluice' && ch && <Sluice {...p} x={x} y={y} width={ch.width} />}
             {kind === 'tower' && <Tower {...p} particles={particles} ground={lift} rail={rail} x={x} y={y} />}
             {kind === 'refinery' && <Refinery {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
-            {kind === 'ship' && <Ship {...p} x={x} y={y} lift={lift} />}
+            {kind === 'ship' && <Ship {...p} rail={rail} particles={particles} ground={lift} x={x} y={y} />}
             {kind === 'depot' && <Depot {...p} x={x} y={y} lift={lift} moon={mapType === MapType.MOON} />}
             <Tag {...p} map={mapType} viewer={viewer} high={ground + high} x={x} y={y} tint={tint} />
             {/* What the pointer hits: a plain box, or one would have to aim between the pipes */}

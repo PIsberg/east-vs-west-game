@@ -11,7 +11,8 @@
  *
  * The refinery: holes that burn, a flare that grows and a pump that slows down as its health goes,
  * three blasts that each take their own part of it, and fire on the ground where the rules burn
- * people and nowhere else. The smoke: as wide as the circle no gun sees through.
+ * people and nowhere else. The ship: she lists towards whoever shoots at her, breaks in two, and
+ * the wave one sees is where the rules have theirs. The smoke: as wide as the circle no gun sees through.
  *
  * Every part is a battlefield of its own, because each map has one landmark. Names on the
  * command line run only those.
@@ -92,6 +93,26 @@ const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = asyn
     check(out.fire.palls >= 3 && out.fire.pools === 8 && out.fire.least >= 3 && !out.fire.stray, 'it burns somewhere else than in the rules: ' + say(out.fire)); check(!out.after.tracks && !out.after.lit && out.after.lie > 60 && out.after.dark > 0.6 && out.after.stub > 0.3 && Math.abs(out.after.sunk) < 0.1 && out.after.burnt > 0.4, 'what is left: ' + say(out.after));
     check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
   });
+
+  for (const by of ['WEST', 'EAST']) await part('ship', 'ARCHIPELAGO', async t => {
+    const out = {}, by = '@BY'; await t.wait(1200); for (const k of ['WEST', 'EAST']) __ewDebug.stance(k, 'hold'); __ewDebug.setWeather('clear', 900); const l = L(), U = __ewScene.getObjectByName('ship').userData, bits = () => works('ship'), old = programs(), now = () => __ewDebug.fastForward(0).tick;
+    const tag = n => bits().filter(o => o.p.tag === n), gone = a => a.filter(o => o.mode !== HOME).length, shell = () => bits().filter(o => o.p.skin), burns = () => U.fires.leaks.filter(f => f.userData.heat > 0.5).length, boom = () => tag('boom')[0].pos.clone(), sea = __ewScene.getObjectByName('surge').geometry, s = by === 'WEST' ? -1 : 1;
+    const swings = async () => { const a = boom(); let far = 0; for (let i = 0; i < 12; i++) { await pics(1); far = Math.max(far, boom().distanceTo(a)); } return far; }, pace = async () => { const a = U.mem.swing, c = U.mem.clock; await pics(6); return (U.mem.swing - a) / (U.mem.clock - c); }, mean = n => { const a = tag(n).filter(o => o.mode === HOME), p = a[0].pos.clone().set(0, 0, 0); for (const o of a) p.addScaledVector(o.pos, 1 / a.length); return p; };
+    await t.until(() => U.mem.clock > 1.2, 20000); await pics(3); out.whole = { out: gone(shell()), of: shell().length, list: U.mem.list, props: gone(tag('propW')) + gone(tag('propE')), swings: await swings(), sea: sea.drawRange.count };
+    __ewDebug.razeLandmark(by, 0.92); await pics(2); __ewDebug.plant('barrel', l.x + s * 24, l.y); __ewDebug.ignite(l.x + s * 24, l.y); await t.until(() => U.mem.blasts.age < 1, 9000); __ewDebug.razeLandmark(by, 0.7); await pics(3); const hit = shell().filter(o => o.mode !== HOME); out.hit = { n: hit.length, x: hit.reduce((a, o) => a + o.p.at[0], 0) / hit.length };
+    __ewDebug.razeLandmark(by, 0.25); await t.until(() => burns() >= 3 && Math.abs(U.mem.list) > 0.15, 20000); out.worn = { n: gone(shell()), list: U.mem.list, mine: gone(tag('prop' + by[0])), theirs: gone(tag('prop' + (by === 'WEST' ? 'E' : 'W'))), boxes: gone(tag('box')) / tag('box').length, burns: burns(), smoke: U.mem.smoke.k, pace: await pace() };
+    const were = mean('bow').distanceTo(mean('stern'));
+    // The wave, by the clock of the rules: so far from her, above the ground, and the grass lies as it went
+    await fell(); const f = L().fell; out.wave = []; for (const n of [20, 60, 110, 180]) { __ewDebug.fastForward(Math.max(0, n - now() + f)); const was = now() - f; await pics(1); const P = sea.getAttribute('position'), rows = P.count / 241; let r = 0, high = 0, k = 0; for (let i = 0; i < 241; i += 8) { const a = i * rows + 2; r += Math.hypot(P.getX(a) - l.x, P.getZ(a) - l.y); high += P.getY(a); k++; } const T = now() - f, rule = T => 60 + Math.max(0, T - 14) / 190 * 340; out.wave.push({ t: was, off: Math.max(0, rule(was) - 7 - r / k, r / k - rule(T) + 7), high: high / k, seen: sea.drawRange.count > 0 }); }
+    const { treadAt } = __ewScene.getObjectByName('meadow').userData; let way = 0, n = 0; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; for (let d = 90; d < 240; d += 6) { const x = l.x + Math.cos(a) * d, y = l.y + Math.sin(a) * d; if (x < 10 || x > 790 || y < 60 || y > 440) continue; const g = treadAt(x, y); if (g.flat > 0.2) { way += g.x * Math.cos(a) + g.y * Math.sin(a); n++; } } } out.grass = { n, way: way / n };
+    __ewDebug.fastForward(80); await t.until(() => bits().every(o => o.mode !== AIR), 30000); await pics(4); const line = U.line, lie = bits().filter(o => o.mode === LIES), onLine = () => lie.filter(o => Math.abs(o.pos.x - line(o.pos.z)) < 11).length; await t.until(() => !onLine(), 10000); out.after = { apart: mean('bow').distanceTo(mean('stern')) - were, hold: gone(tag('hold')) / tag('hold').length, shells: gone(tag('shell')) / tag('shell').length, lie: lie.length, tracks: onLine(), dark: mean('bow') && tag('bow').filter(o => o.mode === HOME).reduce((a, o, _, all) => a + o.dark / all.length, 0), sea: sea.drawRange.count, burns: U.fires.wreck.filter(f => f.userData.heat > 0.4).length };
+    out.compiled = [...programs()].filter(k => !old.has(k)).length; return out;
+  }, (out, check) => {
+    const { whole, hit, worn, wave, after } = out, s = by === 'WEST' ? 1 : -1; check(!whole.out && Math.abs(whole.list) < 0.01 && !whole.props && whole.swings > 0.5 && whole.sea === 0, 'as she stands: ' + say(whole));
+    check(hit.n > 4 && hit.x * s < -3, `hit from the ${by}: ` + say(hit)); check(worn.n > hit.n && worn.list * s > 0.15 && worn.mine >= 4 && !worn.theirs && worn.boxes >= 0.4 && worn.burns >= 3 && worn.smoke > 1 && worn.pace < 0.01, `${by} has shot her down to a quarter: ` + say(worn));
+    check(wave.every(w => w.off < 2 && w.seen) && wave[0].high > wave[3].high + 4 && wave[3].high > 2, 'the wave: ' + say(wave)); check(out.grass.n > 40 && out.grass.way > 0.4, 'the grass after it: ' + say(out.grass));
+    check(after.apart > 12 && after.hold === 1 && after.shells === 1 && after.lie > 40 && !after.tracks && after.dark > 0.5 && !after.sea && after.burns >= 7, 'what is left: ' + say(after)); check(!out.compiled, `${out.compiled} shaders compiled in the middle of a battle`);
+  }, { swap: ['@BY', by] });
 
   await part('smoke', 'DESERT', async t => {
     // From above, before and after: how much of the picture changes, so far from the middle of the circle
