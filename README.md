@@ -219,7 +219,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 ## 🌍 Terrain & Tactics
 - **Entrenchment**: Foot soldiers that hold still under **Hold** orders dig in after ~6 seconds — a foxhole with sandbags appears and they take **45% less direct fire** until they move. Explosive weapons ignore foxholes.
 
-- **Hills**: Units on hills get **+30% Range** and **-20% Reload Time**. Key for artillery.
+- **Hills**: Units on hills get **+30% Range** and **-20% Reload Time**. Key for artillery. Getting up there is slow, worst on wheels. A telescope in a side's colours on the crown means somebody is up there, and where he looks is where the nearest enemy is.
 - **Cover (trees, rocks, wrecks, craters, house corners)**: with an enemy near, men on foot run to the nearest of them and stand on the side away from him, which takes **60%** off what hits them. They shift round it when he does, take turns to move on, and leave it when it burns. Under **Hold** they only go a few steps for it.
 - **Behind a tank**: up to four men walk behind a tank and three behind an APC, and what is shot at them hits the hull. Send armor and infantry up the same lane together.
 - **Elbow room**: men who stand in a bunch open out into a line when an enemy is near, so a shell or a grenade finds fewer of them.

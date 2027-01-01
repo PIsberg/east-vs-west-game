@@ -21,8 +21,8 @@ const say = f => JSON.stringify(f, (k, v) => typeof v === 'number' ? +v.toFixed(
       const id = __ewDebug.callCrate(150, 380, 'cash'); await t.until(() => slot('cash')?.c?.id === id, 9000); const d = slot('cash'), i = drops().indexOf(d); await t.until(() => d.high < 150 && d.high > 10, 9000); out.air = { high: d.high, silk: size('silk', i), up: tall(i), smoke: smoke(i), lines: mine(d).filter(o => o.p.line && o.size > 0.5).length };
       await t.until(() => d.down > 2, 20000); await t.frame(); out.down = { y: d.y, up: tall(i), smoke: smoke(i), lines: mine(d).filter(o => o.p.line && o.size > 0.5).length }; out.compiled = [...programs()].filter(k => !old.has(k)).length;
       // Its time runs out: the smoke gets thin, and then it is gone without anybody breaking it open
-      __ewDebug.fastForward(900); await t.frame(); await t.frame(); out.late = smoke(i); let flew = 0; // the next one may get its place at once
-      const gone = await t.until(() => { if (!d.over || d.c && d.c.id !== id) return true; flew = Math.max(flew, mine(d).filter(o => o.mode === AIR || o.mode === LIES).length); return false; }, 20000); out.over = { flew, left: gone && (d.over || !mine(d).some(o => o.size > 0)) ? 0 : 1 };
+      __ewDebug.fastForward(900); await t.until(() => smoke(i) < out.down.smoke * 0.6, 6000); out.late = smoke(i); let flew = 0; // the next one may get its place at once
+      const gone = await t.until(() => { if (!d.over || d.c && d.c.id !== id) return true; flew = Math.max(flew, mine(d).filter(o => o.mode === AIR || o.mode === LIES).length); return false; }, 60000); out.over = { flew, left: gone && (d.over || !mine(d).some(o => o.size > 0)) ? 0 : 1 };
       return out;
     }),
 

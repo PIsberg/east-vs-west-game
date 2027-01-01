@@ -101,7 +101,7 @@ MAT_STONE.onBeforeCompile = s => { // none over a hole
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + PIT_HEAD).replace('#include <begin_vertex>', `#include <begin_vertex>\nif (${IN_PIT('instanceMatrix[3].xz')}) transformed = vec3(0.0);`);
 };
 
-const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapType, terrain: TerrainObject[], site: string, fx: 'high' | 'low', lift: (x: number, z: number) => number }) => {
+const Sown = React.memo(({ mapType, terrain, site, fx, lift, rock }: { mapType: MapType, terrain: TerrainObject[], site: string, fx: 'high' | 'low', lift: (x: number, z: number) => number, rock: (x: number, z: number) => boolean }) => {
     const group = useRef<THREE.Group>(null!);
     const plots = useMemo(() => (SOWN[mapType] ?? []).map(s => ({ ...s, n: fx === 'low' && s.kind === 'grass' ? s.n >> 1 : s.n, shape: sprig(s.kind) })), [mapType, fx]), stones = STONES[mapType];
     const made = useMemo(() => ({ paint: foliage({ meadow: true, plain: true }), shade: foliageShadow(undefined, true) }), [fx]);
@@ -131,7 +131,7 @@ const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapTyp
                     if (rail && Math.abs(x - railX(rail, z)) < 11 || inside(built, x, z, 3)) continue;
                 } else
                 if (patches && rnd() > thick * thick * 1.5 + 0.06) continue;
-                if (z < HORIZON_Y + 8 || z > CANVAS_HEIGHT - 4 || (!wade && !free(x, z, patches || stone ? 0 : 9))) continue;
+                if (z < HORIZON_Y + 8 || z > CANVAS_HEIGHT - 4 || (!wade && (!free(x, z, patches || stone ? 0 : 9) || rock(x, z)))) continue;
                 const s = from + (to - from) * (patches ? 0.65 * thick + 0.35 * rnd() : rnd());
                 d.position.set(x, lift(x, z) - (stone ? s * 0.2 : p0 * s), z); d.rotation.set(0, rnd() * 6.283, 0); d.scale.set(s, s * (stone ? 0.6 : 0.88 + rnd() * 0.24), s);
                 d.updateMatrix(); mesh.setMatrixAt(k, d.matrix);
@@ -153,8 +153,8 @@ const Sown = React.memo(({ mapType, terrain, site, fx, lift }: { mapType: MapTyp
 
 // ── Who treads on it ────────────────────────────────────────────────────────
 
-export const Meadow = ({ terrain, units, particles, mapType, lift, fx }: {
-    terrain: TerrainObject[], units: Unit[], particles: Particle[], mapType: MapType, lift: (x: number, z: number) => number, fx: 'high' | 'low',
+export const Meadow = ({ terrain, units, particles, mapType, lift, rock, fx }: {
+    terrain: TerrainObject[], units: Unit[], particles: Particle[], mapType: MapType, lift: (x: number, z: number) => number, rock: (x: number, z: number) => boolean, fx: 'high' | 'low',
 }) => {
     const live = useRef({ terrain, units, particles }); live.current = { terrain, units, particles };
     const my = useMemo(() => ({ was: new Map<string, { x: number; y: number; n: number }>(), heard: new Set<string>(), wave: 0, row: 0, n: 0, burn: 0 }), [mapType]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,5 +216,5 @@ export const Meadow = ({ terrain, units, particles, mapType, lift, fx }: {
         my.row = (my.row + 1) % 8;
         if (my.n % 6 === 0) tread.needsUpdate = true;
     });
-    return <Sown mapType={mapType} terrain={terrain} site={site} fx={fx} lift={lift} />;
+    return <Sown mapType={mapType} terrain={terrain} site={site} fx={fx} lift={lift} rock={rock} />;
 };

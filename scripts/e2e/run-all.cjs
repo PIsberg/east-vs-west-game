@@ -74,6 +74,7 @@
  * down the wind and get shot to pieces (smoke77), gold mines at work (smoke78),
  * what lies at a depot and who takes it (smoke79), supply drops and who breaks them open (smoke80),
  * what the landmarks look like under fire and after it (smoke81),
+ * hills with ledges one stands on, wheels that spin on the way up, stones that come down and a telescope for whoever holds the crown (smoke82),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
