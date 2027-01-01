@@ -94,7 +94,7 @@ const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined
             // Level where a road or the railway goes through it, and flat where the strait meets the sea
             for (const b of bridges) { const far = Math.abs(z - b.y) - (b.height || 40) / 2; if (far < 20 && Math.abs(x - b.x) < (b.width || 85)) k *= far <= 3 ? 0 : smooth((far - 3) / 17); }
             if (rail) { const r = Math.abs(railX(rail, z) - x); if (r < 20) k *= r <= 10 ? 0 : smooth((r - 10) / 10); }
-            if (coast) k *= 0.7 * smooth(Math.min(1, Math.max(0, Math.min(z + 14, 504 - z) / 26)));
+            if (coast) k *= 0.7 * smooth(Math.min(1, Math.max(0, Math.min(z - 36, 494 - z) / 26))); // beyond that the country goes on (Landscape.tsx)
             top = Math.max(top, BANK_HIGH * k);
         }
         return top;

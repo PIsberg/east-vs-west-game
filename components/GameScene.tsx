@@ -2514,6 +2514,7 @@ const GroundPlane = React.memo(({ onCanvasClick, targetingInfo, mapType }: { onC
 
     return (
         <mesh
+            name="ground"
             geometry={geo}
             receiveShadow
             material={landMaterial(mapType, false)}

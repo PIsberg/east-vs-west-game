@@ -10,7 +10,7 @@ import { ICE_OPEN, shoreline, type Relief } from '../utils/relief';
 import { DEPTH } from './kit';
 import { Embers, LavaFlow, LavaGlow, TIDE } from './Lava';
 export { TIDE };
-import { channelsOf, type Channel } from '../utils/channels';
+import { COAST, channelsOf, type Channel } from '../utils/channels';
 export { channelsOf, type Channel };
 import { Chasm } from './Moon';
 
@@ -53,8 +53,8 @@ export const ribbon = (ch: Channel, across: { d: number; y: number; a: number }[
     return geo;
 };
 
-const sheet = (ch: Channel, from?: number, to?: number) => {
-    const h = ch.width / 2 + 5; // the bank stands on its edges
+const sheet = (ch: Channel, from?: number, to?: number, mouth = false) => {
+    const h = ch.width / 2 + (mouth ? 34 : 5); // the bank stands on its edges; where it runs into the sea it gets wider
     return ribbon(ch, [{ d: -h, y: 0.2, a: 1 }, { d: h, y: 0.2, a: 1 }], undefined, from, to);
 };
 // The worn strip along both banks: solid at the water's edge, gone 20px out
@@ -193,20 +193,20 @@ const EARTH: Partial<Record<MapType, { wet: string; cut: string; top: string; to
 };
 const STEPS = [-9.5, -7, -5, -3, -1, 1, 3, 5.5, 8, 11, 15, 20, 25, 28];
 const buildBank = (ch: Channel, relief: Relief, map: MapType, from = -1650, to = 1200): THREE.BufferGeometry => {
-    const e = EARTH[map]!, wet = new THREE.Color(e.wet), cut = new THREE.Color(e.cut), top = new THREE.Color(e.top), c = new THREE.Color(), rows: number[] = [];
+    const e = EARTH[map]!, wet = new THREE.Color(e.wet), cut = new THREE.Color(e.cut), top = new THREE.Color(e.top), c = new THREE.Color(), rows: number[] = [], island = map === MapType.ARCHIPELAGO; // its beach lies on the flat ground, where others have turf
     for (let z = from; z < to; z += z > -70 && z < 540 ? 5 : 30) rows.push(z);
     const pos: number[] = [], tint: number[] = [], idx: number[] = [], n = STEPS.length;
     for (const side of [-1, 1]) {
         const first = pos.length / 3;
-        rows.forEach((z, r) => STEPS.forEach((d, k) => {
+        rows.forEach((z, r) => { const wide = island ? THREE.MathUtils.smoothstep(Math.max(COAST[0] - z, z - COAST[1]), -14, 40) : 0, near = island ? 11 + 20 * wide : e.reach * 0.45, far = island ? 24 + 34 * wide : e.reach; STEPS.forEach((d, k) => { // the country goes on with the same sum
             const line = d - shoreline(z, side), x = ch.xAt(z) + side * (ch.width / 2 + line), h = relief.bank(x, z);
             // Its outer foot dips under the land, like a hill's
-            pos.push(x, h - 1.2 * (1 - Math.min(1, h / 4)), z);
+            pos.push(x, h - (island ? 0.85 : 1.2) * (1 - Math.min(1, h / 4)), z);
             const rough = Math.sin(z * 0.61 + side) * Math.sin(z * 0.23 + d) * 2.4, on = THREE.MathUtils.smoothstep(d + rough * 0.5, -0.5, 4.5);
             c.copy(wet).lerp(cut, THREE.MathUtils.smoothstep(d + rough * 0.3, -3.4, -0.4)).lerp(top, on);
-            tint.push(c.r, c.g, c.b, (0.96 + (e.topMix - 0.96) * on) * (1 - THREE.MathUtils.smoothstep(d + rough, e.reach * 0.45, e.reach)) * (h > 0.05 || d < 0 ? 1 : 0.35));
+            tint.push(c.r, c.g, c.b, (0.96 + (e.topMix - 0.96) * on) * (1 - THREE.MathUtils.smoothstep(d + rough, near, far)) * (island || h > 0.05 || d < 0 ? 1 : 0.35));
             if (r && k) { const v = first + r * n + k; if (side > 0) idx.push(v - n - 1, v - 1, v - n, v - n, v - 1, v); else idx.push(v - n - 1, v - n, v - 1, v - n, v, v - 1); }
-        }));
+        }); });
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4)); geo.setIndex(idx); geo.computeVertexNormals();
@@ -218,9 +218,7 @@ const BANK: Partial<Record<MapType, { color: string; reach: number }>> = {
     [MapType.MOON]: { color: '#a5a6ab', reach: 13 },
 };
 
-// Where the straits of the archipelago open into the sea
-const COAST_NORTH = -20, COAST_SOUTH = 497;
-// and where the volcano's own stream meets the river (Lava.tsx)
+// Where the volcano's own stream meets the river (Lava.tsx)
 const SPRING = -100;
 
 // Slabs on a continuous footing: it was a row of loose blocks with daylight
@@ -258,9 +256,9 @@ export const RiverRenderer = React.memo(({ terrain, mapType, relief, fx = 'high'
     const channels = channelsOf(terrain);
     const parts = useMemo(() => {
         const sea = mapType === MapType.ARCHIPELAGO, lava = mapType === MapType.VOLCANO;
-        const bank = BANK[mapType], from = sea ? COAST_NORTH - 90 : lava ? SPRING : undefined, to = sea ? COAST_SOUTH + 90 : undefined;
+        const bank = BANK[mapType], from = sea ? COAST[0] - 90 : lava ? SPRING : undefined, to = sea ? COAST[1] + 90 : undefined;
         return channels.map(ch => ({
-            water: sheet(ch, from, to),
+            water: sheet(ch, from, to, sea),
             bank: bank ? banks(ch, bank.color, bank.reach, from, to) : null,
             glow: lava ? ribbon(ch, [
                 { d: -ch.width / 2 - 62, y: 0.1, a: 0 }, { d: -ch.width / 2 - 18, y: 0.1, a: 0.28 }, { d: -ch.width / 2 + 5, y: 0.1, a: 1 },
@@ -269,7 +267,7 @@ export const RiverRenderer = React.memo(({ terrain, mapType, relief, fx = 'high'
         }));
     }, [channels, mapType]);
 
-    const lands = useMemo(() => EARTH[mapType] ? channels.map(ch => buildBank(ch, relief, mapType, mapType === MapType.ARCHIPELAGO ? -30 : undefined, mapType === MapType.ARCHIPELAGO ? 520 : undefined)) : [], [channels, relief, mapType]);
+    const lands = useMemo(() => EARTH[mapType] ? channels.map(ch => buildBank(ch, relief, mapType, mapType === MapType.ARCHIPELAGO ? 30 : undefined, mapType === MapType.ARCHIPELAGO ? 501 : undefined)) : [], [channels, relief, mapType]);
     useEffect(() => () => lands.forEach(g => g.dispose()), [lands]);
 
     // Urban: a concrete wall runs where the river would
@@ -304,7 +302,7 @@ export const RiverRenderer = React.memo(({ terrain, mapType, relief, fx = 'high'
                     ) : (
                         <>
                             {mapType === MapType.COUNTRYSIDE && <DryBed geo={p.water} />}
-                            <RiverWater geo={p.water} channel={channels[i]} mapType={mapType} fx={fx} coast={mapType === MapType.ARCHIPELAGO ? [COAST_NORTH, COAST_SOUTH] : undefined} />
+                            <RiverWater geo={p.water} channel={channels[i]} mapType={mapType} fx={fx} coast={mapType === MapType.ARCHIPELAGO ? [COAST[0], COAST[1]] : undefined} />
                         </>
                     )}
                 </group>
