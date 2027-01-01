@@ -1,158 +1,18 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { extend, useFrame } from '@react-three/fiber';
-import { shaderMaterial } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
 import { bumpTexture, lcg } from './groundTexture';
+import { landMaterial, worldUV } from './Landscape';
 import { MOOD } from './Weather';
+import { CLOCK, midOf, NOISE, RiverWater } from './Water';
+import { ICE_OPEN, shoreline, type Relief } from '../utils/relief';
 import { DEPTH } from './kit';
 import { Embers, LavaFlow, LavaGlow, TIDE } from './Lava';
 export { TIDE };
+import { channelsOf, type Channel } from '../utils/channels';
+export { channelsOf, type Channel };
 import { Chasm } from './Moon';
-
-// ── Channels ────────────────────────────────────────────────────────────────
-// The engine lays a river as a column of segments a little longer than the
-// field. A channel is that column in order, carried on past both ends so the
-// water runs out into the hills instead of stopping dead behind the treeline.
-
-export interface Channel {
-    pts: { x: number; z: number }[]; // north to south
-    width: number;
-    xAt: (z: number) => number;
-}
-
-const NORTH = -1700, SOUTH = 1250;
-
-const buildChannel = (segs: TerrainObject[]): Channel => {
-    const core = [...segs].sort((a, b) => a.y - b.y).map(s => ({ x: s.x, z: s.y }));
-    // Leave each end on the bearing it had, easing into a lazy meander
-    const carry = (end: { x: number; z: number }, prev: { x: number; z: number }, dir: number, limit: number) => {
-        const slope = (end.x - prev.x) / 20;
-        const out: { x: number; z: number }[] = [];
-        for (let d = 40; Math.abs(d) <= Math.abs(limit - end.z); d += 40)
-            out.push({ x: end.x + slope * 260 * (1 - Math.exp(-d / 260)) + 46 * Math.sin(d / 190) * Math.min(1, d / 300), z: end.z + dir * d });
-        return out;
-    };
-    const north = carry(core[0], core[1] ?? core[0], -1, NORTH).reverse();
-    const south = carry(core[core.length - 1], core[core.length - 2] ?? core[0], 1, SOUTH);
-    const pts = [...north, ...core, ...south];
-    const xAt = (z: number) => {
-        if (z <= pts[0].z) return pts[0].x;
-        let lo = 0, hi = pts.length - 1;
-        if (z >= pts[hi].z) return pts[hi].x;
-        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].z <= z) lo = m; else hi = m; }
-        const t = (z - pts[lo].z) / (pts[hi].z - pts[lo].z || 1);
-        return pts[lo].x + (pts[hi].x - pts[lo].x) * t;
-    };
-    return { pts, width: segs[0].width || 65, xAt };
-};
-
-// Rivers never move, so the same Channel objects are handed back for as long
-// as the segments are the same (the terrain array itself is replaced often).
-let lastKey = '', lastChannels: Channel[] = [];
-export const channelsOf = (terrain: TerrainObject[]): Channel[] => {
-    const groups: TerrainObject[][] = [];
-    for (const seg of terrain) {
-        if (seg.type !== 'river' && seg.type !== 'bed') continue; // dry or not, it runs where it ran
-        // Segments whose X is within 150px of a group's first belong to it
-        const grp = groups.find(g => Math.abs(g[0].x - seg.x) < 150);
-        if (grp) grp.push(seg); else groups.push([seg]);
-    }
-    const key = groups.map(g => `${g.length}:${g[0].x.toFixed(2)}:${g[g.length - 1].x.toFixed(2)}:${g[0].width}`).join('|');
-    if (key !== lastKey) { lastKey = key; lastChannels = groups.filter(g => g.length > 1).map(buildChannel); }
-    return lastChannels;
-};
-
-// ── Water ───────────────────────────────────────────────────────────────────
-
-const RiverMaterial = shaderMaterial(
-    { uTime: 0, uDry: 0, uColor: new THREE.Color('#3b82f6'), uFoamColor: new THREE.Color('#e0f2fe') },
-    // Vertex Shader
-    `
-    attribute float aFade;
-    varying vec2 vUv;
-    varying float vFade;
-    void main() {
-      vUv = uv;
-      vFade = aFade;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-    // Fragment Shader
-    `
-    uniform float uTime;
-    uniform float uDry;
-    uniform vec3 uColor;
-    uniform vec3 uFoamColor;
-    varying vec2 vUv;
-    varying float vFade;
-
-    // Simple pseudo-random noise
-    float random(vec2 st) {
-        return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-    }
-
-    float noise(vec2 st) {
-        vec2 i = floor(st);
-        vec2 f = fract(st);
-        float a = random(i);
-        float b = random(i + vec2(1.0, 0.0));
-        float c = random(i + vec2(0.0, 1.0));
-        float d = random(i + vec2(1.0, 1.0));
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-    }
-
-    // Two-octave fractal noise — a richer, less regular surface than one layer
-    float fbm(vec2 p) { return 0.62 * noise(p) + 0.38 * noise(p * 2.3 + 5.0); }
-
-    void main() {
-      // Two surface layers drifting downstream at different scales and speeds,
-      // so the water reads as a moving body rather than a field of static specks.
-      float s1 = fbm(vec2(vUv.x * 6.0,  vUv.y * 10.0 - uTime * 0.45));
-      float s2 = fbm(vec2(vUv.x * 3.0 + uTime * 0.12, vUv.y * 5.0 - uTime * 0.22));
-      float surf = mix(s1, s2, 0.5);
-
-      // Rounded cross-section: darker/deeper down the middle, lighter at the banks
-      float centre = 1.0 - abs(vUv.x - 0.5) * 2.0;      // 1 mid-channel → 0 at a bank
-      vec3 deep    = uColor * 0.72;
-      vec3 shallow = mix(uColor, uFoamColor, 0.12);
-      vec3 water   = mix(shallow, deep, smoothstep(0.15, 0.8, centre));
-
-      // Soft ripple highlights — smooth bands, not a hard threshold
-      float ripple = smoothstep(0.55, 0.95, surf);
-      water = mix(water, uFoamColor, ripple * 0.32);
-
-      // Foam: a line where the water meets the bank, plus the brightest crests.
-      // Kept restrained — heavy bank foam turned the whole channel milky.
-      float edgeDist = min(vUv.x, 1.0 - vUv.x);
-      // The band's inner edge wanders with the surface noise; as a straight
-      // gradient it read as a white stripe painted down each bank.
-      float bankFoam = smoothstep(0.15, 0.035, edgeDist + (surf - 0.5) * 0.13) * (0.35 + 0.65 * s1);
-      float crest    = smoothstep(0.86, 0.99, surf);
-      water = mix(water, uFoamColor, clamp(bankFoam * 0.4 + crest * 0.4, 0.0, 1.0));
-
-      // Sparse moving sun-glints
-      float glint = smoothstep(0.9, 1.0, noise(vec2(vUv.x * 13.0, vUv.y * 22.0 - uTime * 0.8)));
-      water += glint * 0.22;
-
-      // Soft edges so the channel melts into its banks
-      float edgeAlpha = smoothstep(0.0, 0.055, edgeDist + (s2 - 0.5) * 0.03);
-      // Running dry: it draws back from the banks and is gone from the middle last
-      float left = 1.0 - smoothstep(0.0, 0.2, uDry * 1.2 - centre + (s2 - 0.5) * 0.3 * uDry);
-      gl_FragColor = vec4(water, 0.92 * edgeAlpha * vFade * (uDry > 0.0 ? left : 1.0));
-    }
-  `
-);
-
-extend({ RiverMaterial });
-
-// Register the custom shader material with R3F's JSX types (React 19 style)
-declare module '@react-three/fiber' {
-    interface ThreeElements {
-        riverMaterial: any;
-    }
-}
 
 // A ribbon along the channel. `across` lists the cross-section from bank to
 // bank: distance from the middle, height, and opacity at that point.
@@ -194,7 +54,7 @@ export const ribbon = (ch: Channel, across: { d: number; y: number; a: number }[
 };
 
 const sheet = (ch: Channel, from?: number, to?: number) => {
-    const h = ch.width / 2;
+    const h = ch.width / 2 + 5; // the bank stands on its edges
     return ribbon(ch, [{ d: -h, y: 0.2, a: 1 }, { d: h, y: 0.2, a: 1 }], undefined, from, to);
 };
 // The worn strip along both banks: solid at the water's edge, gone 20px out
@@ -204,27 +64,6 @@ const banks = (ch: Channel, color: string, reach: number, from?: number, to?: nu
         { d: -h - reach, y: 0.02, a: 0 }, { d: -h - reach * 0.45, y: 0.05, a: 0.55 }, { d: -h + 4, y: 0.08, a: 1 },
         { d: h - 4, y: 0.08, a: 1 }, { d: h + reach * 0.45, y: 0.05, a: 0.55 }, { d: h + reach, y: 0.02, a: 0 },
     ], new THREE.Color(color), from, to);
-};
-
-const GREY_WATER = new THREE.Color('#4a5b66');
-const AnimatedWater = ({ geo, color, foam }: { geo: THREE.BufferGeometry, color: string, foam: string }) => {
-    const ref = useRef<any>(null);
-    const uColor = useMemo(() => new THREE.Color(color), [color]);
-    const uFoam = useMemo(() => new THREE.Color(foam), [foam]);
-    useFrame(({ clock }) => {
-        const m = ref.current;
-        if (!m) return;
-        m.uTime = clock.getElapsedTime();
-        m.uDry = TIDE.dry;
-        // The water is unlit, so it has to be told that the sky is grey
-        m.uColor.set(color).lerp(GREY_WATER, 0.8 * MOOD.gloom).lerp(MOOD.horizon, 0.3 * MOOD.flash);
-        m.uFoamColor.set(foam).multiplyScalar(1 - 0.3 * MOOD.gloom);
-    });
-    return (
-        <mesh geometry={geo} renderOrder={-1}>
-            <riverMaterial ref={ref} transparent depthWrite={false} side={THREE.DoubleSide} uColor={uColor} uFoamColor={uFoam} />
-        </mesh>
-    );
 };
 
 // What is under the water once the dam is gone. Its shader is compiled in the
@@ -239,15 +78,58 @@ const DryBed = ({ geo }: { geo: THREE.BufferGeometry }) => {
     );
 };
 
-// Ice that a shell broke: black water with floes round the edge
-const IceHole = ({ seg }: { seg: TerrainObject }) => {
-    const w = (seg.width ?? 60) / 2;
-    return (
-        <group position={[seg.x, 0, seg.y]} name="ice-hole">
-            <mesh position={[0, 0.3, 0]} rotation={[-Math.PI / 2, 0, seg.y]} scale={[w * 0.98, w * 0.98, 1]} renderOrder={-0.8}><circleGeometry args={[1, 9]} /><meshBasicMaterial color="#d8ecf6" depthWrite={false} transparent opacity={0.85} /></mesh>
-            <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, seg.y * 1.7]} scale={[w * 0.84, w * 0.84, 1]} renderOrder={-0.7}><circleGeometry args={[1, 8]} /><meshBasicMaterial color="#123247" depthWrite={false} transparent opacity={0.95} /></mesh>
-        </group>
-    );
+// The ice, and the holes in it. The rules break a stretch of the river from bank to bank, so the
+// shader does: a row of numbers says which stretches are open, and there the ice comes apart into
+// plates. Some of them float in the black water, some only have cracks round them. The men in it: RELIEF.wade.
+const STRETCHES = 64, stretch = (z: number) => Math.round((z + 400) / 20);
+const IceSheet = ({ geo, channel, terrain }: { geo: THREE.BufferGeometry, channel: Channel, terrain: TerrainObject[] }) => {
+    const row = useMemo(() => { const t = new THREE.DataTexture(new Uint8Array(STRETCHES), STRETCHES, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, []);
+    const mat = useMemo(() => {
+        const m = new THREE.MeshStandardMaterial({ map: bedTexture('ice'), roughness: 0.28 });
+        m.onBeforeCompile = s => {
+            Object.assign(s.uniforms, { uOpen: { value: row }, uHalf: { value: channel.width / 2 }, uTime: CLOCK, uSky: { value: MOOD.horizon } });
+            s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMid; varying vec2 vRun;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRun = vec2(position.x - aMid, position.z);');
+            s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+                uniform sampler2D uOpen; uniform float uHalf, uTime; uniform vec3 uSky; varying vec2 vRun; ${NOISE}
+                float isOpen(vec2 p) { return texture2D(uOpen, vec2(((p.y + 400.0) / 20.0 + 0.5) / ${STRETCHES}.0, 0.5)).r - 0.5 - 0.5 * smoothstep(uHalf - 13.0, uHalf - 3.0, abs(p.x)); }`)
+                .replace('#include <map_fragment>', `#include <map_fragment>
+                float wetIce = 0.0;
+                if (texture2D(uOpen, vec2(((vRun.y + 400.0) / 20.0 + 0.5) / ${STRETCHES}.0, 0.5)).r > 0.004) {
+                    // The plate one is on, and how far it is to the next
+                    vec2 p = vRun / 7.5, cell = floor(p), mine = vec2(0.0); float f1 = 9.0, f2 = 9.0;
+                    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                        vec2 c = cell + vec2(float(i), float(j)), at = c + 0.15 + 0.7 * vec2(wh(c), wh(c + 31.7)); float d = distance(p, at);
+                        if (d < f1) { f2 = f1; f1 = d; mine = at; } else if (d < f2) f2 = d;
+                    }
+                    float luck = wh(floor(mine * 13.0)), o = isOpen(mine * 7.5) + (luck - 0.5) * 0.5, seam = f2 - f1;
+                    float floe = step(0.62, fract(luck * 7.3)), bob = 0.5 + 0.5 * sin(uTime * 1.6 + luck * 40.0);
+                    float edge = o > 0.0 ? floe * smoothstep(0.24 + 0.05 * bob, 0.3 + 0.05 * bob, seam) : 1.0 - smoothstep(0.07, 0.03, seam) * smoothstep(-0.55, 0.0, o);
+                    wetIce = 1.0 - edge;
+                    float rim = o > 0.0 ? floe * smoothstep(0.42, 0.3, seam) : smoothstep(0.2, 0.08, seam) * smoothstep(-0.4, -0.02, o);
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.98), min(1.0, rim + (o > 0.0 ? 0.25 : 0.0)));
+                    float wave = wn(vRun * vec2(0.3, 0.45) + vec2(uTime * 0.5, -uTime * 0.7));
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.045, 0.07) + uSky * 0.16 * wave * wave, wetIce);
+                }`)
+                .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, wetIce);');
+        };
+        return m;
+    }, [row, channel]);
+    useMemo(() => midOf(geo, channel), [geo, channel]);
+    useEffect(() => () => { mat.dispose(); row.dispose(); ICE_OPEN.clear(); }, [mat, row]);
+    useMemo(() => { for (const t of terrain) if (t.thaw && Math.abs(channel.xAt(t.y) - t.x) < 5) ICE_OPEN.set(t.id, { x: t.x, z: t.y, open: 1 }); }, [terrain, channel]);
+    const live = useRef(terrain); live.current = terrain;
+    useFrame(({ clock }, dt) => {
+        CLOCK.value = clock.elapsedTime;
+        if (!ICE_OPEN.size) return;
+        const data = row.image.data as Uint8Array;
+        for (const [id, h] of ICE_OPEN) {
+            if (!live.current.some(t => t.id === id && t.thaw)) h.open -= Math.min(0.05, dt) / 2.5; // it grows shut from the edges
+            const i = stretch(h.z); if (i >= 0 && i < STRETCHES) data[i] = Math.max(0, Math.min(255, Math.max(h.open * 255, 0)));
+            if (h.open <= 0) ICE_OPEN.delete(id);
+        }
+        row.needsUpdate = true;
+    });
+    return <mesh name="ice" geometry={geo} material={mat} renderOrder={-1} receiveShadow />;
 };
 
 // Painted beds for the two rivers that do not flow: ice and cracked silt
@@ -301,17 +183,43 @@ const bedTexture = (kind: 'ice' | 'silt'): THREE.CanvasTexture | null => {
     return tex;
 };
 
+// The bank of a river people fight over: a strip of the land itself (the same material, so the
+// turf runs up to its edge without a seam), as high as `relief.bank` says, earth where the water has cut it.
+const EARTH: Partial<Record<MapType, { wet: string; cut: string; top: string; topMix: number; reach: number }>> = {
+    [MapType.COUNTRYSIDE]: { wet: '#33291a', cut: '#6f5a36', top: '#8a7a3e', topMix: 0.35, reach: 9 },
+    [MapType.ARCHIPELAGO]: { wet: '#a48753', cut: '#dcc48c', top: '#e6d2a0', topMix: 0.95, reach: 24 },
+    [MapType.DESERT]:      { wet: '#8a5f33', cut: '#a8723c', top: '#d2a468', topMix: 0.4, reach: 14 },
+    [MapType.WINTER]:      { wet: '#6f8ea6', cut: '#a9c0d2', top: '#ffffff', topMix: 0.7, reach: 16 },
+};
+const STEPS = [-9.5, -7, -5, -3, -1, 1, 3, 5.5, 8, 11, 15, 20, 25, 28];
+const buildBank = (ch: Channel, relief: Relief, map: MapType, from = -1650, to = 1200): THREE.BufferGeometry => {
+    const e = EARTH[map]!, wet = new THREE.Color(e.wet), cut = new THREE.Color(e.cut), top = new THREE.Color(e.top), c = new THREE.Color(), rows: number[] = [];
+    for (let z = from; z < to; z += z > -70 && z < 540 ? 5 : 30) rows.push(z);
+    const pos: number[] = [], tint: number[] = [], idx: number[] = [], n = STEPS.length;
+    for (const side of [-1, 1]) {
+        const first = pos.length / 3;
+        rows.forEach((z, r) => STEPS.forEach((d, k) => {
+            const line = d - shoreline(z, side), x = ch.xAt(z) + side * (ch.width / 2 + line), h = relief.bank(x, z);
+            // Its outer foot dips under the land, like a hill's
+            pos.push(x, h - 1.2 * (1 - Math.min(1, h / 4)), z);
+            const rough = Math.sin(z * 0.61 + side) * Math.sin(z * 0.23 + d) * 2.4, on = THREE.MathUtils.smoothstep(d + rough * 0.5, -0.5, 4.5);
+            c.copy(wet).lerp(cut, THREE.MathUtils.smoothstep(d + rough * 0.3, -3.4, -0.4)).lerp(top, on);
+            tint.push(c.r, c.g, c.b, (0.96 + (e.topMix - 0.96) * on) * (1 - THREE.MathUtils.smoothstep(d + rough, e.reach * 0.45, e.reach)) * (h > 0.05 || d < 0 ? 1 : 0.35));
+            if (r && k) { const v = first + r * n + k; if (side > 0) idx.push(v - n - 1, v - 1, v - n, v - n, v - 1, v); else idx.push(v - n - 1, v - n, v - 1, v - n, v, v - 1); }
+        }));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4)); geo.setIndex(idx); geo.computeVertexNormals();
+    return worldUV(geo);
+};
+
 const BANK: Partial<Record<MapType, { color: string; reach: number }>> = {
-    [MapType.COUNTRYSIDE]: { color: '#6b5a34', reach: 17 },
-    [MapType.DESERT]: { color: '#a3773f', reach: 22 },
-    [MapType.ARCHIPELAGO]: { color: '#d8bd84', reach: 24 },
-    [MapType.WINTER]: { color: '#b4c6d4', reach: 16 },
     [MapType.VOLCANO]: { color: '#191211', reach: 26 },
     [MapType.MOON]: { color: '#a5a6ab', reach: 13 },
 };
 
 // Where the straits of the archipelago open into the sea
-const COAST_NORTH = -20, COAST_SOUTH = 510;
+const COAST_NORTH = -20, COAST_SOUTH = 497;
 // and where the volcano's own stream meets the river (Lava.tsx)
 const SPRING = -100;
 
@@ -346,11 +254,11 @@ const CityWall = ({ x, width, gaps }: { x: number, width: number, gaps: [z: numb
     );
 };
 
-export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { terrain: TerrainObject[], mapType: MapType, fx?: 'high' | 'low' }) => {
+export const RiverRenderer = React.memo(({ terrain, mapType, relief, fx = 'high' }: { terrain: TerrainObject[], mapType: MapType, relief: Relief, fx?: 'high' | 'low' }) => {
     const channels = channelsOf(terrain);
     const parts = useMemo(() => {
         const sea = mapType === MapType.ARCHIPELAGO, lava = mapType === MapType.VOLCANO;
-        const bank = BANK[mapType], from = sea ? COAST_NORTH : lava ? SPRING : undefined, to = sea ? COAST_SOUTH : undefined;
+        const bank = BANK[mapType], from = sea ? COAST_NORTH - 90 : lava ? SPRING : undefined, to = sea ? COAST_SOUTH + 90 : undefined;
         return channels.map(ch => ({
             water: sheet(ch, from, to),
             bank: bank ? banks(ch, bank.color, bank.reach, from, to) : null,
@@ -360,6 +268,9 @@ export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { te
             ], new THREE.Color('#ff5a14'), -20, to) : null,
         }));
     }, [channels, mapType]);
+
+    const lands = useMemo(() => EARTH[mapType] ? channels.map(ch => buildBank(ch, relief, mapType, mapType === MapType.ARCHIPELAGO ? -30 : undefined, mapType === MapType.ARCHIPELAGO ? 520 : undefined)) : [], [channels, relief, mapType]);
+    useEffect(() => () => lands.forEach(g => g.dispose()), [lands]);
 
     // Urban: a concrete wall runs where the river would
     if (mapType === MapType.URBAN) {
@@ -379,6 +290,7 @@ export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { te
                             <meshStandardMaterial vertexColors transparent depthWrite={false} roughness={1} />
                         </mesh>
                     )}
+                    {lands[i] && <mesh name="bank" geometry={lands[i]} material={landMaterial(mapType, true)} receiveShadow frustumCulled={false} />}
                     {p.glow ? (
                         <group name="lava"><LavaGlow geo={p.glow} /><LavaFlow geo={p.water} width={channels[i].width} tidal /><Embers channel={channels[i]} n={150} /></group>
                     ) : mapType === MapType.MOON ? (
@@ -388,20 +300,11 @@ export const RiverRenderer = React.memo(({ terrain, mapType, fx = 'high' }: { te
                             <meshStandardMaterial map={bedTexture('silt')} roughness={1} />
                         </mesh>
                     ) : mapType === MapType.WINTER ? (
-                        <>
-                            <mesh geometry={p.water} renderOrder={-1} receiveShadow>
-                                <meshStandardMaterial map={bedTexture('ice')} roughness={0.28} />
-                            </mesh>
-                            {terrain.filter(t => t.thaw).map(t => <IceHole key={t.id} seg={t} />)}
-                        </>
+                        <IceSheet geo={p.water} channel={channels[i]} terrain={terrain} />
                     ) : (
-                        // River blue is a muted teal rather than UI blue: it used to
-                        // match the West team colour and read as a giant West ring.
                         <>
                             {mapType === MapType.COUNTRYSIDE && <DryBed geo={p.water} />}
-                            <AnimatedWater geo={p.water}
-                                color={mapType === MapType.ARCHIPELAGO ? '#0e5a7c' : '#2a6f9e'}
-                                foam={mapType === MapType.ARCHIPELAGO ? '#a9dbef' : '#d9ecf6'} />
+                            <RiverWater geo={p.water} channel={channels[i]} mapType={mapType} fx={fx} coast={mapType === MapType.ARCHIPELAGO ? [COAST_NORTH, COAST_SOUTH] : undefined} />
                         </>
                     )}
                 </group>

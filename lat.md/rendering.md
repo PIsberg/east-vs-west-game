@@ -155,6 +155,30 @@ The land's shader leaves the hole out by a small map of the field (`uPits`), and
 everything else that lies flat. Men kneel in it, hulls dip and climb, rain fills it, and what
 was thrown out lies about. What stands beside it keeps its footing. smoke75 looks into one.
 
+## The river
+
+Men wade through it, and what falls into it makes a splash instead of a fire.
+
+`wade` in `utils/relief.ts` says how deep a man stands at a place, and the ground under the
+water hides his legs. `components/Water.tsx` draws the water, one ribbon whose shader knows how
+far it is to the bank, and the rings and drops, two draw calls for all of them. The banks and
+the ice are in `components/River.tsx`. Where the water ends is worked out by the land and by
+the shader, each for itself; smoke76 compares them in the picture.
+
+## The flags
+
+How high a flag hangs is how far the place has been won: down goes the old one, up the new one.
+
+`components/Flags.tsx` draws the pole, the works at its foot and the dial of every place one
+fights for, and lets the war at them: bags fly, the pole bends, the cloth tears, and whoever
+holds it mends it. `spotOf` finds free ground for the foot inside the circle of the rules. All
+flags of the game are made of `components/cloth.ts`. smoke77 hoists them, shells them and
+steals them. The gold mines are sites of the same kind with a tower instead of bags;
+`components/Mines.tsx` moves wheel, bucket and cart while somebody holds them (smoke78). The depots
+(`components/Depots.tsx`) are made of the same loose pieces and take their state from the
+rules with every picture: loads, net, lamp, fire (smoke79). So are the supply drops
+(`components/Supplies.tsx`, smoke80).
+
 ## Drawn on demand
 
 The canvas runs with `frameloop="demand"`: `Redraw` asks for one picture per

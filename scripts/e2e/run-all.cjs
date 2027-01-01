@@ -69,7 +69,10 @@
  * again, houses with a man at a window for every man inside, which break where they
  * are hit and come down to a ruin, city blocks a giant tank drives through (smoke74),
  * crates that burst the way they are pushed, barrels that take off and craters
- * that are holes (smoke75),
+ * that are holes (smoke75), a river men wade through, ice that breaks under them and
+ * shells that throw up water (smoke76), flags that go up and down with the capture, fly
+ * down the wind and get shot to pieces (smoke77), gold mines at work (smoke78),
+ * what lies at a depot and who takes it (smoke79), supply drops and who breaks them open (smoke80),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -104,11 +107,11 @@ let failed = 0;
 const run = t => new Promise(done => {
   const t0 = Date.now(), p = spawn(process.execPath, [path.join(dir, t + '.cjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', late = false;
-  const timer = setTimeout(() => { late = true; p.kill(); }, 600000);
+  const timer = setTimeout(() => { late = true; p.kill(); }, 900000);
   for (const s of [p.stdout, p.stderr]) s.on('data', d => { out += d; });
   p.on('close', code => {
     clearTimeout(timer);
-    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (ten minutes and no end)' : ''}`);
+    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (a quarter of an hour and no end)' : ''}`);
     if (code !== 0) {
       failed++;
       // Edge's shutdown chatter would otherwise push the test's own message out

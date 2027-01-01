@@ -11,6 +11,7 @@ import { SIM_MS_PER_TICK, C4_FUSE_TICKS, CANVAS_WIDTH, CANVAS_HEIGHT, HORIZON_Y,
 import { burnAt, closeJet, FireLayer, Flame, openJet, type Jet } from './FireFx';
 import { assemble, atRest, burnOut, isBuilt, planOf, PROPS, rocket, run, smooth, STEEL, type Design } from './machines';
 import { ROLL, ROLL_PIVOT, rolled, statueOf, trooper, UNIFORM, type Ground, type Role } from './soldier';
+import { Spray } from './Water';
 import { Canopies, DROP_MS, drift, dropAltitude, DropPlane, swing } from './Canopies';
 import { tintedMaterial, withTeamPaint, coatKey, type TintRule } from './paint';
 import { lcg } from './groundTexture';
@@ -18,6 +19,7 @@ import { Forest } from './Forest';
 import { Rocks, naturalArch } from './Rocks';
 import { Stores } from './Stores';
 import { Craters } from './Craters';
+import { Flags, spotOf } from './Flags';
 import { cutByPits, dig } from './pits';
 import { Meadow } from './Meadow';
 import { Bridges } from './Bridges';
@@ -34,8 +36,9 @@ import type { Wind } from '../wildfire';
 import type { Force } from '../forces';
 import { Forces } from './Forces';
 import { BossThroes, BossWreck, IronMole, Leviathan, StormWalker, Zeppelin } from './Bosses';
-import { DepotSite } from './Depots';
-import { stateOf, type Depot } from '../depots';
+import { Depots } from './Depots';
+import { PRIZE, Supplies } from './Supplies';
+import type { Depot } from '../depots';
 import { BannerFlag, BannerStand } from './Banners';
 import { stateOfBanner, type Banner } from '../ctf';
 import { ZEPPELIN_ALT, buried, isBoss, type Throes } from '../bosses';
@@ -101,79 +104,19 @@ interface GameSceneProps {
     simNow?: number;
 }
 
-// Mid-map capture point: flag + capture-progress ring
-// A goldmine dig site: rock mound with glinting ore, a timber portal, and the
-// same capture ring/progress conventions as the flags. Emissive nuggets ride
-// bloom instead of a light (see GroundGlow: no light may come and go).
-const MineWorks = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
-    <Baked>
-        <group position={[x, groundAt(x, y), y]}>
-            <Drape cx={x} cz={y} r0={r - 3} r1={r} y={0.3} segs={32}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.5 : 0.35} toneMapped={false} depthWrite={false} />
-            </Drape>
-            {/* Rock mound */}
-            {([[0, 0], [7, -5], [-6, 4], [3, 6], [-5, -6]] as const).map(([lx, lz], i) => (
-                <mesh key={i} position={[lx, 2 + (i % 3), lz]} rotation={[i, i * 2, 0]} castShadow>
-                    <dodecahedronGeometry args={[5 - (i % 3), 0]} />
-                    <meshStandardMaterial color="#57534e" roughness={1} />
-                </mesh>
-            ))}
-            {/* Ore glints */}
-            {([[2, 6, -2], [-3, 4.5, 3], [5, 3.5, 4], [-1, 7, 0]] as const).map(([lx, ly, lz], i) => (
-                <mesh key={`o${i}`} position={[lx, ly, lz]} rotation={[i * 2, i, 0]}>
-                    <octahedronGeometry args={[1.4, 0]} />
-                    <meshStandardMaterial color="#fbbf24" emissive="#f59e0b" emissiveIntensity={1.5} toneMapped={false} />
-                </mesh>
-            ))}
-            {/* Timber portal into the dig */}
-            <group position={[11, 0, 0]}>
-                <mesh position={[0, 4, -4]} castShadow><boxGeometry args={[2, 8, 2]} /><meshStandardMaterial color="#7c5f46" roughness={1} /></mesh>
-                <mesh position={[0, 4, 4]} castShadow><boxGeometry args={[2, 8, 2]} /><meshStandardMaterial color="#7c5f46" roughness={1} /></mesh>
-                <mesh position={[0, 8.5, 0]} castShadow><boxGeometry args={[2, 2, 12]} /><meshStandardMaterial color="#6b5238" roughness={1} /></mesh>
-                <mesh position={[-0.6, 3.5, 0]}><boxGeometry args={[1, 7, 8]} /><meshBasicMaterial color="#0c0a09" /></mesh>
-            </group>
-            {/* Holder's pennant */}
-            {held && (
-                <group position={[-10, 0, -8]}>
-                    <mesh position={[0, 7, 0]} castShadow><cylinderGeometry args={[0.4, 0.4, 14]} /><meshStandardMaterial color="#57534e" /></mesh>
-                    <mesh position={[3.2, 11.5, 0]}><boxGeometry args={[6, 4, 0.4]} /><meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.3} side={THREE.DoubleSide} /></mesh>
-                </group>
-            )}
-        </group>
-    </Baked>
+// The circle one has to stand in, in the colour of whoever holds it. What stands in it is <Flags>
+const FlagGround = React.memo(({ x, y, r, ownerColor, held }: { x: number, y: number, r: number, ownerColor: string, held: boolean }) => (
+    <Baked><group position={[x, groundAt(x, y), y]}>
+        <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
+            <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
+        </Drape>
+        <Drape cx={x} cz={y} r0={r - 3.5} r1={r} y={0.3} segs={48}>
+            <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
+        </Drape>
+    </group></Baked>
 ));
-
-const GoldmineSite = ({ cap }: { cap: CapturePoint }) => {
-    const ownerColor = cap.owner === Team.WEST ? '#60a5fa' : cap.owner === Team.EAST ? eastColor('#f87171') : '#fbbf24';
-    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
-    const pct = Math.min(1, Math.abs(cap.progress) / 300);
-    return <>
-        <MineWorks x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} />
-        {pct > 0.02 && (
-            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.35} r1={cap.radius * 0.35 + 4} y={0.4} segs={32} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.8} depthWrite={false} />
-                </Drape>
-            </group>
-        )}
-    </>;
-};
-
-const CapturePoint3D = ({ cap, small }: { cap: CapturePoint, small?: boolean }) => {
-    const ownerColor = cap.owner === Team.WEST ? '#1d4ed8' : cap.owner === Team.EAST ? eastColor('#b91c1c') : '#a8a29e';
-    const leading = cap.progress > 0 ? '#3b82f6' : cap.progress < 0 ? eastColor('#ef4444') : '#a8a29e';
-    const pct = Math.min(1, Math.abs(cap.progress) / 300);
-    return <>
-        <FlagSite x={cap.x} y={cap.y} r={cap.radius} ownerColor={ownerColor} held={!!cap.owner} small={!!small} />
-        {pct > 0.02 && (
-            <group position={[cap.x, groundAt(cap.x, cap.y), cap.y]}>
-                <Drape cx={cap.x} cz={cap.y} r0={cap.radius * 0.34} r1={cap.radius * 0.34 + 5} y={0.5} segs={40} start={Math.PI / 2} sweep={Math.PI * 2 * pct}>
-                    <meshBasicMaterial color={leading} transparent opacity={0.95} depthWrite={false} toneMapped={false} />
-                </Drape>
-            </group>
-        )}
-    </>;
-};
+const ringColor = (owner: Team | null) => owner === Team.WEST ? '#1d4ed8' : owner === Team.EAST ? eastColor('#b91c1c') : '#a8a29e';
+const flagPaint = (team: Team) => team === Team.WEST ? '#2463d8' : eastColor('#cc2a26', '#e08a06');
 
 // Capture the Flag: the ring round a stand, and the one under a flag that is not on it
 const FlagHome = React.memo(({ x, y, color }: { x: number, y: number, color: string }) => <>
@@ -188,65 +131,6 @@ const FlagMark = ({ x, y, color }: { x: number, y: number, color: string }) => (
         <meshBasicMaterial color={color} transparent opacity={0.9} depthWrite={false} depthTest={false} toneMapped={false} />
     </mesh>
 );
-
-const FlagSite = React.memo(({ x, y, r, ownerColor, held, small }: { x: number, y: number, r: number, ownerColor: string, held: boolean, small: boolean }) => {
-    const poleH = small ? 40 : 58;
-    const bannerW = small ? 9 : 13, bannerH = small ? 6 : 8.5;
-    // Sandbag ring around the foot: the objective reads as a dug-in position
-    const bags = small ? 6 : 8;
-    return (
-        <Baked><group position={[x, groundAt(x, y), y]}>
-            {/* Held ground: a faint owner-tinted wash inside the zone */}
-            <Drape cx={x} cz={y} r0={0} r1={r - 2} y={0.2} segs={40}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={held ? 0.13 : 0.05} depthWrite={false} />
-            </Drape>
-            {/* Zone marker */}
-            <Drape cx={x} cz={y} r0={r - 3.5} r1={r} y={0.3} segs={48}>
-                <meshBasicMaterial color={ownerColor} transparent opacity={0.55} depthWrite={false} toneMapped={false} />
-            </Drape>
-            {/* Capture dial: an unlit track with the leader's arc filling it */}
-            <Drape cx={x} cz={y} r0={r * 0.34} r1={r * 0.34 + 5} y={0.4} segs={40}>
-                <meshBasicMaterial color="#0c0a09" transparent opacity={0.35} depthWrite={false} />
-            </Drape>
-            {/* Earth berm + sandbags at the foot of the pole */}
-            <mesh position={[0, 1, 0]} castShadow receiveShadow>
-                <cylinderGeometry args={[small ? 6 : 8, small ? 7.5 : 10, 2.4, 12]} />
-                <meshStandardMaterial color="#6b5a41" roughness={1} />
-            </mesh>
-            {Array.from({ length: bags }, (_, i) => {
-                const a = (i / bags) * Math.PI * 2;
-                const rr = small ? 6.5 : 8.5;
-                return (
-                    <mesh key={i} position={[Math.cos(a) * rr, 2.6, Math.sin(a) * rr]} rotation={[0, -a, 0]} scale={[3.4, 1.5, 2.4]} castShadow>
-                        <sphereGeometry args={[1, 8, 6]} />
-                        <meshStandardMaterial color={i % 2 ? '#7c6142' : '#8a6f4d'} roughness={1} />
-                    </mesh>
-                );
-            })}
-            {/* Flag pole with a finial */}
-            <mesh position={[0, poleH / 2 + 2, 0]} castShadow>
-                <cylinderGeometry args={[0.7, 0.9, poleH, 8]} />
-                <meshStandardMaterial color="#9ca3af" roughness={0.5} metalness={0.35} />
-            </mesh>
-            <mesh position={[0, poleH + 3, 0]} castShadow>
-                <sphereGeometry args={[1.6, 10, 8]} />
-                <meshStandardMaterial color="#d6b45a" roughness={0.35} metalness={0.6} />
-            </mesh>
-            {/* Banner: two panels at a slight angle so the cloth reads as
-                hanging rather than as a signboard, with a darker shadowed half */}
-            <group position={[0, poleH - bannerH / 2, 0]}>
-                <mesh position={[bannerW * 0.26, 0, bannerW * 0.05]} rotation={[0, 0.13, 0]} castShadow>
-                    <boxGeometry args={[bannerW * 0.55, bannerH, 0.4]} />
-                    <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
-                </mesh>
-                <mesh position={[bannerW * 0.78, -0.4, -bannerW * 0.06]} rotation={[0, -0.16, 0.04]} castShadow>
-                    <boxGeometry args={[bannerW * 0.5, bannerH * 0.92, 0.4]} />
-                    <meshStandardMaterial color={ownerColor} roughness={0.85} side={THREE.DoubleSide} />
-                </mesh>
-            </group>
-        </group></Baked>
-    );
-});
 
 // Jitters the whole world with an absolute, decaying offset. Absolute offsets
 // (not camera deltas) stay compatible with OrbitControls — nothing accumulates.
@@ -544,11 +428,16 @@ const groundAt = (x: number, z: number) => RELIEF.land(x, z); // without the bri
 const reachOf = (u: Unit) => Math.min(17, u.width * 0.36);
 const standsAt = (u: Unit, x = u.position.x, z = u.position.y) => {
     if (u.type === UnitType.GUNBOAT) return groundAt(x, z);
-    const y = lift(x, z); if (!PITS.length || getMoveClass(u.type) === 'foot') return y;
+    const y = lift(x, z);
+    // On foot he goes into the river up to his hips, and into the sand of a wadi over his ankles
+    if (getMoveClass(u.type) === 'foot') return ROLE_OF[u.type] ? y - RELIEF.wade(x, z) : y;
+    if (!PITS.length) return y;
     const e = reachOf(u); return Math.max(y, (lift(x + e, z) + lift(x - e, z) + lift(x, z + e) + lift(x, z - e)) / 4);
 };
 const UP = new THREE.Vector3(0, 1, 0);
 const MOVE_CLASS_LEANS = new Set(['wheeled', 'tracked']);
+// A shell that goes off in the river is water, not fire (Water.tsx); a bomb is both
+const douse = (p: Particle) => (p.alt ?? 8) < 14 && RELIEF.water(p.position.x, p.position.y) > 2 ? THREE.MathUtils.clamp((p.size - 16) / 40, 0, 0.5) : 1;
 const TMP_NORMAL = new THREE.Vector3();
 const TMP_TILT = new THREE.Quaternion();
 const TMP_YAW = new THREE.Quaternion();
@@ -798,9 +687,6 @@ const GROUND_OF: Record<MapType, Ground> = {
     [MapType.COUNTRYSIDE]: 'green', [MapType.ARCHIPELAGO]: 'green', [MapType.URBAN]: 'city', [MapType.DESERT]: 'sand', [MapType.WINTER]: 'snow', [MapType.VOLCANO]: 'ash', [MapType.MOON]: 'vac',
 };
 let GROUND: Ground = 'green';
-// The water of the map on show, for who lies down in it
-let WATERS: TerrainObject[] = [], watered: TerrainObject[] | null = null;
-const wadesAt = (x: number, y: number) => WATERS.some(r => Math.abs(y - r.y) < 12 && Math.abs(x - r.x) < (r.width ?? 60) / 2);
 const THROW_MS = 950;     // sim ms a grenade takes him
 // How high up the gun of a man on foot is right now: his rounds leave from there
 const MUZZLE_ALT = new Map<string, number>(), MUZZLE_OUT = new Map<string, number>();
@@ -830,7 +716,7 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
     }, [obj, man]);
     const own = useRef<THREE.Material | null>(null);
     useEffect(() => () => { MUZZLE_ALT.delete(unit.id); POSTURE.delete(unit.id); own.current?.dispose(); }, [unit.id]);
-    const s = useRef({ bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, rolls: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
+    const s = useRef({ wet: 0, bolt: 0, paint: 1, spin: 0, clip: '', act: null as THREE.AnimationAction | null, going: false, rolls: false, speed: 0, x: unit.position.x, y: unit.position.y, since: SIM_NOW, shot: unit.aimAt, hit: SIM_NOW, on: [0, 0], now: SIM_NOW });
     useFrame((_, dt) => {
         const m = s.current, was = m.going, gone = SIM_NOW - m.now;
         if (gone > 0) { // where he got to in the last third of a second, in px a tick
@@ -847,14 +733,15 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
         // A paratrooper who has somewhere to go comes down over his shoulder
         const drop = role === 'paratrooper' ? SIM_NOW - (unit.spawnTime ?? 0) - DROP_MS : 1e9;
         if (drop < 0) m.rolls = false; else if (drop < ROLL * 500 && m.going) m.rolls = true;
+        const wet = RELIEF.wade(unit.position.x, unit.position.y); // up to where he stands in the river
         const shooting = isShooting(unit), ducks = (unit.suppressedUntil ?? 0) > SIM_NOW || !!unit.escort;
         const clip = man.pick({
             going: m.going, slow: c < 0.36, shooting, ducks, task: unit.task, drop, rolls: m.rolls, still: SIM_NOW - m.since,
             charging: (unit.abilityUntil ?? 0) > SIM_NOW / SIM_MS_PER_TICK,
             backwards: m.going && isPointing(unit) && Math.cos(unit.aim! - Math.atan2(unit.vel!.y, unit.vel!.x)) < -0.3,
             throwing: SIM_NOW - (unit.threwAt ?? -1e9) < THROW_MS,
-            low: ducks && !(unit.escort && shooting) || unit.orders === 'hold' || !!unit.isEntrenched || !!unit.isInCover || (luck < 0.7 && SIM_NOW - m.since > REST_MS + luck * 1500),
-            upright: !!unit.byHand || wadesAt(unit.position.x, unit.position.y),
+            low: wet < 4 && (ducks && !(unit.escort && shooting) || unit.orders === 'hold' || !!unit.isEntrenched || !!unit.isInCover || (luck < 0.7 && SIM_NOW - m.since > REST_MS + luck * 1500)),
+            upright: !!unit.byHand || wet > 1.2, wades: wet > 4,
         });
         const now = actions[clip], once = man.once.has(clip);
         if (now && (now !== m.act || (clip !== 'Throw' && !once && !now.isRunning()))) { // React's strict mode stops them once behind our back
@@ -873,8 +760,9 @@ const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role
             if (glint.current) place(glint.current, man.glass[clip]);
             MUZZLE_ALT.set(unit.id, man.muzzle[clip][1] * scale);
         }
+        if (wet || m.wet) { MUZZLE_ALT.set(unit.id, man.muzzle[m.clip][1] * scale - wet); m.wet = wet; }
         if (now && once) { now.timeScale = 0; now.time = Math.min(now.getClip().duration, drop < 1e4 ? drop / 1000 : (SIM_NOW - (unit.aimAt ?? 0)) / 1000); }
-        if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.25, 1.8);
+        if (now && man.pace[clip]) now.timeScale = THREE.MathUtils.clamp(m.speed / scale / man.pace[clip], 0.04, 1.8); // a slow machine has a slow battle, and his feet are no faster
         if (unit.aimAt !== m.shot) { m.shot = unit.aimAt; if (clip !== 'Throw' && flash && !man.nozzle) actions.Kick?.reset().setLoop(THREE.LoopOnce, 1).play(); m.bolt = SIM_NOW + man.lag; }
         if (m.bolt && SIM_NOW >= m.bolt) { m.bolt = 0; actions[man.work[clip]]?.reset().setLoop(THREE.LoopOnce, 1).play(); }
         // Gone to ground among the trees, his side's colour drains out of him
@@ -1684,7 +1572,7 @@ const InstancedUnitOverlays = ({ units, terrain, cbMode }: { units: Unit[], terr
                 u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK && u.type !== UnitType.NAPALM) {
                 const s = u.width * 0.5 + 4;
                 // In a hole the ring lies on what the ground is like where it is, not in the middle
-                const rim = PITS.length && !cfg.isFlying ? Math.max(groundY, (lift(ux + s, uz) + lift(ux - s, uz)) / 2, (lift(ux, uz + s) + lift(ux, uz - s)) / 2) : groundY;
+                const rim = groundY < 0 && !PITS.length ? lift(ux, uz) : PITS.length && !cfg.isFlying ? Math.max(groundY, (lift(ux + s, uz) + lift(ux - s, uz)) / 2, (lift(ux, uz + s) + lift(ux, uz - s)) / 2) : groundY;
                 dummy.position.set(ux, rim + 0.5, uz);
                 if (u.type === UnitType.GUNBOAT) dummy.quaternion.identity(); else dummy.quaternion.copy(seat(ux, uz));
                 dummy.scale.set(s, 1, s);
@@ -2088,7 +1976,7 @@ const Fallen = React.memo(({ p }: { p: Particle }) => {
     });
     const scale = TROOPER_SCALE(p.fallen!.type);
     return (
-        <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y), p.position.y]} rotation={[0, Math.PI / 2 - (flat ? was!.face : p.rot ?? 0), 0]}>
+        <group ref={site} position={[p.position.x, lift(p.position.x, p.position.y) - Math.min(2.6, RELIEF.wade(p.position.x, p.position.y)), p.position.y]} rotation={[0, Math.PI / 2 - (flat ? was!.face : p.rot ?? 0), 0]}>
             <group ref={tumble}>
                 <group ref={rig} scale={scale}><primitive object={obj} /></group>
             </group>
@@ -2473,58 +2361,13 @@ const Flyover3D = ({ fly }: { fly: any }) => {
     );
 };
 
-// Supply crate: parachutes down, then sits beaconed until claimed or despawned
-const CRATE_COLORS: Record<SupplyCrate['type'], string> = { cash: '#fbbf24', squad: '#60a5fa', medkit: '#4ade80', gold: '#fbbf24' };
-const SupplyCrate3D = ({ crate }: { crate: SupplyCrate }) => {
-    const color = CRATE_COLORS[crate.type];
-    const landed = crate.alt <= 0;
-    const fading = crate.life < 240 ? (Math.floor(Date.now() / 200) % 2 === 0 ? 0.4 : 1) : 1; // blink before despawn
-    return (
-        <group position={[crate.x, crate.alt + lift(crate.x, crate.y), crate.y]}>
-            {/* Gold off the train is a heap, not a parcel */}
-            {crate.type === 'gold' ? <GoldHeap /> : <group rotation={[0, 0.5, 0]}>
-                <mesh position={[0, 4, 0]} castShadow>
-                    <boxGeometry args={[10, 8, 10]} />
-                    <meshStandardMaterial color="#78350f" roughness={1} transparent opacity={fading} />
-                </mesh>
-                <mesh position={[0, 4, 0]}>
-                    <boxGeometry args={[10.3, 2.2, 10.3]} />
-                    <meshBasicMaterial color={color} toneMapped={false} transparent opacity={fading} />
-                </mesh>
-            </group>}
-            {/* Down on its own rocket where a parachute has nothing to hold on to */}
-            {!landed && AIRLESS && <group rotation={[Math.PI, 0, 0]}><Flame size={13} /></group>}
-            {/* Parachute while descending */}
-            {!landed && !AIRLESS && (
-                <group position={[0, 22, 0]}>
-                    <mesh>
-                        <sphereGeometry args={[14, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
-                        <meshStandardMaterial color="#e7e5e4" side={THREE.DoubleSide} />
-                    </mesh>
-                    {[[-8, 0], [8, 0], [0, -8], [0, 8]].map(([lx, lz], i) => (
-                        <mesh key={i} position={[lx * 0.5, -7, lz * 0.5]} rotation={[lz !== 0 ? (lz > 0 ? -0.5 : 0.5) : 0, 0, lx !== 0 ? (lx > 0 ? 0.5 : -0.5) : 0]}>
-                            <cylinderGeometry args={[0.15, 0.15, 15]} />
-                            <meshBasicMaterial color="#d6d3d1" />
-                        </mesh>
-                    ))}
-                </group>
-            )}
-            {/* Landing beacon */}
-            {landed && (
-                <group>
-                    <mesh position={[0, 0.5, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={1 + 0.12 * Math.sin(Date.now() * 0.008)}>
-                        <ringGeometry args={[14, 17, 24]} />
-                        <meshBasicMaterial color={color} transparent opacity={0.6 * fading} toneMapped={false} depthWrite={false} />
-                    </mesh>
-                    <mesh position={[0, 20, 0]}>
-                        <cylinderGeometry args={[0.6, 1.4, 32, 6]} />
-                        <meshBasicMaterial color={color} transparent opacity={0.35 * fading} toneMapped={false} depthWrite={false} />
-                    </mesh>
-                </group>
-            )}
-        </group>
-    );
-};
+// Where one has to stand to get it, which is what the rules ask. The parcel itself is <Supplies>
+const SupplyRing = React.memo(({ x, y, type }: { x: number, y: number, type: SupplyCrate['type'] }) => (
+    <>
+        <Baked><group position={[x, groundAt(x, y), y]}><Drape cx={x} cz={y} r0={32} r1={34} y={0.35} segs={48}><meshBasicMaterial color={PRIZE[type]} transparent opacity={0.55} depthWrite={false} /></Drape></group></Baked>
+        {type === 'gold' && <group position={[x, groundAt(x, y), y]}><GoldHeap /></group>}
+    </>
+));
 
 // Orbital laser: red designator line, then a blinding column from the sky
 const SatelliteLaser3D = ({ laser }: { laser: LaserStrike }) => {
@@ -2927,13 +2770,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
     CB_MODE = cb;
     AIRLESS = airless(mapType);
     GROUND = GROUND_OF[mapType];
-    if (terrain !== watered) { watered = terrain; WATERS = terrain.filter(t => t.type === 'river' && !t.frozen); }
     setPlainLand(fx === 'low');
     // Same contract for the sim clock (unit stamps are sim-time, not wall-time)
     if (simNow !== undefined) SIM_NOW = simNow;
-    RELIEF = reliefOf(terrain);
+    RELIEF = reliefOf(terrain, mapType);
     const posts = (list: ({ x: number, y: number } | null | undefined)[] | undefined, r: number) => (list ?? []).flatMap(c => c ? [{ x: c.x, y: c.y, r }] : []);
-    dig(terrain, mapType, [...posts([capture, ...(flanks ?? [])], 11), ...posts(mines, 20), ...posts(banners?.map(b => b.home), 9)]);
+    const caps = [capture, ...(flanks ?? []), ...(flagGrid ?? [])].filter((c): c is CapturePoint => !!c), digs = (mines ?? []).map(c => { const s = spotOf(c, true, mapType, terrain, []); return { x: s.x, y: s.z, r: 20 }; });
+    // Where the flags stand in their circles; no shell digs under them
+    const feet = [...caps.map(c => { const s = spotOf(c, c === capture, mapType, terrain, digs); return { x: s.x, y: s.z, r: c === capture ? 15 : 11 }; }), ...digs];
+    dig(terrain, mapType, [...feet, ...posts(banners?.map(b => b.home), 9)]);
 
     // Imperative camera API for the on-screen zoom/scroll buttons. Zoom scales
     // the camera's offset from the target (OrbitControls' min/maxDistance
@@ -3048,7 +2893,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <GroundPlane onCanvasClick={onCanvasClick} targetingInfo={targetingInfo} mapType={mapType} />
                 <Meadow key={`meadow-${mapType}`} terrain={terrain} units={units} particles={particles} mapType={mapType} lift={groundAt} fx={fx} />
                 <UrbanRoadMarkings mapType={mapType} />
-                <RiverRenderer terrain={terrain} mapType={mapType} fx={fx} />
+                <RiverRenderer terrain={terrain} mapType={mapType} relief={RELIEF} fx={fx} />
                 <Suspense fallback={null}><Strongpoints terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} /></Suspense>
                 <Bridges terrain={terrain} units={units} particles={particles} mapType={mapType} fx={fx} marker={<RepairMarker />} />
                 {/* Dirt roads leading up to each bridge */}
@@ -3061,16 +2906,15 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                         />
                     </mesh>
                 )))}
-                {capture && <CapturePoint3D cap={capture} />}
-                {flanks?.map((f, i) => <CapturePoint3D key={i} cap={f} small />)}
-                {mines?.map((m, i) => <GoldmineSite key={`gm${i}`} cap={m} />)}
-                {flagGrid?.map((f, i) => <CapturePoint3D key={`cf${i}`} cap={f} small />)}
-                {depots?.map((d, i) => d.owner && !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2) &&
-                    <DepotSite key={`dp${i}`} x={d.gx} y={d.gy} ground={groundAt(d.gx, d.gy)} team={d.owner} stock={d.stock} state={stateOf(depots, i, tickRef?.current ?? 0)} paint={teamTint(d.owner)} label={labelMaterial} />)}
+                {caps.map((c, i) => <FlagGround key={`cf${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={ringColor(c.owner)} held={!!c.owner} />)}
+                {mines?.map((c, i) => <FlagGround key={`gm${i}`} x={c.x} y={c.y} r={c.radius} ownerColor={c.owner ? ringColor(c.owner) : '#fbbf24'} held={!!c.owner} />)}
+                <Flags key={`flags-${mapType}`} caps={mines ? [...caps, ...mines] : caps} mines={mines ?? []} big={capture} max={300} terrain={terrain} avoid={digs} units={units} particles={particles} mapType={mapType} ground={groundAt} paint={flagPaint} />
+                {!!depots?.length && <Depots depots={depots} seen={d => !(fogGrid && selectTeam && d.owner !== selectTeam && fogGrid[Math.floor(d.gy / FOW_CELL) * FOW_W + Math.floor(d.gx / FOW_CELL)] !== 2)}
+                    tick={() => tickRef?.current ?? 0} terrain={terrain} avoid={feet} particles={particles} mapType={mapType} ground={groundAt} paint={teamTint} label={labelMaterial} />}
 
                 {banners?.map(b => <React.Fragment key={`bn${b.team}`}>
                     <FlagHome x={b.home.x} y={b.home.y} color={teamTint(b.team)} />
-                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={teamTint(b.team)} />
+                    <BannerFlag banner={b} ground={groundAt(b.x, b.y)} paint={flagPaint(b.team)} stiff={AIRLESS} />
                     {stateOfBanner(b) !== 'home' && <FlagMark x={b.x} y={b.y} color={teamTint(b.team)} />}
                 </React.Fragment>)}
 
@@ -3097,7 +2941,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 <InstancedParticles particles={particles} />
                 <Wildlife key={mapType} mapType={mapType} terrain={terrain} units={units} particles={particles} lift={groundAt} shadows={fx !== 'low'} />
                 <InstancedUnitOverlays units={units} terrain={terrain} cbMode={cb} />
-                <FireLayer particles={particles} lift={liftAt} />
+                <FireLayer particles={particles} lift={liftAt} douse={douse} />
+                <Spray units={units} particles={particles} projectiles={projectiles} channels={channelsOf(terrain)} wade={RELIEF.water} icy={mapType === MapType.WINTER} fx={fx} />
 
                 <Canopies units={units} now={simClock} lift={lift} tint={teamTint} luckOf={luckOf} />
                 {flyovers.map(f => <Flyover3D key={f.id} fly={f} />)}
@@ -3107,7 +2952,8 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                 {lasers?.map(l => <SatelliteLaser3D key={l.id} laser={l} />)}
                 {smokes?.map(s => <SmokeCloud3D key={s.id} smoke={s} />)}
 
-                {crates?.map(c => <SupplyCrate3D key={c.id} crate={c} />)}
+                {crates?.map(c => c.alt <= 0 && <SupplyRing key={c.id} x={c.x} y={c.y} type={c.type} />)}
+                {crates && <Supplies crates={crates} terrain={terrain} mapType={mapType} ground={groundAt} lift={lift} wade={RELIEF.water} />}
               </SceneryLayer>
             </ShakeRig>
 

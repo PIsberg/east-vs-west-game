@@ -7,6 +7,7 @@ import { SPANS, Span } from '../utils/relief';
 import { burnAt } from './FireFx';
 import { lcg } from './groundTexture';
 import { channelsOf } from './River';
+import { FLOW, splash } from './Water';
 import { DEPTH } from './kit';
 import { AFLOAT, AIR, Bit, bitOf, Blasts, carry, COMING, fly, GEO, GONE, HOME, hurl, isThere, LIES, lost, Piece, recall, seedOf, settle, show, thick } from './loose';
 
@@ -200,12 +201,12 @@ export const Bridges = ({ terrain, units, particles, mapType, fx, marker }: { te
                     o.dip = Math.max(-1.6, Math.min(6, o.dip));
                 } else if (o.mode === AIR) {
                     b.busy = Math.max(b.busy, 1);
-                    if (fly(o, dt, g, below === 'void' ? -120 : thick(o))) { if (below === 'void') lost(o); else { o.pos.y = below === 'ground' ? thick(o) : 0.35; o.mode = below === 'ground' ? LIES : AFLOAT; } }
+                    if (fly(o, dt, g, below === 'void' ? -120 : thick(o))) { if (below === 'void') lost(o); else { o.pos.y = below === 'ground' ? thick(o) : 0.35; o.mode = below === 'ground' ? LIES : AFLOAT; if (below === 'water') splash(t.x + o.pos.x, t.y + o.pos.z, 0.04 + Math.min(0.2, o.p.size[0] * o.p.size[2] * 0.0012)); } }
                 } else if (o.mode === AFLOAT || o.mode === LIES) {
                     if (o.mode === LIES && o.age > 0.6) continue;
                     b.busy = Math.max(b.busy, 0.5); settle(o, dt);
                     if (o.mode === AFLOAT) {
-                        const ch = channels.reduce((a, c) => !a || Math.abs(c.xAt(t.y) - t.x) < Math.abs(a.xAt(t.y) - t.x) ? c : a, channels[0]), z = t.y + o.pos.z, v = below === 'lava' ? 5 : 15;
+                        const ch = channels.reduce((a, c) => !a || Math.abs(c.xAt(t.y) - t.x) < Math.abs(a.xAt(t.y) - t.x) ? c : a, channels[0]), z = t.y + o.pos.z, v = below === 'lava' ? 5 : FLOW;
                         if (ch) o.pos.x += ch.xAt(z + v * dt) - ch.xAt(z);
                         o.pos.z += v * dt * (0.8 + 0.4 * ((o.i * 0.618) % 1)); o.pos.y = 0.35 + Math.sin(o.age * 2.4 + o.i) * 0.22;
                         if (below === 'lava') { o.dark = Math.min(1, o.age * 0.9); o.pos.y -= o.age * 0.5; if (o.age > 3) lost(o); }

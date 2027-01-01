@@ -244,7 +244,7 @@ class Grower {
 
 const tones = (...c: string[]) => c.map(x => new THREE.Color(x));
 export type Species = 'oak' | 'birch' | 'spruce' | 'snowSpruce' | 'bareBirch' | 'palm' | 'snag'
-    | 'grass' | 'poppy' | 'bush' | 'fern' | 'agave' | 'cactus' | 'scrub' | 'juniper' | 'stalk';
+    | 'grass' | 'reed' | 'poppy' | 'bush' | 'fern' | 'agave' | 'cactus' | 'scrub' | 'juniper' | 'stalk';
 
 // Forks again and again. Bare it is the tree in winter; under leaves, what the fire leaves of it
 const branch = (g: Grower, from: V3, way: THREE.Vector3, long: number, r: number, deep: number, color: string, o: { cell?: Cell; snow?: boolean; tip?: Cell; tipSize?: number; sides?: number }) => {
@@ -314,6 +314,20 @@ const GROW: Record<Species, (g: Grower, far: boolean) => void> = {
             const a = i * 1.047 + 0.3, x = Math.cos(a) * 0.62, z = Math.sin(a) * 0.62, first = g.pos.length / 3;
             for (const [s, t] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) g.vert(v3([x * s - z * t * 0.22, t, z * s + x * t * 0.22]), n, 'blades', (s + 1) / 2, 1 - t, c.setScalar(1.05 + 0.6 * t), i * 0.31, TWIG);
             g.idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+        }
+    },
+    // By the water: blades as tall as a man, and some of them carry a brown head
+    reed: g => {
+        const { rnd } = g, c = new THREE.Color(), n = v3([0, 1, 0]);
+        for (let i = 0; i < 4; i++) {
+            const a = i * 0.785 + 0.2, x = Math.cos(a) * 0.3, z = Math.sin(a) * 0.3, h = 0.72 + 0.12 * (i % 2), first = g.pos.length / 3;
+            for (const [s, t] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) g.vert(v3([x * s - z * t * 0.2, t * h, z * s + x * t * 0.2]), n, 'blades', (s + 1) / 2, 1 - t, c.setScalar(0.85 + 0.7 * t), i * 0.23, TWIG);
+            g.idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+        }
+        for (let i = 0; i < 4; i++) {
+            const a = i * 1.57 + rnd(), d = 0.05 + 0.14 * rnd(), h = 0.72 + 0.28 * (i % 3) / 2, lean = 0.06 + 0.08 * rnd(), at = (t: number): V3 => [Math.cos(a) * (d + lean * t * t), t * h, Math.sin(a) * (d + lean * t * t)];
+            g.limb([at(0), at(1)], [0.011, 0.005], '#e8e8d8', { sides: 3 });
+            if (i % 2) g.limb([at(0.72), at(0.8), at(0.92)], [0.006, 0.026, 0.006], '#c87f45', { sides: 4 });
         }
     },
     poppy: g => {

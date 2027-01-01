@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { stateOfBanner, type Banner } from '../ctf';
 import { Team } from '../types';
+import { clothGeometry, clothMaterial, downwind } from './cloth';
 import { Kit } from './kit';
 
 // Capture the Flag (ctf.ts): the two stands, which are part of the ground, and the
@@ -13,22 +15,14 @@ const STAND = (() => {
     return k.done();
 })();
 const POLE = new Kit().post(0.55, 0.7, 40, '#d6d3d1', [0, 20, 0], 8).ball(1.5, '#e0b64a', [0, 40.6, 0]).done();
-// The cloth hangs in folds from the pole, white: the material brings the colour
-const CLOTH = (() => {
-    const g = new THREE.PlaneGeometry(19, 12, 14, 4), at = g.getAttribute('position');
-    for (let i = 0; i < at.count; i++) {
-        const out = at.getX(i) + 9.5; // from the pole
-        at.setXYZ(i, out + 0.5, at.getY(i) + 33 - out * 0.12, Math.sin(out * 0.62) * 0.09 * out);
-    }
-    g.computeVertexNormals();
-    return g;
-})();
 const STONE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 const WOOD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-const DYE = new Map<string, THREE.MeshStandardMaterial>();
-const dyed = (color: string) => {
-    let m = DYE.get(color);
-    if (!m) DYE.set(color, m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.8, side: THREE.DoubleSide, forceSinglePass: true }));
+const SHEET = { [Team.WEST]: clothGeometry(1.3, 0, Team.WEST), [Team.EAST]: clothGeometry(1.3, 0, Team.EAST) };
+// On its stand it flies down the wind, behind a runner it streams, and on the ground it hardly stirs
+const FORCE = { home: undefined, taken: 1.3, down: 0.35 }, DYE = new Map<string, THREE.MeshStandardMaterial>();
+const dyed = (color: string, state: keyof typeof FORCE, stiff: boolean) => {
+    const key = color + state + stiff; let m = DYE.get(key);
+    if (!m) DYE.set(key, m = clothMaterial(stiff, color, FORCE[state]));
     return m;
 };
 
@@ -36,14 +30,16 @@ export const BannerStand = React.memo(({ x, y, ground }: { x: number, y: number,
     <mesh geometry={STAND} material={STONE} position={[x, ground, y]} castShadow receiveShadow raycast={() => null} />
 ));
 
-export const BannerFlag = ({ banner, ground, paint }: { banner: Banner, ground: number, paint: string }) => {
+export const BannerFlag = ({ banner, ground, paint, stiff }: { banner: Banner, ground: number, paint: string, stiff: boolean }) => {
     const state = stateOfBanner(banner), back = banner.team === Team.WEST ? 1 : -1; // carried towards the other side's edge, so it streams behind him
+    const sheet = useRef<THREE.Mesh>(null!);
+    useFrame(() => { if (state === 'home') downwind(sheet.current.quaternion, stiff); else sheet.current.quaternion.identity(); });
     return (
-        <group position={[banner.x, ground + (state === 'home' ? 4.5 : state === 'taken' ? 7 : 1.2), banner.y]}
-            rotation={state === 'down' ? [0.25, 0.6, 1.2] : state === 'taken' ? [0, back > 0 ? 0 : Math.PI, 0.22] : [0, back > 0 ? 0 : Math.PI, 0]}
+        <group name={`banner:${banner.team}`} position={[banner.x, ground + (state === 'home' ? 4.5 : state === 'taken' ? 7 : 1.2), banner.y]}
+            rotation={state === 'down' ? [0.25, 0.6, 1.2] : state === 'taken' ? [0, back > 0 ? Math.PI : 0, 0.22] : [0, 0, 0]}
             scale={state === 'home' ? 1 : 0.85}>
             <mesh geometry={POLE} material={WOOD} castShadow raycast={() => null} />
-            <mesh geometry={CLOTH} material={dyed(paint)} castShadow raycast={() => null} />
+            <mesh ref={sheet} geometry={SHEET[banner.team]} material={dyed(paint, state, stiff)} position={[0.5, 33, 0]} castShadow raycast={() => null} />
         </group>
     );
 };

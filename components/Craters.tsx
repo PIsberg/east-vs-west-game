@@ -105,7 +105,8 @@ export const Craters = ({ mapType, relief }: { mapType: MapType, relief: Relief 
         }
         for (const s of touched) write(s);
         // An untouched field draws none of it. Empty and not invisible, or the first shell has to wait for the shaders
-        geo.setDrawRange(0, now.size ? Infinity : 0); openLand(now.size > 0);
+        let last = SLOTS; while (last && !slots[last - 1]) last--;
+        geo.setDrawRange(0, last * geo.index!.count / SLOTS); openLand(now.size > 0);
         for (const [m, bits] of [[stones, heap.clods], [plates, heap.slabs]] as const) m.current.count = bits.some(o => o.mode !== GONE) ? bits.length : 0;
     };
     useEffect(() => { seen.current = -1; for (let s = 0; s < SLOTS; s++) write(s); muster(); for (const o of heap.clods) { o.shown = -1; show(stones.current, o, 0, 0, 0); } for (const o of heap.slabs) { o.shown = -1; show(plates.current, o, 0, 0, 0); } }, [geo, heap]); // eslint-disable-line react-hooks/exhaustive-deps

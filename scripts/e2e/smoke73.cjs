@@ -26,7 +26,7 @@ field({
   tree: async ({ until, wait, snap, differs, covered, frame, skip, men, clear }) => {
     // Snow behind them, so that a crown stands out from the ground
     const out = {}, wood = () => __ewScene.getObjectByName('forest').userData.wood, air = () => __ewScene.getObjectByName('forest').userData.air.uBreeze.value;
-    __ewDebug.flatten();
+    __ewDebug.flatten(); __ewScene.getObjectByName('meadow').visible = false; // nor a bush
     await until(() => wood().list.every(o => o.cleared), 9000); await skip(1);
     // A spruce, not a birch: the species goes by the place
     const spot = (x, y) => { while (Math.abs((x * 73856093) ^ (y * 19349663)) % 4 === 3) x++; return [x, y]; };
@@ -79,7 +79,7 @@ field({
     const loose = wood().leaves.length; __ewDebug.ignite(c[0] - 25, c[1]);
     let most = 0; await until(() => { if (Math.abs(most) < 0.05) most = tree(c).px; return Math.abs(most) >= 0.05 && Math.abs(tree(c).px) < 0.01 && Math.abs(tree(c).vx) < 0.05; }, 9000); // the first way it goes
     out.blast = { most, rests: tree(c).px, leaves: wood().leaves.length - loose };
-    __ewDebug.flatten();
+    __ewDebug.flatten(); __ewScene.getObjectByName('meadow').visible = true;
     return out;
   },
   grass: async ({ until, wait, look, snap, differs, covered, frame, skip, men, clear }) => {
@@ -141,10 +141,10 @@ field({
     // Rounds for the man behind it take chips off it, on the side they come from
     out.fire = {};
     for (const [team, foe, s, X] of [['WEST', 'EAST', 1, 260], ['EAST', 'WEST', -1, 560]]) {
-      const f = out.fire[team] = {}, Y = 300, r = await plant(X, Y), was = r.col.slice();
+      const f = out.fire[team] = {}, Y = 300, r = await plant(X, Y), was = r.col.slice(), marked = () => r.col.some((c, i) => Math.abs(c - was[i]) > 0.02);
       __ewDebug.stance('WEST', 'hold'); __ewDebug.stance('EAST', 'hold'); await wait(300); f.calm = r.col.every((c, i) => c === was[i]);
       for (const dy of [-12, 12]) __ewDebug.spawn(foe, 'JEEP', X + s * 62, Y + dy); // no grenades
-      for (let i = 0; i < 90 && !r.dents; i++) { if (!men(team).length) __ewDebug.spawn(team, 'MEDIC', X - s * 15, Y); await skip(8); }
+      for (let i = 0; i < 90 && !marked(); i++) { if (!men(team).length) __ewDebug.spawn(team, 'MEDIC', X - s * 15, Y); await skip(i < 30 ? 8 : 24); }
       await clear(); await until(() => !flying(), 9000);
       let n = 0, side = 0; each(r, (x, y, z, i) => { if (Math.abs(r.col[i] - was[i]) > 0.02) { n++; side += x * s; } });
       f.marks = n; f.of = was.length / 3; f.side = side / (n || 1); f.chips = lying(X, Y, 60);

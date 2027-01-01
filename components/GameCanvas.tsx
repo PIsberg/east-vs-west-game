@@ -8567,10 +8567,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         // Depots, read now: the state, whose flag it is, how often men came that way, and any order as the panel gives it
         depots: () => depotsRef.current.map((d, i) => ({ ...d, y: [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i].y, state: stateOf(depotsRef.current, i, tickCountRef.current), lane: DEPOT_LANES[i] })),
         depotStats: () => ({ WEST: { ...depotStatsRef.current[Team.WEST] }, EAST: { ...depotStatsRef.current[Team.EAST] } }),
-        setFlag: (i: number, t: 'WEST' | 'EAST' | null) => {
-          const c = [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1]][i];
-          c.owner = t && (t === 'WEST' ? Team.WEST : Team.EAST);
-          c.progress = t === 'WEST' ? CAPTURE_TICKS : t === 'EAST' ? -CAPTURE_TICKS : 0;
+        // Whose it is; with `share` how far that side has got, whoever holds it. 3 and 4 are the goldmines
+        setFlag: (i: number, t: 'WEST' | 'EAST' | null, share?: number) => {
+          const c = [flankCapsRef.current[0], captureRef.current, flankCapsRef.current[1], ...goldMinesRef.current][i];
+          if (share === undefined) c.owner = t && (t === 'WEST' ? Team.WEST : Team.EAST);
+          c.progress = (t === 'WEST' ? CAPTURE_TICKS : t === 'EAST' ? -CAPTURE_TICKS : 0) * (share ?? 1);
         },
         issue: (cmd: SimCommand) => scheduleInput(cmd),
         unitList: unitsRef.current.map(u => ({
@@ -8603,6 +8604,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }).map(o => `${o.type}@${Math.round(o.x)},${Math.round(o.y)}`),
         railX: (y: number) => railRef.current ? railX(railRef.current, y) : null,
         crateList: () => cratesRef.current.map(c => ({ ...c })),
+        callCrate: (x: number, y: number, type: SupplyCrate['type'] = 'cash', alt = 230) => { const c = { id: simId(), x, y, alt, type, life: 1300 }; cratesRef.current.push(c); return c.id; },
+        endCrate: (id: string) => { const c = cratesRef.current.find(c => c.id === id); if (c) { c.alt = 0; c.life = 1; } },
         derail: () => { if (trainRef.current) trainRef.current.hp = -1; },
         callTrain: () => { nextTrainRef.current = tickCountRef.current; },
         // The special operation: what the script has done, and how the order stands

@@ -37,6 +37,7 @@ export interface Doing {
     drop?: number;      // a paratrooper: sim ms since he touched down, less than 0 while he hangs in the air
     rolls?: boolean;    // and whether he went over his shoulder
     upright: boolean;   // driven by hand or up to his knees in a river: he does not lie down
+    wades?: boolean;    // up to his hips in one: whoever has a rifle holds it over his head
 }
 export interface Trooper extends Rig {
     pick: (d: Doing) => string;
@@ -457,7 +458,7 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
         });
         // A boot on the ground goes back exactly as fast as he goes forward
         const tread = soles.flatMap(foot => { const floor = Math.min(...foot.map(p => p.y)); return foot.slice(1).flatMap((p, i) => Math.max(p.y, foot[i].y) < floor + 0.035 ? [Math.abs(p.z - foot[i].z) * (n - 1) / span] : []); }).sort((a, b) => a - b);
-        pace[name] = /Run|Walk|Stoop|Charge|Back/.test(name) ? tread[Math.floor(tread.length * 0.6)] ?? 0 : 0;
+        pace[name] = /Run|Walk|Stoop|Charge|Back|Wade$/.test(name) ? tread[Math.floor(tread.length * 0.6)] ?? 0 : 0;
         const tracks: THREE.KeyframeTrack[] = [];
         const still = (v: number[], size: number) => v.every((x, i) => Math.abs(x - v[i % size]) < 1e-5);
         bones.forEach((b, k) => {
@@ -479,7 +480,7 @@ const drilled = (scene: THREE.Object3D, clips: THREE.AnimationClip[], outfit: Ou
         ...(back ? [new THREE.VectorKeyframeTrack('Gun.position', [0, span * 0.2, span], [0, 0, 0, 0, 0, -back / 100, 0, 0, 0])] : []),
     ], THREE.AdditiveAnimationBlendMode);
     out.push(jolt('Kick', 0.17, [-0.075, 0, 0.01], 0.035), jolt('Flinch', 0.34, [0.26, 0.3, -0.12], 0));
-    return { scene, clips: out, muzzle, pace, ease, work, lag: outfit.lag ?? 420, steady: !!outfit.steady, glass, flat, once, spins: !!outfit.spin, welds: !!outfit.arc, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: outfit.pick ?? footSoldier };
+    return { scene, clips: out, muzzle, pace, ease, work, lag: outfit.lag ?? 420, steady: !!outfit.steady, glass, flat, once, spins: !!outfit.spin, welds: !!outfit.arc, nozzle: outfit.burns ? outfit.bore.map(v => v * 0.01) as V3 : undefined, pick: d => { const p = (outfit.pick ?? footSoldier)(d); return d.wades && /^(Walk|Run|Stoop|Charge|Stand)$/.test(p) && outfit.drill.Wade ? d.going ? 'Wade' : 'WadeStand' : p; } };
 };
 
 // ── Who carries what ────────────────────────────────────────────────────────
@@ -557,6 +558,15 @@ const port = (t: number, more: Partial<Bearing> = {}): Bearing => ({
     chest: [0.2, -0.12 + 0.1 * wave(t), 0], loose: 0.35, bend: 0.1, gun: [-0.11 + 0.012 * wave(t), -0.14 + 0.02 * wave(t, 2), 0.2], aim: [0.62, 0.62 + 0.05 * wave(t, 2), 0.42], head: [0.02, 0, 0], ...more,
 });
 
+/** In the river: the gun stays dry, whatever else gets wet */
+const wading = (t: number, more: Partial<Bearing> = {}): Bearing => ({
+    bend: 0.16, chest: [0.16, 0.12 * wave(t), 0.05 * wave(t)], loose: 0.1, gun: [-0.2, 0.36 + 0.02 * wave(t, 2), 0.2], aim: [0.97, 0.1 + 0.05 * wave(t), 0.18], head: [0.05, 0.1 * wave(t), 0], ...more,
+});
+const WADES: Outfit['drill'] = {
+    Wade: { legs: 'Walk', at: t => wading(t) },
+    WadeStand: { legs: 'Idle_Gun', at: t => wading(t, { bend: 0.06, chest: [0.08, 0.05 * wave(t), 0], gun: [-0.18, 0.2 + 0.01 * wave(t), 0.22], head: [0.02, 0.35 * wave(t), 0] }) },
+};
+
 /** What most of them do */
 const footSoldier = (d: Doing): string => d.throwing ? 'Throw'
     : d.going ? (d.charging ? 'Charge' : d.backwards ? 'Back' : d.shooting ? 'RunFire' : d.ducks ? 'Stoop' : d.slow ? 'Walk' : 'Run')
@@ -567,6 +577,7 @@ const RIFLEMAN: Outfit = {
     gun: rifle,
     bore: [0, 0.026, 0.62],
     drill: {
+        ...WADES,
         Stand: { legs: 'Idle_Gun', at: t => ready(t) },
         Walk: { legs: 'Walk', at: t => ready(t, { gun: [-0.1, -0.13 + 0.012 * wave(t, 2), 0.24], head: [0.02, 0, 0] }) },
         Run: { legs: 'Run', at: t => port(t) },
@@ -681,6 +692,7 @@ const SNIPER: Outfit = {
     pick: d => d.going ? (d.backwards ? 'Back' : d.shooting ? 'WalkFire' : d.ducks ? 'Stoop' : d.slow ? 'Walk' : 'Run')
         : !d.upright && d.still > 240 ? 'Prone' : d.shooting ? 'Fire' : 'Stand',
     drill: {
+        ...WADES,
         Stand: { legs: 'Idle_Gun', at: t => ready(t, { crouch: 0.05, gun: [-0.1, -0.12 + 0.006 * wave(t), 0.24] }) },
         Walk: { legs: 'Walk', at: t => stalk(t) },
         Stoop: { legs: 'Walk', tempo: 1.2, at: t => stalk(t, { crouch: 0.24, bend: 0.4, chest: [0.8, -0.3, 0], gun: [-0.1, -0.12, 0.3], aim: [0.3, 0.02, 0.95], head: [0.2, 0, 0], neck: [0.6, 0, 0] }) },

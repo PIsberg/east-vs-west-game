@@ -78,6 +78,16 @@ const SHEETS = {
     D().spawn('WEST', 'SOLDIER', c.x, c.y); D().spawn('EAST', 'TRANSPORT', c.x + 170, c.y); await S.wait(2500); await S.shot('in cover', c.x, c.y, [0.75, 0.35, 0.7], 90, 5); D().kill('EAST'); D().kill('WEST'); await S.wait(200);
     D().spawn('WEST', 'TANK', c.x - 70, c.y); await S.wait(300); const id = D().roster()[0].id; for (const d of [-0.8, 0, 0.8]) { D().shove(id, c.x + d * c.size, c.y); await S.wait(600); await S.shot('tank ' + d, c.x + d * c.size, c.y, [0.15, 0.22, 1], 95, 6); } S.row();
     D().shove(id, 40, 420); D().setWeather('rain', 9999); await S.wait(12000); await S.shot('rain', c.x, c.y, [0.3, 0.6, 1], 100, 0);`,
+  // The river: from the player's height, men wading, a shell in it. In Winter the ice and a hole in it
+  river: `
+    D().setWeather('clear', 9999); D().stance('WEST', 'hold'); D().stance('EAST', 'hold'); await S.wait(500); await S.home('the field');
+    const at = D().riverSegs.filter(s => s.y > 395 && s.y < 420)[0], up = D().riverSegs.filter(s => s.y > 200 && s.y < 222)[0];
+    await S.shot('from above', up.x, up.y, [0, 0.9, 1], 300, 0); await S.shot('river', at.x, at.y, [0.15, 0.45, 1], 190, 0); await S.shot('west bank', at.x - 24, at.y, [0.8, 0.3, 0.8], 80, 2); S.row();
+    for (const b of __ewScene.getObjectByName('bridges').userData.bridges) if (!b.t.natural) { b.t.state = 'broken'; b.t.health = 0; }
+    for (const [t, dx, dy] of [['SOLDIER', -12, 2], ['SNIPER', -4, -14], ['MEDIC', -14, 16]]) D().spawn('WEST', t, at.x + dx, at.y + dy); D().stance('WEST', 'advance');
+    for (let i = 0; i < 2; i++) { await S.wait(700); await S.shot('wading', at.x, at.y + 2, [0.4, 0.3, 1], 90, 4); } D().kill('WEST');
+    const n = D().fxStats.fireballs; D().spawn('WEST', 'MISSILE_STRIKE', at.x, at.y); for (let i = 0; i < 900 && D().fxStats.fireballs === n; i++) await S.frame();
+    await S.wait(450); await S.shot('shell', at.x, at.y, [0.1, 0.35, 1], 190, 12); await S.wait(3500); await S.shot('after it', at.x, at.y, [0.1, 0.5, 1], 150, 0);`,
   // Crates and a fuel dump, driven over, blown up, and what is left
   stores: `
     D().flatten(); D().setWeather('clear', 9999); D().stance('WEST', 'advance'); D().stance('EAST', 'hold');

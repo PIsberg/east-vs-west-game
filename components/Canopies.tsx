@@ -57,7 +57,8 @@ const canopyGeo = () => {
     return mergeBufferGeometries(parts)!;
 };
 const MAX = 64;
-const GEO = canopyGeo(), MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+export const CANOPY = canopyGeo();
+const GEO = CANOPY, MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 MAT.dispose = () => {}; GEO.dispose = () => {};
 
 interface Silk { x: number, y: number, born: number, west: boolean, luck: number, turn: number }
