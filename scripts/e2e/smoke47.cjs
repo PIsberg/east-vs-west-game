@@ -33,7 +33,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     await p.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.includes('DEPLOY FORCES')), { timeout: 60000 });
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')).click());
     await p.waitForFunction(() => window.__ewDebug?.fastForward && window.__ewScene && window.__ewCam?.state(), { timeout: 60000 });
-    await wait(500);
+    // Pictures, not half a second: the first one builds the shaders and may take two seconds by itself
+    await p.evaluate(() => new Promise(done => { const gl = __ewGL, own = gl.render; let n = 0; gl.render = function (s, c) { own.call(this, s, c); if (!gl.getRenderTarget() && ++n === 6) { gl.render = own; done(); } }; }));
     return { p, done: () => ctx.close() };
   };
   const drawn = p => p.evaluate(() => ['WEST', 'EAST'].map(t => { let s = null; __ewScene.traverse(o => { if (o.name === 'hq:' + t) s = o.userData.stage; }); return s; }));
@@ -86,7 +87,8 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
     __ewDebug.winTeam('EAST');
   });
   await until(p, () => !!document.querySelector('[data-testid="finale"]'), 10000);
-  await wait(1300);
+  await until(p, () => Math.round(__ewCamObj.position.x) !== __home, 3000);
+  await wait(900);
   const path = await p.evaluate(() => [...new Set(__path)].filter(x => x !== __home)); // slow frames: it may still be there for a few
   await p.mouse.click(500, 300);
   check(await until(p, () => !!document.querySelector('[data-testid="end-screen"]'), 1500), 'a click does not skip the closing shot');
