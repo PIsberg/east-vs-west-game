@@ -7,6 +7,7 @@ import { WAR_CARDS, type WarCardId } from '../warCards';
 import { KINDS } from '../endless';
 import { clock } from '../dailyOp';
 import { benched, bossNames, COMPANIES, EVENTS, OATHS, STAGES, WOUND, TWISTS, cardText, choices, isBattle, lineOf, openRoads, roomOf, route, spoils, stopName, stopOf, type March, type MarchLog, type OathId, type Spoil, type Stop, type StopKind, type Veteran } from '../march';
+import { stepsOf, tell } from '../upgrades';
 import { MapThumb } from './MapThumb';
 import { UnitPicture } from './UnitPicture';
 import { UnitType } from '../types';
@@ -215,6 +216,7 @@ export const MarchBoard: React.FC<{ march: March; log: MarchLog; compact: boolea
           </div>
         )}
         {!!m.oaths?.length && m.phase !== 'over' && <p data-testid="march-oaths" className={`${text} text-orange-200`}>{m.oaths.map(o => <span key={o} title={OATHS[o].text} className="mr-3 whitespace-nowrap">{OATHS[o].icon} {OATHS[o].name}</span>)}</p>}
+        {m.gear && m.phase !== 'over' && Object.values(m.gear).some(n => n) && <p data-testid="march-gear" className={`${text} text-amber-200`}>Upgraded: {(Object.entries(m.gear) as [UnitType, number][]).filter(([, n]) => n).map(([t, n]) => <span key={t} data-unit={t} title={stepsOf(t)?.slice(0, n).map(s => `${s.name}: ${tell(s)}`).join('\n')} className="mr-3 whitespace-nowrap">{word(t)} {'▲'.repeat(n)}</span>)}</p>}
         {m.alarm < 0.99 && m.phase !== 'over' && <p data-testid="march-alarm" className={`${text} text-emerald-300`}>They have bled as well: the next enemy is {Math.round((1 - m.alarm) * 100)}% weaker.</p>}
         {m.alarm > 1.01 && m.phase !== 'over' && <p data-testid="march-alarm" className={`${text} text-red-300`}>They know you are coming: the next enemy is {Math.round((m.alarm - 1) * 100)}% stronger.</p>}
       </div>
