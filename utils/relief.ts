@@ -16,6 +16,18 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 /** The decks of the bridges that stand (Bridges.tsx): middle, half length, half width, how high they arch, and how much of that is left while one falls */
 export interface Span { x: number; z: number; w: number; d: number; rise: number; level: number }
 export const SPANS = new Map<string, Span>();
+/** Where a road crosses the line, one for each pair of bridge roads that meet there. Roads reach 120 px beyond a bridge (GameScene) */
+export const crossingsOf = (rail: Rail | undefined, terrain: TerrainObject[]): { x: number; y: number }[] => {
+    const out: { x: number; y: number }[] = []; if (!rail) return out;
+    for (const b of terrain) if (b.type === 'bridge' && !b.breach) { const x = railX(rail, b.y); if (Math.abs(x - b.x) < (b.width || 85) / 2 + 118 && out.every(o => Math.abs(o.y - b.y) > 34)) out.push({ x, y: b.y }); }
+    return out;
+};
+/** How high the track stands over the ground: gravel and sleepers, and boards where a road goes over. The train has its own (RAIL_TOP) */
+const trackAt = (rail: Rail, over: { y: number }[], x: number, z: number) => {
+    const off = Math.abs(railX(rail, z) - x); if (off > 16) return 0;
+    if (over.some(c => Math.abs(c.y - z) < 12)) return off < 11 ? 2.4 : 2.4 * (16 - off) / 5;
+    return off < 6.5 ? 1.8 : off < 12.5 ? 1.8 * (12.5 - off) / 6 : 0;
+};
 const deckAt = (x: number, z: number) => {
     let top = 0;
     for (const s of SPANS.values()) {
@@ -125,7 +137,8 @@ const buildRelief = (key: string, hills: TerrainObject[], rail: Rail | undefined
         return bare(x, z) * (1 - took) + (took ? Math.max(swell(x, z), streams.length ? bank(x, z) : 0) * took : 0) + pit * (off < 12 ? 0 : off < 24 ? smooth((off - 12) / 12) : 1);
     };
     // Whatever arches over it hides the hole: a deck is only asked where there is one
-    const height = (x: number, z: number) => { const deck = deckAt(x, z), ground = land(x, z); return deck > 0 ? Math.max(ground, deck) : ground; };
+    const roads = crossingsOf(rail, bridges);
+    const height = (x: number, z: number) => { const deck = Math.max(deckAt(x, z), rail ? trackAt(rail, roads, x, z) : 0), ground = land(x, z); return deck > 0 ? Math.max(ground, deck) : ground; };
     return {
         key,
         rail,

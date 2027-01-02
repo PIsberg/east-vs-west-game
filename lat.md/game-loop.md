@@ -55,8 +55,9 @@ and foot traffic while it passes.
 The line and the numbers are pure functions in `goldTrain.ts`; the state is
 `trainRef`, part of the checksum. The track is a `rail` terrain object laid by
 [[map-system#Terrain generation]], which keeps everything else off it, and
-drawn by `components/Railway.tsx`. Off in challenges and flag battles. Covered by
-smoke38.
+drawn by `components/Railway.tsx`. `components/Crossings.tsx` shows when units are
+held back: its bars are down for the same `TRAIN_WARN_TICKS`. Off in challenges and flag battles. Covered by
+smoke38, its looks by smoke85.
 
 ## Special operations
 

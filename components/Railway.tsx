@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, TerrainObject } from '../types';
-import { CARS, GOLD_CARS, SACKS_PER_WAGON, GoldTrain, Rail, railX } from '../goldTrain';
+import { CARS, GOLD_CARS, SACKS_PER_WAGON, GoldTrain, Rail, railX, TRAIN_HP } from '../goldTrain';
 import { Channel, channelsOf, ribbon } from './River';
 import { countryHeight, TUNNEL } from './Landscape';
 import { DEPTH, Kit, type V3 } from './kit';
 import { mergeBufferGeometries } from 'three-stdlib';
+import { lcg } from './groundTexture';
+import { AIR, GEO, GONE, LIES, hurl, lost } from './loose';
+import { Works, luck, type Bits, type Block } from './Works';
+import { fume, type Fume } from './Smoke';
+import { burnAt } from './FireFx';
 
 // ── Building blocks ─────────────────────────────────────────────────────────
 // Everything on rails is vertex-coloured primitives merged into one geometry
@@ -117,13 +122,19 @@ export const Train = React.memo(({ trainRef }: { trainRef: React.MutableRefObjec
     const axles = useRef<THREE.InstancedMesh>(null!);
     const g = geos();
     const warm = useRef(0);
+    // What its hull shows: steam out of the boiler from a third of the damage on, and in the end it burns.
+    // In a layout effect: the first picture can come before the others have run
+    const hurt = useRef<{ steam: Fume; soot: Fume; out: () => void; fire: THREE.Group } | null>(null), fire = useRef<THREE.Group>(null!);
+    useLayoutEffect(() => { const steam = fume(), soot = fume(), out = burnAt(fire.current, 15); fire.current.userData.heat = 0; hurt.current = { steam, soot, out, fire: fire.current }; return () => { steam.end(); soot.end(); out(); }; }, []);
     const tmp = useMemo(() => ({ m: new THREE.Matrix4(), l: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3(), x: new THREE.Vector3(1, 0, 0) }), []);
     useFrame(() => {
         const t = trainRef.current;
         // Drawn once out of sight at the start, so its shaders are ready and the
         // first train does not cost a hitch
         root.current.visible = !!t || warm.current++ < 4;
+        const h = hurt.current!, bad = t ? 1 - Math.max(0, t.hp) / TRAIN_HP : 0; h.steam.k = bad > 0.3 && bad < 0.72 ? 0.55 : 0; h.soot.k = bad >= 0.72 ? 0.9 : 0; h.fire.userData.heat = bad > 0.6 ? Math.min(1, (bad - 0.6) * 3) : 0;
         if (!t) return;
+        for (const f of [h.steam, h.soot]) { f.x = t.cars[0].x; f.z = t.cars[0].y; f.y = 12; f.r = f === h.soot ? 9 : 7; }
         const run = t.y * t.dir;
         t.cars.forEach((c, i) => {
             const car = cars.current[i];
@@ -157,6 +168,7 @@ export const Train = React.memo(({ trainRef }: { trainRef: React.MutableRefObjec
                 <group key={i} ref={el => { cars.current[i] = el; }} position={[0, -900, 0]}>
                     <mesh geometry={g[c.kind]} material={MAT_TRAIN} castShadow receiveShadow frustumCulled={false} />
                     {c.kind === 'gold' && <mesh ref={el => { loads.current[GOLD_CARS.indexOf(i)] = el; }} geometry={g.load} material={MAT_GOLD} castShadow frustumCulled={false} />}
+                    {c.kind === 'engine' && <group ref={fire} position={[2, 15, 4]} />}
                     {c.kind === 'engine' && <mesh geometry={GEO_LAMP} material={MAT_LAMP} position={[0, 19.4, 22.6]} frustumCulled={false} />}
                     {c.kind === 'engine' && [0, 1].map(k => <mesh key={k} ref={el => { rods.current[k] = el; }} geometry={GEO_ROD} material={MAT_ROD} frustumCulled={false} />)}
                 </group>
@@ -167,10 +179,19 @@ export const Train = React.memo(({ trainRef }: { trainRef: React.MutableRefObjec
 });
 
 // What a derailment leaves: the car on its side, burnt out
-export const TrainWreck = ({ of }: { of: 'locomotive' | 'wagon' }) => {
-    const g = geos();
+let LINE: Rail | null = null; // the line that is there now
+const since = new WeakMap<object, number>();
+export const TrainWreck = ({ of, item, turn }: { of: 'locomotive' | 'wagon'; item: TerrainObject; turn: number }) => {
+    const g = geos(), ref = useRef<THREE.Group>(null!), off = LINE ? item.x - railX(LINE, item.y) : 0, side = Math.sign(off) || 1, bend = LINE ? Math.atan2(railX(LINE, item.y + 2) - railX(LINE, item.y - 2), 4) : 0;
+    // It tips off the rails, away from them, slides and rocks itself to rest. One that the scene finds lying (the effects were switched) lies
+    useFrame((_, dt) => {
+        const had = since.get(item) ?? ((item.health ?? 0) > 1700 ? 0 : 9); if (had > 1.9 && ref.current.userData.still) return;
+        const t = Math.min(2, had + Math.min(0.05, dt)); since.set(item, t); ref.current.userData.still = t > 1.9;
+        const k = Math.min(1, t / 0.95), fall = k * k, slide = 1 - (1 - Math.min(1, t / 1.5)) ** 2, rock = t > 0.95 ? 0.16 * Math.exp(-(t - 0.95) * 4.5) * Math.sin((t - 0.95) * 15) : 0;
+        ref.current.position.set(-off * (1 - slide), 4.6 * fall + Math.sin(Math.PI * k) * 3 + 2.3 * (1 - k), 0); ref.current.rotation.set(0.05 * fall, (bend - turn) * (1 - slide), -side * (1.32 * fall - Math.abs(rock)), 'YXZ'); ref.current.children[0].position.y = -9 * fall; ref.current.updateMatrix();
+    });
     return (
-        <group position={[0, 4.6, 0]} rotation={[0.05, 0, 1.32]}>
+        <group ref={ref} name="train-wreck" position={[0, 4.6, 0]} rotation={[0.05, 0, -side * 1.32]}>
             <mesh geometry={of === 'locomotive' ? g.engine : g.van} material={MAT_CHARRED} position={[0, -9, 0]} castShadow receiveShadow />
         </group>
     );
@@ -191,7 +212,32 @@ const BALLAST: Record<MapType, { stone: string; sleeper: string }> = {
     [MapType.VOLCANO]: { stone: '#7a716c', sleeper: '#2f2722' },
     [MapType.MOON]: { stone: '#a3a4a9', sleeper: '#5a606b' },
 };
-const GEO_SLEEPER = new THREE.BoxGeometry(14.5, 1, 2.8);
+/** What they are made of. Timber with iron plates, concrete in the city, steel troughs on the Moon; in Winter the ends are white */
+const sleeperGeo = (map: MapType, color: string) => {
+    const k = new Kit(), pale = new THREE.Color(color).multiplyScalar(1.25).getStyle(), iron = map === MapType.MOON ? '#3c4047' : '#3a3029';
+    k.box(14.5, 1, 2.5, color, [0, 0, 0]).box(14.3, 0.25, 1.9, pale, [0, 0.55, 0]);
+    for (const s of [-1, 1]) { k.box(2.5, 0.35, 1.9, iron, [s * 4.9, 0.72, 0]); for (const e of [-1, 1]) k.box(0.45, 0.5, 0.45, '#1d1a18', [s * 4.9 + e * 0.95, 1, 0.5 * e]); if (map === MapType.WINTER) k.box(1.9, 0.5, 2.7, '#f4f8fb', [s * 6.5, 0.62, 0]); }
+    return k.done();
+};
+let GRAVEL: THREE.Texture | null = null;
+/** Broken stone, 26 px across and 125 along, ragged at both edges. Grey, its colour comes from the strip it lies on */
+const gravel = () => {
+    if (GRAVEL) return GRAVEL; const W = 160, H = 768, c = document.createElement('canvas'), rnd = lcg(4711); c.width = W; c.height = H; const g = c.getContext('2d')!;
+    for (let i = 0; i < 9000; i++) {
+        const x = rnd() * W, y = rnd() * H, edge = Math.min(x, W - x) / W; if (rnd() > edge * 9 - 0.25) continue; // few of them roll that far
+        const r = 2.2 + rnd() * 3.4, v = Math.round(105 + rnd() * 150), a = rnd() * 6.3;
+        for (const dy of [-H, 0, H]) { if (y + dy < -8 || y + dy > H + 8) continue; for (const [o, f] of [[1.1, 'rgba(28,24,20,0.9)'], [0, `rgb(${v},${v - 4},${v - 10})`]] as const) { g.fillStyle = f; g.beginPath(); for (let k = 0; k < 6; k++) { const t = a + k * 1.047, q = r * (0.75 + 0.45 * luck(i * 7 + k)); g[k ? 'lineTo' : 'moveTo'](x + o + Math.cos(t) * q, y + dy + o + Math.sin(t) * q); } g.fill(); } }
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return GRAVEL = t;
+};
+/** Where a derailment has thrown the rails about: where, and how much of it is still to be seen */
+const BENT = { value: new THREE.Vector2(0, 0) };
+const steelMaterial = () => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, side: THREE.DoubleSide });
+    m.onBeforeCompile = s => { s.uniforms.uBent = BENT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uBent;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        float off = transformed.z - uBent.x, much = uBent.y * exp(-off * off / 620.0); transformed.x += much * (7.5 * sin(off * 0.13 + 0.6) + 2.5 * sin(off * 0.31)); transformed.y += much * max(0.0, 5.0 * sin(off * 0.17 + 1.1));`); };
+    m.customProgramCacheKey = () => 'rails'; return m;
+};
 const GEO_SLEEPER_FLAT = new THREE.PlaneGeometry(14.5, 2.8).rotateX(-Math.PI / 2).translate(0, 0.5, 0);
 const lineOf = (rail: Rail): Channel => {
     const pts: { x: number; z: number }[] = [];
@@ -225,13 +271,18 @@ export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainO
         const bed = ribbon(line, [
             { d: -13, y: 0.04, a: 0 }, { d: -10.5, y: 0.1, a: 1 }, { d: -7.8, y: 1, a: 1 }, { d: 7.8, y: 1, a: 1 }, { d: 10.5, y: 0.1, a: 1 }, { d: 13, y: 0.04, a: 0 },
         ], new THREE.Color(look.stone), sea ? -66 : undefined, sea ? 550 : undefined);
-        const steel = mergeBufferGeometries([-4.9, 4.9].map(d => ribbon(line, [{ d: d - 0.55, y: 1.4, a: 1 }, { d: d - 0.45, y: RAIL_TOP, a: 1 }, { d: d + 0.45, y: RAIL_TOP, a: 1 }, { d: d + 0.55, y: 1.4, a: 1 }], new THREE.Color('#aab3bd'))))!;
+        // Rust on the sides, and a head the wheels keep bright. Close rows on the field, so that they can be bent
+        const fine = { ...line, pts: line.pts.flatMap((p, i) => { const q = line.pts[i + 1]; if (!q || p.z < 60 || p.z > 500) return [p]; return [0, 1, 2].map(k => { const z = p.z + (q.z - p.z) * k / 3; return { x: railX(rail, z), z }; }); }) };
+        const steel = mergeBufferGeometries([-4.9, 4.9].flatMap(d => [
+            ribbon(fine, [{ d: d - 0.85, y: 1.35, a: 1 }, { d: d - 0.5, y: 1.6, a: 1 }, { d: d - 0.45, y: RAIL_TOP - 0.05, a: 1 }], new THREE.Color('#6e4a36')), ribbon(fine, [{ d: d + 0.45, y: RAIL_TOP - 0.05, a: 1 }, { d: d + 0.5, y: 1.6, a: 1 }, { d: d + 0.85, y: 1.35, a: 1 }], new THREE.Color('#6e4a36')),
+            ribbon(fine, [{ d: d - 0.48, y: RAIL_TOP, a: 1 }, { d: d + 0.48, y: RAIL_TOP, a: 1 }], new THREE.Color('#9aa3ab')),
+        ]))!;
         const d = new THREE.Object3D();
         const along = (step: number, ok: (z: number) => boolean, at: (z: number, x: number) => void) => {
             const out: THREE.Matrix4[] = [];
             for (let z = NORTH; z < SOUTH; ) {
                 const x = railX(rail, z), m = (railX(rail, z + 2) - railX(rail, z - 2)) / 4;
-                if (ok(z)) { d.position.set(x, 0, z); d.rotation.set(0, Math.atan2(m, 1), 0); at(z, x); d.updateMatrix(); out.push(d.matrix.clone()); }
+                if (ok(z)) { d.position.set(x, 0, z); d.rotation.set(0, Math.atan2(m, 1), 0); at(z, x); d.updateMatrix(); out.push(d.matrix.clone()); d.scale.setScalar(1); }
                 z += step / Math.sqrt(1 + m * m);
             }
             return out;
@@ -245,24 +296,29 @@ export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainO
         const side = Math.sign(railX(rail, 275) - (channels.length === 1 ? channels[0].xAt(275) : 400)) || 1;
         return {
             bed, steel,
-            sleepers: along(7.4, z => z > (mapType === MapType.VOLCANO ? mouth : -760) && z < 700, z => { d.position.y = 1.25; d.rotation.y += jitter(z) * 0.05; }),
+            sleepers: along(7.4, z => z > (mapType === MapType.VOLCANO ? mouth : -760) && z < 700, z => { d.position.y = 1.05 + jitter(z * 3) * 0.12; d.position.x += jitter(z * 7) * 0.7; d.rotation.y += jitter(z) * 0.07; }),
+            // Loose stone on the shoulders
+            stones: [-1, 1].flatMap(s => along(5.5, z => z > 78 && z < 480, (z, x) => { const k = jitter(z + s * 31) + 0.5, r = 0.7 + 1.1 * k; d.position.set(x + s * (9.6 + 4.6 * (jitter(z * 5 + s) + 0.5)), 0.35, z + jitter(z * 2) * 4); d.rotation.set(k * 6, k * 9, k * 3); d.scale.setScalar(r); })).map(m => m),
             poles: along(118, z => !wet(z) && (z < 70 || z > 470) && (mapType !== MapType.VOLCANO || z > mouth + 14), (z, x) => { d.position.x = x + side * 21; d.rotation.z = jitter(z) * 0.08; }),
-            bents: along(26, wet, () => {}),
+            bents: along(26, wet, () => {}), sleeper: sleeperGeo(mapType, look.sleeper),
             pole: poleGeo(), bent: bentGeo(),
             portal: mapType === MapType.VOLCANO ? { geo: portalGeo(), at: [railX(rail, mouth), 0, mouth + 6] as [number, number, number], turn: Math.atan2(railX(rail, mouth + 2) - railX(rail, mouth - 2), 4) } : null,
         };
     }, [rail, channels, mapType, look]);
-    useEffect(() => () => { if (parts) [parts.bed, parts.steel, parts.pole, parts.bent, ...(parts.portal ? [parts.portal.geo] : [])].forEach(p => p.dispose()); }, [parts]);
+    LINE = rail ?? null;
+    const wires = useMemo(() => parts ? wiresOf(parts.poles) : null, [parts]), rails = useMemo(steelMaterial, []);
+    useEffect(() => () => { wires?.dispose(); }, [wires]); useEffect(() => () => rails.dispose(), [rails]);
+    useEffect(() => () => { if (parts) [parts.bed, parts.steel, parts.pole, parts.bent, parts.sleeper, ...(parts.portal ? [parts.portal.geo] : [])].forEach(p => p.dispose()); }, [parts]);
     if (!parts) return null;
     return (
         <group name="railway">
-            <mesh geometry={parts.bed} receiveShadow renderOrder={-1}>
-                <meshStandardMaterial vertexColors transparent depthWrite={false} roughness={1} />
+            <mesh name="ballast" geometry={parts.bed} receiveShadow renderOrder={-0.45}>{/* over the rings painted round a house (baked, -0.5) and the roads */}
+                <meshStandardMaterial vertexColors map={gravel()} transparent depthWrite={false} roughness={1} />
             </mesh>
-            <Many at={parts.sleepers} geo={fx === 'low' ? GEO_SLEEPER_FLAT : GEO_SLEEPER} color={look.sleeper} />
-            <mesh geometry={parts.steel} receiveShadow>
-                <meshStandardMaterial vertexColors roughness={0.35} side={THREE.DoubleSide} />
-            </mesh>
+            <Many name="sleepers" at={parts.sleepers} geo={fx === 'low' ? GEO_SLEEPER_FLAT : parts.sleeper} color={fx === 'low' ? look.sleeper : undefined} vary />
+            {fx !== 'low' && <Many name="gravel" at={parts.stones} geo={GEO.stone} color={look.stone} vary />}
+            <mesh name="rails" geometry={parts.steel} material={rails} receiveShadow />
+            {wires && <lineSegments name="wires" geometry={wires} frustumCulled={false} raycast={() => {}}><lineBasicMaterial color="#25211d" transparent opacity={0.75} /></lineSegments>}
             <Many at={parts.poles} geo={parts.pole} shadow />
             <Many at={parts.bents} geo={parts.bent} />
             {parts.portal && <mesh name="tunnel" geometry={parts.portal.geo} position={parts.portal.at} rotation={[0, parts.portal.turn, 0]} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={1} /></mesh>}
@@ -270,17 +326,75 @@ export const Railway = React.memo(({ terrain, mapType, fx }: { terrain: TerrainO
     );
 }, (a, b) => a.mapType === b.mapType && a.fx === b.fx && a.terrain.find(t => t.type === 'rail')?.rail === b.terrain.find(t => t.type === 'rail')?.rail);
 
-const Many = ({ at, geo, color, shadow }: { at: THREE.Matrix4[], geo: THREE.BufferGeometry, color?: string, shadow?: boolean }) => {
+/** Two wires from pole to pole, with the slack they need. None over the field, where nobody put poles */
+const wiresOf = (poles: THREE.Matrix4[]) => {
+    const pos: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), at = (m: THREE.Matrix4, s: number, out: THREE.Vector3) => out.set(s * 4, 27.9, 0).applyMatrix4(m);
+    for (let i = 1; i < poles.length; i++) for (const s of [-1, 1]) {
+        at(poles[i - 1], s, a); at(poles[i], s, b); if (a.distanceTo(b) > 150) continue;
+        for (let k = 0; k < 8; k++) for (const t of [k / 8, (k + 1) / 8]) pos.push(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - 20 * t * (1 - t), a.z + (b.z - a.z) * t);
+    }
+    return pos.length ? new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)) : null;
+};
+const SHADE = new THREE.Color();
+const Many = ({ at, geo, color, shadow, vary, name }: { at: THREE.Matrix4[], geo: THREE.BufferGeometry, color?: string, shadow?: boolean, vary?: boolean, name?: string }) => {
     const ref = useRef<THREE.InstancedMesh>(null!);
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!ref.current) return;
-        at.forEach((m, i) => ref.current.setMatrixAt(i, m));
-        ref.current.instanceMatrix.needsUpdate = true;
-    }, [at]);
+        at.forEach((m, i) => { ref.current.setMatrixAt(i, m); if (vary) ref.current.setColorAt(i, SHADE.setScalar(0.72 + 0.5 * luck(i * 3 + 1))); });
+        ref.current.instanceMatrix.needsUpdate = true; if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
+    }, [at, geo]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!at.length) return null;
     return (
-        <instancedMesh key={at.length} ref={ref} args={[geo, undefined as any, at.length]} frustumCulled={false} customDepthMaterial={DEPTH.instanced} castShadow={shadow} receiveShadow>
+        <instancedMesh key={at.length} name={name} ref={ref} args={[geo, undefined as any, at.length]} frustumCulled={false} customDepthMaterial={vary ? DEPTH.tinted : DEPTH.instanced} castShadow={shadow} receiveShadow>
             <meshStandardMaterial vertexColors={!color} color={color ?? '#ffffff'} roughness={1} />
         </instancedMesh>
     );
 };
+
+// ── Off the rails ───────────────────────────────────────────────────────────
+// The engine and the last car lie there as the rules' wrecks (TrainWreck). The cars between them
+// are in nobody's way afterwards, so they must not look as if they were: they burst into boards,
+// wheels and barrels, which lie flat and are gone after a while. Where the engine stood the rails
+// are bent, and sleepers are missing until somebody has laid them again.
+
+const CARRIED = [1, 2, 3, 4], REST = 42, MEND = 34; // seconds: how long it lies there, and when the line is mended
+const debris = (): Block[] => {
+    const out: Block[] = [], put = (car: number, shape: Block['shape'], size: V3, at: V3, color: string, rot: V3 = [0, 0, 0]) => out.push({ shape, size, at, rot, color, tag: String(car) });
+    for (const car of CARRIED) {
+        for (const z of [-0.31, 0.31]) { put(car, 'log', [1.1, 10, 1.1], [0, 2.8, CARS[car].len * z], IRON, [0, 0, Math.PI / 2]); for (const s of [-1, 1]) put(car, 'log', [5.4, 1, 5.4], [s * 4.9, 2.8, CARS[car].len * z], '#3b2b27', [0, 0, Math.PI / 2]); }
+        if (car === 1) { for (const s of [-1, 1]) put(car, 'box', [0.7, 7, 18], [s * 5.6, 9.8, 0], BLACK); put(car, 'box', [11, 7, 0.7], [0, 9.8, 9], BLACK); for (let i = 0; i < 7; i++) put(car, 'log', [2.4, 12, 2.4], [(i % 3 - 1) * 3, 11 + (i % 2) * 2, (i - 3) * 0.5], i % 2 ? WOOD : '#744a26', [Math.PI / 2, 0, 0]); continue; }
+        for (let i = 0; i < 6; i++) put(car, 'box', [1.9, 1, 29], [(i - 2.5) * 2, 6.9, 0], i % 2 ? WOOD : '#7a4c26');
+        for (const s of [-1, 1]) for (const z of [-8, 8]) put(car, 'box', [0.8, 3.4, 15], [s * 5.7, 9, z], i2(s, z)); for (const s of [-1, 1]) put(car, 'box', [11.4, 3.4, 0.8], [0, 9, s * 15.6], '#7a4c26');
+    }
+    return out;
+};
+const i2 = (s: number, z: number) => s * z > 0 ? '#7a4c26' : '#8a5a30';
+const TURN = new THREE.Quaternion(), UPRIGHT = new THREE.Vector3(0, 1, 0), HID = new THREE.Matrix4().makeScale(0, 0, 0), MT = new THREE.Matrix4(), VT = new THREE.Vector3();
+export const Derailment = React.memo(({ trainRef, mapType, rail, ground }: { trainRef: React.MutableRefObject<GoldTrain | null>; mapType: MapType; rail?: Rail; ground: (x: number, z: number) => number }) => {
+    const plan = useMemo(debris, []), mem = useRef<{ last: GoldTrain | null; t: number; fresh: boolean; gone: { i: number; m: THREE.Matrix4 }[]; root: THREE.Object3D | null }>({ last: null, t: 99, fresh: true, gone: [], root: null });
+    const self = useRef<THREE.Group>(null!);
+    const sleepers = () => { let o: THREE.Object3D | null = self.current; while (o?.parent) o = o.parent; return o?.getObjectByName('sleepers') as THREE.InstancedMesh | undefined; };
+    const mend = (m: typeof mem.current, some = 1e9) => { const mesh = sleepers(); for (; m.gone.length && some-- > 0;) { const g = m.gone.pop()!; if (mesh && g.i < mesh.count) { mesh.setMatrixAt(g.i, g.m); mesh.instanceMatrix.needsUpdate = true; } } };
+    const think = (bits: Bits, dt: number) => {
+        const m = mem.current, t = trainRef.current; m.t += dt;
+        if (m.fresh) { m.fresh = false; for (const o of bits) lost(o); BENT.value.y = 0; }
+        // It is gone, and not because it got through
+        const was = m.last; m.last = t; const tail = was?.cars[was.cars.length - 1].y ?? 0;
+        if (was && !t && (was.dir === 1 ? tail < 960 : tail > -600)) {
+            m.t = 0; const nose = was.cars[0]; if (nose.y > 90 && nose.y < 470) BENT.value.set(nose.y, 0.01);
+            for (const o of bits) {
+                const k = +o.p.tag!, car = was.cars[k], a = was.cars[k - 1], b = was.cars[k + 1]; TURN.setFromAxisAngle(UPRIGHT, Math.atan2(a.x - b.x, a.y - b.y));
+                o.pos.set(...o.p.at).applyQuaternion(TURN); o.pos.x += car.x; o.pos.z += car.y; o.q.copy(o.home).premultiply(TURN); o.size = 1; o.dark = 0.25 + 0.5 * luck(o.i + k);
+                // The ones behind run into the ones in front: each goes to its side, and on
+                const s = k % 2 ? 1 : -1; hurl(o, s * (0.5 + luck(o.i)) + (o.p.at[0] * 0.05), was.dir * (0.3 + 0.9 * luck(o.i + 3)), 1.15, 0.09 * k);
+            }
+            mend(m); const mesh = sleepers();
+            if (mesh && BENT.value.y > 0) for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, MT); VT.setFromMatrixPosition(MT); const off = Math.abs(VT.z - nose.y); if (off < 36 && luck(i) > off / 46) { m.gone.push({ i, m: MT.clone() }); if (luck(i + 5) < 0.45) { mesh.setMatrixAt(i, HID); continue; } MT.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((luck(i + 1) - 0.5) * 0.5, (luck(i + 2) - 0.5) * 2, (luck(i + 3) - 0.5) * 0.5))); MT.setPosition(VT.x + (luck(i + 4) - 0.5) * 22, VT.y + 0.9, VT.z); mesh.setMatrixAt(i, MT); } } if (mesh) mesh.instanceMatrix.needsUpdate = true;
+        }
+        const over = t && (m.gone.length || BENT.value.y > 0) ? 1e9 : 0; // the next one is on its way
+        if (BENT.value.y > 0) { const mended = m.t > MEND || over; BENT.value.y = mended ? Math.max(0, BENT.value.y - dt * (over ? 9 : 0.45)) : Math.min(1, BENT.value.y + dt * 5); }
+        if (m.gone.length && (m.t > MEND || over)) { if (over) mend(m); else if (Math.floor(m.t * 5) !== Math.floor((m.t - dt) * 5)) mend(m, 1); }
+        if (m.t > REST) for (const o of bits) if (o.mode === LIES) { o.pos.y -= dt * 0.9; if (m.t > REST + 4 + 3 * luck(o.i)) lost(o); }
+    };
+    return <group ref={self}><Works name="derailment" plan={plan} x={0} z={0} floor={ground} think={think} rail={rail} g={mapType === MapType.MOON ? 20 : 78} tell={{ bent: BENT.value, mem: mem.current }} /></group>;
+});
