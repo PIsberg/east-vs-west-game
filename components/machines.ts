@@ -1,3 +1,4 @@
+// @lat: [[lat.md/unit-models#Unit models#Machines]]
 import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 import type { V3 } from './kit';

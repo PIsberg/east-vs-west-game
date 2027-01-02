@@ -1,3 +1,5 @@
+// @lat: [[lat.md/battle-systems#Battle systems#War Cards]]
+// @lat: [[lat.md/battle-systems#Battle systems#War Cards#Hard choices]]
 import { MapType, Team, UnitType } from './types';
 import { airless } from './lunar';
 import { isMechanical, isSuppressible } from './constants';

@@ -1,0 +1,38 @@
+name: Docs
+
+# The documents are what an agent (or a person) reads before touching a system. This holds
+# the links in lat.md/, the @lat: comments in the source and the root documents to the
+# code, and keeps CLAUDE.md small: it is read at the start of every session.
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Links in lat.md/ and from the source
+        run: npx --no-install lat-core check
+
+      - name: Root documents
+        run: node scripts/check-docs.cjs --self-test

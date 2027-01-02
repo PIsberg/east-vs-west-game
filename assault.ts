@@ -1,3 +1,4 @@
+// @lat: [[lat.md/cpu-ai#CPU opponent#Assaults]]
 import { CANVAS_HEIGHT, CANVAS_WIDTH, HORIZON_Y, UNIT_CONFIG } from './constants';
 import { gap } from './gunnery';
 import { Team, UnitType, type Unit } from './types';

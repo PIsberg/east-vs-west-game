@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { GameCanvas, CPU_PERSONALITY, CPU_PERSONA_IDS } from './components/GameCanvas';
 import type { CpuDifficulty, CpuPersona } from './components/GameCanvas';
@@ -90,6 +91,7 @@ interface Challenge {
   maxDurSec?: number;    // must win within this time
   infantryOnly?: boolean; // human may only buy foot units
 }
+// @lat: [[lat.md/modes#Modes#Challenges]]
 const CHALLENGES: Challenge[] = [
   { id: 'first-blood', name: 'First Blood', desc: 'Win a battle against an Easy CPU', map: MapType.COUNTRYSIDE, mode: 'points', cpu: 'easy' },
   { id: 'underdog', name: 'Underdog', desc: 'Beat a Normal CPU starting with half the money', map: MapType.URBAN, mode: 'points', cpu: 'normal', moneyMult: 0.5 },
@@ -941,6 +943,7 @@ const App: React.FC = () => {
   // So [handleSpawnRequest] works.
 
 
+  // @lat: [[lat.md/interface#Interface#The buy panel]]
   const renderUnitButtons = (team: Team, panelRef?: React.RefObject<HTMLDivElement | null>) => {
     const isWest = team === Team.WEST;
     const money = gameState.money[team];

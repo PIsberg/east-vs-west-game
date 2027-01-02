@@ -1,3 +1,4 @@
+// @lat: [[lat.md/rendering#Rendering performance#Baked scenery]]
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { cutByPits } from './pits';

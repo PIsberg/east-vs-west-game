@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#Capture the Flag]]
 import { CANVAS_HEIGHT, CANVAS_WIDTH, HORIZON_Y } from './constants';
 import { CHARGERS } from './gunnery';
 import { Team, UnitType, type GameMode, type Unit, type Vector2D } from './types';

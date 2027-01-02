@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#The landmarks]]
 import { MapType, Team, type TerrainObject } from './types';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, HORIZON_Y } from './constants';
 

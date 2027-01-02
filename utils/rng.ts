@@ -1,3 +1,4 @@
+// @lat: [[lat.md/online-play#Online multiplayer (lockstep netcode)#Determinism foundation]]
 // Deterministic PRNG for the simulation (online lockstep + replay).
 //
 // The whole netcode design rests on one invariant: given the same match seed

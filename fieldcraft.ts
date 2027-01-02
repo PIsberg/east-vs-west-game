@@ -1,3 +1,4 @@
+// @lat: [[lat.md/movement#Movement model#Fieldcraft]]
 import { UnitType, type TerrainObject, type Unit, type Vector2D } from './types';
 
 // How men on foot move when somebody shoots at them, pure data-in/data-out; the

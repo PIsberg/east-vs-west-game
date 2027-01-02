@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Loose pieces]]
 import * as THREE from 'three';
 import type { Particle } from '../types';
 import { Kit, type V3 } from './kit';

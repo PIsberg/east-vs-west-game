@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Ground textures and small stones]]
 import * as THREE from 'three';
 import { MapType } from '../types';
 

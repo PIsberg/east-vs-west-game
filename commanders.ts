@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#Commanders on the radio]]
 import { Team } from './types';
 import type { Voice } from './services/voice';
 

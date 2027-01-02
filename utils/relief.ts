@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Relief]]
 import { MapType, TerrainObject } from '../types';
 import { Rail, railX } from '../goldTrain';
 import { channelsOf, type Channel } from './channels';

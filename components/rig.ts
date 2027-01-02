@@ -1,3 +1,4 @@
+// @lat: [[lat.md/unit-models#Unit models#One skinned mesh]]
 import { SkeletonUtils, mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 

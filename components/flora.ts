@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Ground textures and small stones]]
 import * as THREE from 'three';
 
 // Shared boulder shape: one geometry, however many lie about. What grows is in trees.ts.

@@ -1,3 +1,4 @@
+// @lat: [[lat.md/movement#Movement model#The spatial hash]]
 import { Unit } from '../types';
 
 // Uniform grid over the battlefield: `add` every unit once a tick, then ask for

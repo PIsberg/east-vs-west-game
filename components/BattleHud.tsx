@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import React from 'react';
 import { Team, GameState, GameMode, MapType } from '../types';
 import { BASE_HP, WIN_SCORE, MATCH_POINT_FRAC } from '../constants';

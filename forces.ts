@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#The forces of nature]]
 // Forces of nature: once in a while the battlefield itself takes a hand. Every
 // map has one, it is announced, it is on nobody's side, and there is something
 // to do about it. Pure data in, data out, like goldTrain.ts: the engine

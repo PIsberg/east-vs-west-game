@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Special operations]]
 import React from 'react';
 import { Medal } from 'lucide-react';
 import { MapType } from '../types';

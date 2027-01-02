@@ -1,3 +1,4 @@
+// @lat: [[lat.md/units#Units#Tank obstacles]]
 import { CANVAS_HEIGHT, HORIZON_Y } from './constants';
 import { Team, UnitType, type TerrainObject, type Vector2D } from './types';
 

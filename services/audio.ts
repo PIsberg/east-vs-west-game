@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#Sound and music]]
 import type { Mood } from '../commanders';
 import { speech, speechMs, utter, type Voice } from './voice';
 

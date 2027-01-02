@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#The buy panel]]
 import React from 'react';
 import { Team, UnitType } from '../types';
 

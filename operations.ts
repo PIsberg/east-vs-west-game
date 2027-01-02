@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Special operations]]
 import { MapType, Team, UnitType } from './types';
 import { CANVAS_HEIGHT, HORIZON_Y } from './constants';
 import { isBoss } from './bosses';

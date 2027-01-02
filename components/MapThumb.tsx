@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import React from 'react';
 import { MapType } from '../types';
 

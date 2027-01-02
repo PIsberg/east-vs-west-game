@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Craters]]
 import * as THREE from 'three';
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants';
 import { MapType, type TerrainObject } from '../types';

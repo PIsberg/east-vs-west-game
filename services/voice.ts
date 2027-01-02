@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#Commanders on the radio]]
 import type { Mood } from '../commanders';
 
 // How the people on the radio sound. No recordings: a line of text becomes a

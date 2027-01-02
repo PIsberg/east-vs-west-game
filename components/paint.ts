@@ -1,3 +1,4 @@
+// @lat: [[lat.md/unit-models#Unit models#Team paint]]
 import * as THREE from 'three';
 
 // The team's paint: how every model on the field gets its side's colour.

@@ -1,3 +1,5 @@
+// @lat: [[lat.md/combat#Combat#Whom a gun picks]]
+// @lat: [[lat.md/combat#Combat#Grenades and thrown tracks]]
 import { Unit, UnitType } from './types';
 import { isBoss } from './bosses';
 import { isMechanical, MOVE_CLASS, UNIT_CONFIG } from './constants';

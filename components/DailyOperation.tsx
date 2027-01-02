@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#The Daily Operation]]
 import React, { useState } from 'react';
 import { MapThumb } from './MapThumb';
 import { CPU_PERSONALITY } from './GameCanvas';

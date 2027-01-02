@@ -1,9 +1,10 @@
+// @lat: [[lat.md/scenery#Scenery#Landmarks up close]]
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { railX, type Rail } from '../goldTrain';
 import { DEPTH } from './kit';
-import { AIR, GEO, LIES, bitOf, fly, isThere, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
+import { AIR, GEO, GONE, LIES, bitOf, fly, isThere, settle, show, thick, type Bit, type Piece, type Shape } from './loose';
 import { NOISE } from './Water';
 
 // ── What a landmark is made of ──────────────────────────────────────────────
@@ -66,7 +67,7 @@ export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up =
     const first = useRef(true), line = (lz: number) => rail ? railX(rail, z + lz) - x : 1e5;
     useLayoutEffect(() => { first.current = true; for (const o of made.bits) { o.shown = -1; show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0); } return () => mat.dispose(); }, [made, mat]);
     useFrame((_, delta) => {
-        const dt = Math.min(0.05, delta); think(made.bits, dt);
+        const dt = Math.min(0.05, delta), there = new Set<Shape>(); think(made.bits, dt);
         for (const o of made.bits) {
             if (o.mode === AIR) { if (fly(o, dt, g, floor(o.pos.x, o.pos.z) + thick(o))) {
                 // On top of others, never quite flat
@@ -78,8 +79,10 @@ export const Works = ({ plan, x, z, floor, think, damp = 0, name = 'works', up =
                 // The line is cleared first
                 const off = o.pos.x - line(o.pos.z); if (Math.abs(off) < CLEAR + 7 * luck(o.i + 2)) o.pos.x += Math.sign(off || 1) * 34 * dt;
             }
-            show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0);
+            show(mesh.current[o.p.shape] ?? null, o, 0, 0, 0); if (o.mode !== GONE) there.add(o.p.shape);
         }
+        // The wreck of a train that has not derailed, the heap of a house that stands: nothing of it is there, nothing of it is drawn
+        for (const s of SHAPES) { const m = mesh.current[s]; if (m) m.visible = there.has(s); }
     });
     return <group position={[x, up, z]} name={name} userData={{ bits: made.bits, line, ...tell }}>
         {SHAPES.map(s => made.n[s] > 0 && <instancedMesh key={s} name={s} ref={m => { mesh.current[s] = m; }} args={[GEO[s], mat, made.n[s]]} frustumCulled={false} raycast={() => {}} castShadow receiveShadow customDepthMaterial={DEPTH.tinted} />)}

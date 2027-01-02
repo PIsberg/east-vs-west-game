@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Service record and history]]
 // The service record: what a player keeps between battles. Pure data in, data
 // out, like campaign.ts; App loads, files and saves, the components only draw.
 

@@ -1,5 +1,6 @@
+// @lat: [[lat.md/scenery#Scenery#Headquarters]]
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MapType, Team, UnitType, type Particle, type Unit } from '../types';
 import { CANVAS_WIDTH, HQ_OUT, HQ_Y, getMoveClass } from '../constants';
@@ -125,7 +126,8 @@ const GEO_BEACON = new THREE.SphereGeometry(1.3, 8, 6);
 // The light in the slits, and over the doors of the sheds
 const MAT_LIT = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc46b').multiplyScalar(0.95), toneMapped: false });
 const strip = (...b: [number, number, number, number, number, number][]) => { const k = new Kit(); for (const [w, h, d, x, y, z] of b) k.box(w, h, d, '#ffffff', [x, y, z]); const g = k.done(); g.deleteAttribute('color'); return g; };
-const GEO_LIT = [strip([21, 1.3, 25.2, -9, 22.6, 0]), strip([1.2, 0.8, 2.4, 9.4, PAD + 11, -HUT_Z]), strip([1.2, 0.8, 2.4, 9.4, PAD + 11, HUT_Z])];
+const LIT: Parameters<typeof strip> = [[21, 1.3, 25.2, -9, 22.6, 0], [1.2, 0.8, 2.4, 9.4, PAD + 11, HUT_Z], [1.2, 0.8, 2.4, 9.4, PAD + 11, -HUT_Z]];
+const GEO_LIT = [strip(...LIT), strip(...LIT.slice(0, 2))]; // the second is without the northern shed, which goes first
 const MAT_POLE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
 const GEO_POLE = new Kit().post(0.7, 1.1, 62, '#c9ced4', [0, 31, 0]).ball(1.8, '#e0a93a', [0, 62.5, 0]).post(4, 5, 2.4, '#7b7a70', [0, 1.6, 0]).done();
 
@@ -146,10 +148,11 @@ export const Headquarters = React.memo(({ team, stage, share, mapType, cb, seen,
 }) => {
     const west = team === Team.WEST, in_ = west ? 1 : -1, hx = west ? -HQ_OUT : CANVAS_WIDTH + HQ_OUT, stiff = airless(mapType), g = stiff ? 20 : 78;
     const color = west ? '#2f6fe0' : cb ? '#d98a06' : '#cf2f2f', plan = useMemo(() => planOf(mapType, color), [mapType, color]);
-    const beacon = useRef<THREE.Mesh>(null!), lit = useRef<(THREE.Mesh | null)[]>([]), pole = useRef<THREE.Group>(null!), flag = useRef<THREE.Group>(null!), calm = useRef<THREE.InstancedMesh>(null!), ready = useRef<THREE.InstancedMesh>(null!), shadow = useRef<THREE.InstancedMesh>(null!);
+    const beacon = useRef<THREE.Mesh>(null!), lit = useRef<THREE.Mesh>(null!), pole = useRef<THREE.Group>(null!), flag = useRef<THREE.Group>(null!), calm = useRef<THREE.InstancedMesh>(null!), ready = useRef<THREE.InstancedMesh>(null!), shadow = useRef<THREE.InstancedMesh>(null!);
     const now = useRef({ stage, share }); now.current.stage = stage; now.current.share = share;
     const mem = useRef({ t: 0, was: -1, tilt: 0, fast: 0, yaw: 0, doors: { N: 0, S: 0 }, due: { N: 0, S: 0 }, known: null as Set<string> | null, hit: [18, 6, 0] as V3, blasts: new Blasts(), quiet: 99, down: 0, share: 0, faces: POSTS.map(() => 0) });
     const floor = (x: number, z: number) => Math.abs(x + 1) < 36 && Math.abs(z) < 57 ? PAD : Math.max(0, ground(hx + in_ * x, HQ_Y + in_ * z)) + 0.6;
+    const shadows = useThree(s => s.gl.shadowMap.enabled);
     const think = (bits: Bits, dt: number) => {
         const m = mem.current, { stage, share } = now.current, { units, particles } = seen.current; m.t += dt; m.quiet += dt;
         const fresh = m.was < 0; if (fresh) for (const o of bits) if (o.p.tag === 'heap') lost(o);
@@ -195,13 +198,13 @@ export const Headquarters = React.memo(({ team, stage, share, mapType, cb, seen,
         let foe: Unit | null = null; best = 190; for (const u of units) if (u.team !== team && !(u.type === UnitType.MINE_PERSONAL || u.type === UnitType.MINE_TANK)) { const d = Math.hypot(u.position.x - hx, (u.position.y - HQ_Y) * 0.7); if (d < best) { best = d; foe = u; } }
         POSTS.forEach((p, i) => {
             const at = foe ? Math.atan2(-in_ * (foe.position.y - HQ_Y) + p[2], in_ * (foe.position.x - hx) - p[0]) : 0.9 * Math.sin(m.t * 0.21 * (0.7 + 0.6 * luck(i)) + i * 2), d = Math.atan2(Math.sin(at - m.faces[i]), Math.cos(at - m.faces[i])); m.faces[i] += THREE.MathUtils.clamp(d, -dt * 3, dt * 3);
-            O.position.set(...p); O.rotation.set(0, m.faces[i] + Math.PI / 2, 0); O.scale.setScalar(scale); O.updateMatrix(); for (const g of [calm, ready, shadow]) g.current.setMatrixAt(i, O.matrix);
+            O.position.set(...p); O.rotation.set(0, m.faces[i] + Math.PI / 2, 0); O.scale.setScalar(scale); O.updateMatrix(); for (const g of [calm, ready, shadow]) g.current?.setMatrixAt(i, O.matrix);
         });
         // A man is 5,400 triangles: whoever is not there is not drawn, and a post of 24 throws his shadow
-        calm.current.count = foe ? 0 : GUARDS[stage]; ready.current.count = foe ? GUARDS[stage] : 0; shadow.current.count = GUARDS[stage];
-        for (const g of [calm, ready, shadow]) g.current.instanceMatrix.needsUpdate = true;
+        calm.current.count = foe ? 0 : GUARDS[stage]; ready.current.count = foe ? GUARDS[stage] : 0; if (shadow.current) shadow.current.count = GUARDS[stage];
+        for (const g of [calm, ready, shadow]) if (g.current) g.current.instanceMatrix.needsUpdate = true;
 
-        beacon.current.visible = stage < 2 && m.t % 1.6 < 0.8; lit.current.forEach((l, i) => { if (l) l.visible = stage < [3, 1, 3][i]; });
+        beacon.current.visible = stage < 2 && m.t % 1.6 < 0.8; lit.current.visible = stage < 3; lit.current.geometry = GEO_LIT[stage ? 1 : 0];
         // The colours come down with what they fly over, and with the pole in the end
         flag.current.position.y += ((stage >= 4 ? 51 : 51 - 20 * Math.min(1, share) ** 2) - flag.current.position.y) * Math.min(1, dt * 1.5);
         if (stage >= 4) { const k = pole.current.userData; k.v = (k.v ?? 0) + dt * 1.9; k.k = fresh ? 1 : Math.min(1, (k.k ?? 0) + k.v * dt); pole.current.rotation.set(1.2 * k.k, 0, 0.5 * k.k); }
@@ -209,11 +212,11 @@ export const Headquarters = React.memo(({ team, stage, share, mapType, cb, seen,
     return (
         <group name={`hq:${team}`} userData={{ stage, mem: mem.current }} position={[hx, -0.6, HQ_Y]} rotation={[0, west ? 0 : Math.PI, 0]}>
             <Works name="hq-works" plan={plan} x={0} z={0} floor={floor} think={think} g={g} />
-            {GEO_LIT.map((l, i) => <mesh key={i} ref={m => { lit.current[i] = m; }} geometry={l} material={MAT_LIT} />)}
+            <mesh ref={lit} geometry={GEO_LIT[0]} material={MAT_LIT} />
             <mesh ref={beacon} geometry={GEO_BEACON} material={MAT_BEACON} position={[MAST[0], MAST_H + 1, MAST[2]]} />
             <instancedMesh ref={calm} name="guards" args={[guard.geometry.calm, guard.material, POSTS.length]} frustumCulled={false} raycast={() => {}} dispose={null} />
             <instancedMesh ref={ready} name="guards-ready" args={[guard.geometry.ready, guard.material, POSTS.length]} frustumCulled={false} raycast={() => {}} dispose={null} />
-            <instancedMesh ref={shadow} args={[SHADE_OF_MAN, UNSEEN, POSTS.length]} frustumCulled={false} castShadow customDepthMaterial={DEPTH.instanced} raycast={() => {}} dispose={null} />
+            {shadows && <instancedMesh ref={shadow} args={[SHADE_OF_MAN, UNSEEN, POSTS.length]} frustumCulled={false} castShadow customDepthMaterial={DEPTH.instanced} raycast={() => {}} dispose={null} />}
             <group ref={pole} position={[20, 0, -14]}>
                 <mesh geometry={GEO_POLE} material={MAT_POLE} castShadow />
                 <group ref={flag} position={[0.8, 51, 0]}><Colours color={color} torn={stage >= 3} team={team} stiff={stiff} /></group>

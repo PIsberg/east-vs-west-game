@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Boot Camp]]
 import React, { useEffect, useRef, useState } from 'react';
 import { LESSONS, newDrill, passed, skip, step, type Sight, type Spot } from '../bootCamp';
 import { Team, type GameState, type Stance, type UnitType } from '../types';

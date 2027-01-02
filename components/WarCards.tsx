@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#War Cards]]
 import React from 'react';
 import { Team, GameState } from '../types';
 import { cardOf, WOE_ANSWER, type CardSuit } from '../warCards';

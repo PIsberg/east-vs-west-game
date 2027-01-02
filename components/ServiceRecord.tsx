@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Service record and history]]
 import React, { useEffect, useState } from 'react';
 import { MEDALS, rankOf, type Career, type Debriefing } from '../career';
 

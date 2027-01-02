@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#Chain reactions]]
 // Chain reactions: fire that runs from tree to tree on the wind, fuel that goes
 // off barrel by barrel, and what water does for an electric bolt. Pure data in,
 // data out, like forces.ts: the engine (GameCanvas) keeps the trees, the barrels
