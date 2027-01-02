@@ -71,7 +71,7 @@ Worth knowing on `__ewDebug`:
 | `smoke18` | Suppression: fires, foot units only, wears off |
 | `smoke19` | Winter's ice: infantry crosses, armor does not, gunboats refused, no rain |
 | `smoke20` | Wrecks: appear, cap, decay, go |
-| `smoke21` | Air Command's rearm clock, anti-air that brings a plane down, ticks per second |
+| `smoke21` | Air Command's rearm clock, anti-air that brings planes down from near and from far, ticks per second |
 | `smoke22` | Same seed, same battle |
 | `smoke23` | An online battle over loopback stays in step, a driver included |
 | `smoke24` | Match point and the last stand |

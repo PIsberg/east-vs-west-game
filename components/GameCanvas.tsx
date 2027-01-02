@@ -3789,7 +3789,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // @lat: [[lat.md/combat#Combat#Air Command and anti-air]]
     // What there is to shoot at in the sky within `range`: aircraft, men under their
     // canopies, and the planes that bring strikes. LEAD those: a plane crosses at fly.speed
-    // px/tick and rounds are stepped twice per tick, so aiming at where it IS guarantees a
+    // px/tick, a round takes its time to get there, so aiming at where it IS guarantees a
     // miss at any real distance. Solving for where the two meet is what makes an AA screen
     // an answer to strike spam rather than decorative tracer fire.
     const skyMark = (unit: Unit, range: number): { x: number; y: number; up: number; plane: boolean } | null => {
@@ -3802,7 +3802,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (target) return { x: target.position.x, y: target.position.y, up: heightOf(target), plane: false };
       const fly = flyoversRef.current.find(f => f.team !== unit.team && Math.sqrt((f.currentX - unit.position.x) ** 2 + (f.altitudeY - unit.position.y) ** 2) < range);
       if (!fly) return null;
-      const rs = roundSpeed(UnitType.ANTI_AIR) * 2; // effective px/tick (double-step)
+      const rs = roundSpeed(UnitType.ANTI_AIR); // px a tick, as launch() sends it off
       let aimX = fly.currentX;
       for (let it = 0; it < 3; it++) aimX = fly.currentX + fly.speed * Math.hypot(aimX - unit.position.x, fly.altitudeY - unit.position.y) / rs;
       return { x: aimX, y: fly.altitudeY, up: flyAltitude(fly.type), plane: true };
