@@ -115,11 +115,11 @@ let failed = 0;
 const run = t => new Promise(done => {
   const t0 = Date.now(), p = spawn(process.execPath, [path.join(dir, t + '.cjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', late = false;
-  const timer = setTimeout(() => { late = true; p.kill(); }, 900000);
+  const timer = setTimeout(() => { late = true; p.kill(); }, 1800000); // smoke81 and smoke82 take eleven minutes alone, and more beside another one
   for (const s of [p.stdout, p.stderr]) s.on('data', d => { out += d; });
   p.on('close', code => {
     clearTimeout(timer);
-    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (a quarter of an hour and no end)' : ''}`);
+    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (half an hour and no end)' : ''}`);
     if (code !== 0) {
       failed++;
       // Edge's shutdown chatter would otherwise push the test's own message out

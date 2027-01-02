@@ -26,9 +26,9 @@ const HELP = `
   const bang = async (x, y) => { const n = __ewDebug.fxStats.fireballs; __ewDebug.plant('barrel', x, y); __ewDebug.ignite(x, y); await t.until(() => { if (__ewDebug.fxStats.fireballs > n) return true; __ewDebug.fastForward(2); return false; }, 20000); await pics(2); };
   const hills = () => [...__ewDebug.hills].sort((a, b) => b.size - a.size);
 `;
-const page = f => { const s = String(f), at = s.indexOf('{') + 1; return s.slice(0, at) + HELP + s.slice(at); };
+const page = (f, more = '') => { const s = String(f), at = s.indexOf('{') + 1; return s.slice(0, at) + HELP + more + s.slice(at); };
 const say = f => JSON.stringify(f, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v);
-const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = async (name, map, look, judge, more = {}) => { if (!only.length || only.includes(name)) await field({ [name]: page(look) }, { [name]: judge }, { map, ...more }); };
+const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = async (name, map, look, judge, { also, ...more } = {}) => { if (!only.length || only.includes(name)) await field({ [name]: page(look, also) }, { [name]: judge }, { map, ...more }); };
 
 (async () => {
   for (const [map, seed] of [['COUNTRYSIDE', 7], ['DESERT', 7], ['WINTER', 7], ['VOLCANO', 7], ['URBAN', 7], ['MOON', 7]]) await part('shape', map, async t => {
@@ -50,28 +50,30 @@ const only = process.argv.slice(2).filter(a => !a.startsWith('--')), part = asyn
     check(out.drop.filter(v => v > 4).length >= out.drop.length * 0.5, `${map}: no cliffs: ${say(out.drop)}`); check(out.feet.length >= 3 && out.feet.every(v => Math.abs(v) < 1.6), `${map}: on a ledge he stands ${say(out.feet)} over it`);
   }, { seed });
 
-  await part('climb', 'DESERT', async t => {
+  // One side at a time: a call into the page has four minutes
+  for (const team of ['WEST', 'EAST']) await part('climb', 'DESERT', async t => {
     const out = {}; await t.wait(1200); const old = every(), h = hills().find(h => h.x > h.size + 30 && h.x < 770 - h.size && [0, Math.PI].every(a => { const r = line(h.y); return r == null || Math.abs(r - h.x - Math.cos(a) * h.size) > 50; })); if (!h) return { hill: null };
-    for (const [team, s] of [['WEST', -1], ['EAST', 1]]) for (const [type, wheel, r] of [['JEEP', 'Rear', 3], ['TANK', 'Road2', team === 'WEST' ? 2.1 : 2.45]]) {
+    const s = team === 'WEST' ? -1 : 1; for (const [type, wheel, r] of [['JEEP', 'Rear', 3], ['TANK', 'Road2', team === 'WEST' ? 2.1 : 2.45]]) {
       const f = out[team + ' ' + type] = { stones: 0, fell: 0 }, had = new Set(mem().stones.filter(s => s.on)), id = await put(team, type, h.x + s * (h.size + 4), h.y), w = await t.until(() => t.bone(id, wheel), 9000); __ewDebug.stance(team, 'advance'); await pics(3);
       const from = new Map(), look = () => { for (const k of mem().stones) if (k.on === 2 && !from.has(k)) from.set(k, k.y); }, x = () => t.at(t.hull(id))[0], out_ = () => Math.abs(x() - h.x) / h.size; let a = null, b = null, way = 0, was = null; // `way`: along the slope, not along the map
       for (let i = 0; i < 400 && out_() > 0.55; i++) { await t.skip(2); look(); if (!a && out_() < 0.9) a = w.rotation.z; if (a != null && out_() > 0.6) { const p = t.at(t.hull(id)); if (was) way += t.apart(p, was); was = p; b = w.rotation.z; } if (!t.men(team).length) break; }
       f.turns = way ? Math.abs((b - a) * r / way) : null; __ewDebug.stance(team, 'hold'); await t.until(() => { look(); return ![...from.keys()].some(k => k.on === 2); }, 15000);
-      const l = [...from].filter(([k]) => k.on === 1); f.stones = l.length; f.fell = l.filter(([k, y]) => y - k.y > 2).length; f.loose = from.size; f.off = Math.max(0, ...l.map(([k]) => Math.abs(k.y - high(k.x, k.z) - k.r * 0.4))); await t.clear();
+      const l = [...from].filter(([k]) => k.on === 1); f.stones = l.length; f.fell = l.filter(([k, y]) => y - k.y > 2).length; f.loose = from.size; // Beside the foot of a cliff the ray from above meets the edge over it, so look a little to every side as well
+      f.off = Math.max(0, ...l.map(([k]) => Math.min(...[[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].map(([a, c]) => Math.abs(k.y - high(k.x + a, k.z + c) - k.r * 0.4))))); await t.clear();
     }
     // A man puts his weight into it, up and down, whichever side he is on
-    for (const [team, s] of [['WEST', -1], ['EAST', 1]]) {
+    {
       const f = out[team] = {}, go = async (x, key, way) => { const id = await put(team, 'MEDIC', x, h.y), e = t.hull(id); __ewDebug.stance(team, 'advance'); let most = 0; for (let i = 0; i < 60; i++) { await t.skip(2); await t.wait(10); const m = (e.updateWorldMatrix(true, false), e.matrixWorld.elements), l = -s * m[4] / Math.hypot(m[4], m[5], m[6]); if (Math.abs(l) > Math.abs(most)) most = l; } f[key] = most; await t.clear(); };
       await go(h.x + s * h.size * 0.86, 'up'); await go(h.x - s * h.size * 0.6, 'down');
     }
     out.compiled = late(old); return out;
   }, (out, check) => {
-    for (const team of ['WEST', 'EAST']) {
+    {
       const jeep = out[team + ' JEEP'], tank = out[team + ' TANK']; check(jeep?.turns > 1.35 && tank?.turns < 1.25 && tank.turns > 0.8, `${team}: wheels have to spin on the way up, tracks to grip: ${say([jeep?.turns, tank?.turns])}`);
       for (const f of [jeep, tank]) check(f?.stones >= 3 && f.fell >= 2 && f.off < 2.5, team + ', what they kick loose: ' + say(f)); check(out[team]?.up > 0.08 && out[team].down < -0.05, team + ', how he leans: ' + say(out[team]));
     }
     check(!out.compiled, 'shaders compiled in the middle of a battle: ' + out.compiled);
-  });
+  }, { also: `const team = '${team}';` });
 
   await part('glass', 'DESERT', async t => {
     const out = {}; await t.wait(1200); const old = every(), h = hills().find(h => h.x > 130 && h.x < 670), i = mem().glasses.findIndex(g => Math.abs(g.hill.x - h.x) < 1 && Math.abs(g.hill.z - h.y) < 1), g = () => mem().glasses[i], heads = () => __ewScene.getObjectByName('heads');
