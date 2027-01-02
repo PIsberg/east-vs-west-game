@@ -26,7 +26,7 @@ npm run docs:check   # the documents, as CI checks them
 
 ## Before you commit
 
-1. `npx tsc --noEmit`. **Always.** `vite build` strips types without looking at them, so a missing import passes the build and crashes at runtime (white screen). The codebase typechecks clean; keep it that way. No CI job does this for a pull request.
+1. `npx tsc --noEmit`. **Always.** `vite build` strips types without looking at them, so a missing import passes the build and crashes at runtime (white screen). The codebase typechecks clean, and CI holds every pull request to it.
 2. The e2e tests that cover what you touched ([TESTING.md](TESTING.md#what-is-covered)).
 3. `npm run docs:check`.
 4. A model, a paint or `UNIT_SHEET` changed: `node scripts/unit-portraits.cjs` takes the buy panel's pictures again.
@@ -93,13 +93,14 @@ The workflow only runs on pushes to `main`. After touching `android/`, `ios/` or
 | Workflow | On | What |
 |---|---|---|
 | `.github/workflows/docs.yml` | pull requests, `main` | `lat-core check`, then `scripts/check-docs.cjs` and its self-test |
+| `.github/workflows/typecheck.yml` | pull requests, `main` | `npx tsc --noEmit` |
 | `.github/workflows/codeql.yml` | pull requests, `main`, weekly | Static analysis |
 | `.github/workflows/dependency-review.yml` | pull requests | New dependencies with known holes |
 | `.github/workflows/deploy.yml` | `main` | Builds and publishes to GitHub Pages: **a merge is live at once** |
 | `.github/workflows/mobile-build.yml` | `main`, by hand | Both apps |
 | `.github/workflows/scorecards.yml` | `main`, weekly | Supply-chain score |
 
-No job typechecks, builds or plays the game for a pull request.
+No job builds or plays the game for a pull request.
 
 ## The documents
 

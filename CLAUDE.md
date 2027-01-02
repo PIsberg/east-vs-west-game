@@ -24,7 +24,7 @@ node scripts/e2e/run-all.cjs smoke38 smoke47    # the tests that cover what you 
 npm run docs:check                              # the documents, as CI checks them
 ```
 
-No CI job typechecks or plays the game, so both are on you. A merge to `main` is live at once.
+CI checks the types and the documents of a pull request. It does not play the game: that is on you. A merge to `main` is live at once.
 
 ## Before you change a system
 
