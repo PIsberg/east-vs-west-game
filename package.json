@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:mobile": "vite build --base=./",
-    "cap:sync": "npm run build:mobile && npx cap sync"
+    "cap:sync": "npm run build:mobile && npx cap sync",
+    "docs:check": "lat-core check && node scripts/check-docs.cjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -26,6 +27,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
+    "@lat.md/core": "0.1.6",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
@@ -34,5 +36,12 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",
     "vite": "^8.4.5"
+  },
+  "overrides": {
+    "@lat.md/core": {
+      "katex": "^0.19.0",
+      "minimatch": "^11.0.25",
+      "toml": "^5.0.1"
+    }
   }
 }
