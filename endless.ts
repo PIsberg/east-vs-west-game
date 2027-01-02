@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Endless]]
 import { MapType, UnitType } from './types';
 import { UNIT_CONFIG } from './constants';
 import { mulberry32, deriveSeed, type Rng } from './utils/rng';

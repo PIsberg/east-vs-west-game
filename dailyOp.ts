@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#The Daily Operation]]
 import { MapType, Team, UnitType, type GameMode } from './types';
 import type { CpuPersonaId } from './components/GameCanvas';
 import type { WarCardId } from './warCards';

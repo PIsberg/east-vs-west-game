@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Trees]]
 import * as THREE from 'three';
 import { mergeVertices } from 'three-stdlib';
 import { MapType } from '../types';

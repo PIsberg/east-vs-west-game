@@ -1,3 +1,4 @@
+// @lat: [[lat.md/dual-state#Dual-state pattern]]
 import type { BossType, Coil, Dig } from './bosses';
 import type { ForceKind } from './forces';
 import type { Wind } from './wildfire';

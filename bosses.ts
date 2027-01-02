@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#The bosses]]
 import { Team, UnitType, type Vector2D } from './types';
 
 // The bosses: a land battleship, an airship, a drilling machine and a walker that

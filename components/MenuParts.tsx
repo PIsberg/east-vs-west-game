@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import React from 'react';
 
 // The menu's building blocks: one kind of panel, one kind of choice, one kind of

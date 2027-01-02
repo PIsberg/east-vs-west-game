@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#The flags]]
 import * as THREE from 'three';
 import { Team } from '../types';
 import { AIR } from './Forest';

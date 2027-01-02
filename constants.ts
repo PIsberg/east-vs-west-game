@@ -1,3 +1,4 @@
+// @lat: [[lat.md/units#Units#Adding a unit type]]
 import { UnitType, Team, type Projectile } from './types';
 
 export const CANVAS_WIDTH = 800;
@@ -79,6 +80,7 @@ export const RUBBLE_HP = 140;
 // projectile path. Tesla, flamethrower, medic and anti-air have bespoke fire
 // blocks — give them hp/speed rows only, or extend their blocks first.
 export interface FactionStatMods { hp?: number; damage?: number; reload?: number; speed?: number }
+// @lat: [[lat.md/units#Units#Faction asymmetry]]
 export const FACTION_MODS: Record<Team, Partial<Record<UnitType, FactionStatMods>>> = {
   // West: high-tech and mobility — precision optics, better drivetrains
   [Team.WEST]: {
@@ -707,6 +709,7 @@ export interface FireFx {
   alt?: number;         // and how high that is
 }
 
+// @lat: [[lat.md/combat#Combat#Firing signatures]]
 export const FIRE_FX: Partial<Record<UnitType, FireFx>> = {
   // It lets go of a bomb: no muzzle, no brass
   [UnitType.DRONE]:     { flash: 0, smoke: 0, dust: 0, brass: 0, sparks: 0, shake: 0, recoil: 0, alt: 25 },
@@ -961,6 +964,7 @@ export const isMechanical = (t: UnitType): boolean =>
 // anywhere. Speeds in UNIT_CONFIG are tuned within the class, not against it.
 export type MoveClass = 'foot' | 'wheeled' | 'tracked';
 
+// @lat: [[lat.md/movement#Movement model#Locomotion classes]]
 export const MOVE_CLASS: Partial<Record<UnitType, MoveClass>> = {
   [UnitType.TANK]: 'tracked',
   [UnitType.MAMMOTH]: 'tracked',
@@ -1019,6 +1023,7 @@ export const ICE_CROSS_MULT = 0.8;
 export const LAVA_BURN = 0.012;
 export const LAVA_DRAG = 0.15;
 
+// @lat: [[lat.md/game-loop#Game loop#The tick loop]]
 // ── Game tempo ───────────────────────────────────────────────────────────────
 // Uniform sim-rate multiplier: the loop runs this many ticks per rAF frame
 // (fractional ticks carry over between frames). Everything — movement, reload,

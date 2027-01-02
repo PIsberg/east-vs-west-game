@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Hills]]
 import { MapType, type TerrainObject } from '../types';
 import { railX, type Rail } from '../goldTrain';
 

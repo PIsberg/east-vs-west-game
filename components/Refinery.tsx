@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Landmarks up close]]
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Particle } from '../types';

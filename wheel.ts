@@ -1,3 +1,4 @@
+// @lat: [[lat.md/units#Units#Driving a unit by hand]]
 // Taking the wheel: the one unit a side drives by hand. Pure data in, data out.
 // The engine keeps a Helm per side as sim state and moves and fires that unit
 // from it; the driver's seat (components/DriverSeat.tsx) only sends commands.

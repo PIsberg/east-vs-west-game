@@ -1,18 +1,19 @@
-Concept map for East vs West 3D, managed by
-[lat.md](https://www.npmjs.com/package/lat.md): source code is anchored to
-these definitions via `// @lat:` comments and `[[wiki-links]]`. Run `lat
-check` after touching tagged code to catch drift, `lat search` to find the
-relevant section. For the full narrative writeup see `CLAUDE.md` at the repo
-root — these files are the linked map, not a replacement for it.
+This directory holds what one has to know about each system of East vs West 3D and cannot see by
+reading its code. It is managed by [lat.md](https://www.npmjs.com/package/lat.md): `// @lat:`
+comments in the source point to the section a file belongs to, `[[wiki-links]]` join the sections,
+and CI runs the check that both still resolve. How to read and change it: `CLAUDE.md`.
 
-## Sections
-
-The concepts below each anchor to one or more symbols in source.
-
-- [[dual-state]] — the useRef/useState split (hot-path sim data vs. HUD state)
-- [[game-loop]] — the tick loop, GAME_TEMPO, the single projectile resolver
-- [[online-play]] — lockstep netcode: determinism, transport, scheduler, lobby
-- [[cpu-ai]] — the CPU commander: difficulty vs. personality
-- [[movement]] — locomotion classes, obstacle avoidance, the stuck watchdog
-- [[rendering]] — instanced particles/decals/overlays, GLB model handling
-- [[map-system]] — MapType, terrain generation, occupiable buildings, bunkers
+- [[dual-state]]: refs for the simulation, React state for the HUD
+- [[game-loop]]: the tick, the shop, how a match ends, match point, counter-offensives, weather, income, ranks, callouts
+- [[combat]]: the projectile resolver, whom a gun picks, grenades, air strikes and anti-air, firing signatures, smoke, fog of war
+- [[units]]: how to add a unit; engineer, riding, bunkers, gunboat, Mammoth, rockets, obstacles, abilities, upgrades, orders, driving
+- [[movement]]: locomotion classes, obstacle avoidance, cover, the stuck watchdog, the spatial hash
+- [[cpu-ai]]: what the computer buys, difficulty, personality, assaults
+- [[battle-systems]]: gold train, forces of nature, fire, landmarks, depots, Capture the Flag, bosses, War Cards, wrecks, wear
+- [[modes]]: Special Operations, Endless, Long March, Daily, Boot Camp, challenges, Grand Campaign, service record
+- [[online-play]]: determinism, transport, lockstep, lobby, desync
+- [[map-system]]: coordinates, terrain generation, houses one can hold, ice, lava, chasm
+- [[interface]]: HUD, buy panel, phones, clicks, minimap, camera, radio, sound
+- [[rendering]]: instancing, fire, tone curve, drawing on demand, baking, memoization, shadows, lights
+- [[unit-models]]: team paint, the soldier, his clips, machines, aircraft, paratroopers
+- [[scenery]]: relief, hills, country, trees, grass, river, bridges, houses, rocks, craters, flags, railway, headquarters, landmarks, weather

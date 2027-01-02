@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#Adverts]]
 // CrazyGames HTML5 SDK v3 integration (ads + gameplay lifecycle).
 // Docs: https://docs.crazygames.com/sdk/
 //

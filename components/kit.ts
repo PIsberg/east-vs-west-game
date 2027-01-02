@@ -1,3 +1,4 @@
+// @lat: [[lat.md/rendering#Rendering performance#Baked scenery]]
 import { mergeBufferGeometries } from 'three-stdlib';
 import * as THREE from 'three';
 

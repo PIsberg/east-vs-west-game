@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#The buy panel]]
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Team, UnitType } from '../types';

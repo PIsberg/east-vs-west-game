@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Grand Campaign]]
 import { MapType, Team, UnitType } from './types';
 import type { CpuPersonaId } from './components/GameCanvas';
 

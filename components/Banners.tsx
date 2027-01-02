@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#Capture the Flag]]
 import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';

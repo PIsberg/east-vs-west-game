@@ -1,3 +1,4 @@
+// @lat: [[lat.md/game-loop#Game loop#Counter-offensives]]
 import { UnitType } from './types';
 
 // Two rules that keep a battle open to the end. Pure data in, data out, like

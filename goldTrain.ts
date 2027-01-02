@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#The gold train]]
 import { Team } from './types';
 
 // The Gold Train: every minute or so a train runs down the front with three

@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#The Long March]]
 import React, { useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { MapType, Team } from '../types';

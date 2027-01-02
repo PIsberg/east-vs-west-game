@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import React, { useEffect, useRef } from 'react';
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; shell: boolean }

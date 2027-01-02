@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Headquarters]]
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';

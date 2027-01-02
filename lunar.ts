@@ -1,3 +1,4 @@
+// @lat: [[lat.md/map-system#Map system#The chasm on the Moon]]
 import { MapType, UnitType, type TerrainObject } from './types';
 
 // The Moon: a battlefield with a sixth of the weight and none of the air. What

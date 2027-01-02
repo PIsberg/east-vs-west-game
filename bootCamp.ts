@@ -1,3 +1,4 @@
+// @lat: [[lat.md/modes#Modes#Boot Camp]]
 import { Team, UnitType, type Stance, type Unit } from './types';
 
 // Boot Camp: eight orders on a real battlefield with nobody commanding the other

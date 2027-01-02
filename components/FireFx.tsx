@@ -1,3 +1,4 @@
+// @lat: [[lat.md/rendering#Rendering performance#Fire]]
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';

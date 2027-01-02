@@ -310,6 +310,7 @@ export type CamApi = {
   panTo: (x: number) => void;
 };
 
+// @lat: [[lat.md/interface#Interface#Minimap]]
 const MiniMap: React.FC<{
   unitsRef: React.MutableRefObject<Unit[]>;
   terrainRef: React.MutableRefObject<TerrainObject[]>;
@@ -668,6 +669,7 @@ interface GameCanvasProps {
   clearCardQueue?: () => void;
 }
 
+// @lat: [[lat.md/game-loop#Game loop#Weather]]
 // One weather table per map — the climate has to make sense: Winter snows
 // instead of raining, the Desert never sees snow (rain is rare, and fog reads
 // as dust haze). Used by BOTH roll sites (initial forecast + in-game re-roll)
@@ -851,6 +853,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const railRef = useRef<Rail | null>(null);
   // The river nobody fords, lava or a chasm, segment by segment (one every 20 px from y -400, as addChannel lays them)
   const gulfRef = useRef<TerrainObject[]>([]);
+  // @lat: [[lat.md/map-system#Map system#The lava river]]
+  // @lat: [[lat.md/map-system#Map system#The chasm on the Moon]]
   const inGulf = (x: number, y: number) => {
     const s = gulfRef.current[Math.round((y + 400) / 20)];
     return !!s && Math.abs(s.x - x) < s.width! / 2 && !terrainRef.current.some(b => b.type === 'bridge' && b.state !== 'broken' &&
@@ -928,6 +932,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // The one visibility question everything asks. With fog off it's always yes.
   const fogVisibleTo = (team: Team, x: number, y: number): boolean =>
     !fogOnRef.current || fogCellState(team, x, y) === 2;
+  // @lat: [[lat.md/combat#Combat#Fog of war]]
   // What the human viewer may see — the single choke point feeding BOTH the
   // React snapshot (HUD/minimap) and the 3D scene, so nothing leaks around it.
   const fogFilterUnits = (): Unit[] => {
@@ -944,6 +949,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Colorblind flag for tick-side FX colors (the tick reads refs, not props)
   const cbRef = useRef(cb);
   cbRef.current = cb;
+  // @lat: [[lat.md/game-loop#Game loop#Events and callouts]]
   const pushEvent = (kind: GameEvent['kind'], text: string, team?: Team) => {
     eventsRef.current = [...eventsRef.current.slice(-7), { id: generateId(), time: Date.now(), kind, text, team }];
   };
@@ -1007,6 +1013,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Pre-rolled upcoming weather so the HUD can warn the player ahead of time
   const nextWeatherRef = useRef<'clear' | 'rain' | 'snow' | 'fog' | 'storm'>(rollNextWeather(mapType, mulberry32(deriveSeed(simSeedRef.current, DOMAIN_WEATHER0))()));
   const CAPTURE_TICKS = 300; // ~5s of uncontested presence to flip
+  // @lat: [[lat.md/game-loop#Game loop#Capture points and income]]
   const captureRef = useRef<CapturePoint>({
     x: CANVAS_WIDTH / 2,
     y: HORIZON_Y + (CANVAS_HEIGHT - HORIZON_Y) / 2,
@@ -1060,6 +1067,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Each side's hero: the single unit with the most kills this match, kept
   // after it dies so the victory screen can name the fallen.
   type Hero = { id: string, type: UnitType, kills: number, veterancy: number, alive: boolean };
+  // @lat: [[lat.md/game-loop#Game loop#Veterancy and heroes]]
   const heroRef = useRef<Record<Team, Hero | null>>({ [Team.WEST]: null, [Team.EAST]: null });
   // Balance telemetry: per-team, per-unit-type counters (kills, value of kills, losses, spawns)
   const typeStatsRef = useRef<Record<Team, { kills: Record<string, number>, killValue: Record<string, number>, lost: Record<string, number>, spawned: Record<string, number> }>>({
@@ -1080,6 +1088,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // The Long March: whoever crossed the far edge has gone ahead, and is there again in the next battle
   const aheadRef = useRef<Veteran[]>([]);
   /** Everybody of the West's who can march on when the battle is over */
+  // @lat: [[lat.md/modes#Modes#The Long March]]
   const column = (): Veteran[] => {
     const here = unitsRef.current.filter(u => u.team === Team.WEST && u.health > 0 && !u.colossus);
     const housed = terrainRef.current.flatMap(b => b.occupant === Team.WEST ? b.garrisonUnits ?? [] : []);
@@ -1101,6 +1110,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // Double-click detection for own-unit selection (expand to all of a type)
   const lastUnitClickRef = useRef<{ id: string, time: number }>({ id: '', time: 0 });
 
+  // @lat: [[lat.md/units#Units#Driving a unit by hand]]
   // Taking the wheel (wheel.ts). helmRef is sim state; markRef (who the crosshair
   // is on) and hitsRef (hit markers) are only drawn.
   const helmRef = useRef<Record<Team, Helm>>({ [Team.WEST]: newHelm(), [Team.EAST]: newHelm() });
@@ -1135,6 +1145,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   // ten pixels in the opening view: whoever clicks right beside him means him,
   // not the grass. A strike still goes where it is aimed.
   const pressRef = useRef({ x: 0, y: 0, slack: 16 });
+  // @lat: [[lat.md/interface#Interface#Selecting and clicking]]
   const handleCanvasClickGuarded = useCallback((x: number, y: number) => {
     if (swallowClickRef.current) { swallowClickRef.current = false; return; }
     const { x: px, y: py, slack } = pressRef.current;
@@ -1198,6 +1209,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
   }, [cpuTeams, cpuDifficulty, cpuPersona]);
   useEffect(() => { speedRef.current = { paused, speed: gameSpeed }; }, [paused, gameSpeed]);
+  // @lat: [[lat.md/game-loop#Game loop#Behind the menu]]
   const heldRef = useRef(!!held);
   const heldFramesRef = useRef(0);
   useEffect(() => {
@@ -1889,6 +1901,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const incomeLevelRef = useRef({ [Team.WEST]: 0, [Team.EAST]: 0 });
   // What each side has made of its kinds of unit (upgrades.ts). Replaced, never changed: the HUD gets it as it is
   const upgradesRef = useRef<Levels>({ [Team.WEST]: {}, [Team.EAST]: {} });
+  // @lat: [[lat.md/units#Units#Upgrades]]
   const gainOf = (team: Team, type: UnitType) => gainAt(type, upgradesRef.current[team][type]);
   const rallyRef = useRef<Record<Team, RallyState>>({
     [Team.WEST]: { until: 0, readyAt: 0 },
@@ -2240,6 +2253,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     soundService.playCardSound(false);
   };
   const armyOf = (team: Team) => unitsRef.current.filter(u => u.team === team && u.health > 0).map(u => u.type);
+  // @lat: [[lat.md/battle-systems#Battle systems#War Cards#Hard choices]]
   // The hard choice: three bad ones, for both sides at once
   const dealHardChoice = () => {
     const n = woeStageRef.current++, now = tickCountRef.current;
@@ -2252,6 +2266,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     soundService.playWoeSound();
   };
+  // @lat: [[lat.md/battle-systems#Battle systems#War Cards]]
   // The War Cards part of a tick: open a deal that has come due, let computer
   // sides choose, run the legends that repeat.
   const tickCards = () => {
@@ -2678,6 +2693,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     helm.id = null; helm.fire = false;
     markRef.current[team] = null;
   };
+  // @lat: [[lat.md/battle-systems#Battle systems#Depots]]
   // The depot the next purchase arrives at, or null: it starts at home. unload() takes the load
   const roadTo = (team: Team, type: UnitType, lane?: SpawnLane): Depot | null => {
     if (!depotsOnRef.current || (DEPOTS_FOR && team !== DEPOTS_FOR) || !travels(type, cardModsRef.current[team].quarter)) return null;
@@ -2691,6 +2707,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     for (let k = 0; k < 5; k++) particlesRef.current.push({ id: generateId(), position: { x: d.gx + (Math.random() - 0.5) * 26, y: d.gy + (Math.random() - 0.5) * 18 }, velocity: { x: (Math.random() - 0.5) * 0.7, y: (Math.random() - 0.5) * 0.4 }, drag: 0.93, life: 26 + Math.random() * 16, color: '#b8a58a', size: 4 + Math.random() * 4, alt: 2, altVel: 0.3 });
   };
 
+  // @lat: [[lat.md/game-loop#Game loop#From order to unit]]
   const execInput = (cmd: SimCommand) => {
     switch (cmd.kind) {
       case 'spawn': {
@@ -2924,6 +2941,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const f = new Float64Array(1);
     checksumBufRef.current = { f, u: new Uint32Array(f.buffer) };
   }
+  // @lat: [[lat.md/online-play#Online multiplayer (lockstep netcode)#Verification]]
   const simChecksum = (): number => {
     const { f, u } = checksumBufRef.current!;
     let h = 0x811c9dc5 >>> 0;
@@ -3068,6 +3086,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // A tree catches fire. Whoever hid behind it had better not, and what it does
     // from then on is in the terrain pass (wildfire.ts)
     const flammable = airFor(mapType);
+    // @lat: [[lat.md/battle-systems#Battle systems#Chain reactions]]
     const ignite = (t: TerrainObject) => {
       if (!flammable || (t.type !== 'tree' && t.type !== 'bush') || t.state === 'burning' || t.state === 'burnt' || t.state === 'broken') return;
       t.state = 'burning';
@@ -3134,6 +3153,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       for (const t of terrainRef.current) if (Math.hypot(t.x - x, t.y - y) < bang.r) ignite(t);
     };
 
+    // @lat: [[lat.md/battle-systems#Battle systems#Props and wrecks]]
     const breakProp = (p: TerrainObject) => {
       if (p.state === 'broken') return;
       p.state = 'broken';
@@ -3203,6 +3223,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         color: weld ? '#fef08a' : '#c39a62', size: weld ? 0.26 + Math.random() * 0.3 : 0.5 + Math.random() * 0.5, alt: weld ? 6 : 3, altVel: 0.35 + Math.random() * 0.6, fall: 0.055,
       });
     };
+    // @lat: [[lat.md/combat#Combat#Firing signatures]]
     const fireFx = (unit: Unit, angle: number) => {
       const fx = getFireFx(unit.type);
       pointGun(unit, angle);
@@ -3283,7 +3304,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const lowGravity = airless(mapType), sky = lowGravity ? 'clear' : weatherRef.current;
     const shades = forceRef.current?.kind === 'flare' ? shadesOf(terrainRef.current) : [];
     const lobReach = (t: UnitType) => lowGravity && INDIRECT.has(t) ? LOB.range : 1;
-    // @lat: [[lat.md/game-loop#Game loop#Capture the Flag]]
+    // @lat: [[lat.md/battle-systems#Battle systems#Capture the Flag]]
     // ── Capture the Flag (ctf.ts) ────────────────────────────────────────────
     const handsFree = (u: Unit) => !u.boarded && !u.leap && u.falling === undefined && !(u.type === UnitType.AIRBORNE && simNow() - (u.spawnTime || 0) < 3000);
     const tendBanners = () => {
@@ -3391,6 +3412,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     };
 
+    // @lat: [[lat.md/map-system#Map system#Occupiable buildings]]
     // Chip HP off a manned building and kick dust/debris off the wall. Collapse
     // itself is resolved in the building pass once health reaches 0.
     const damageBuilding = (b: TerrainObject, dmg: number, hx: number, hy: number) => {
@@ -3562,6 +3584,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       });
     };
+    // @lat: [[lat.md/units#Units#Tank obstacles]]
     const wearDown = (o: TerrainObject, by: number) => { o.health = (o.health ?? OBSTACLES.health) - by; if (o.health <= 0) breakProp(o); };
     // ── Obstacle avoidance ────────────────────────────────────────────────
     // The old behaviour pushed a unit radially away from whatever it touched,
@@ -3717,6 +3740,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       else if (unit.type === UnitType.DRONE) soundService.playDroneZip(unit.position.x);
       else soundService.playRifleShot(unit.position.x);
     };
+    // @lat: [[lat.md/units#Units#The rocket launcher]]
     // The next one out of the rack: over everybody's head, down somewhere round the aim
     const sendRocket = (unit: Unit) => {
       const s = unit.salvo!, far = Math.hypot(s.x - unit.position.x, s.y - unit.position.y), off = (ROCKETS.wild + far * ROCKETS.stray) * Math.sqrt(srand()), turn = srand() * Math.PI * 2;
@@ -3740,6 +3764,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
       }
     };
+    // @lat: [[lat.md/combat#Combat#Grenades and thrown tracks]]
     // One grenade: over everybody's head, down where the man stood when it was thrown
     const throwGrenade = (man: Unit, x: number, y: number) => {
       const dist = Math.hypot(x - man.position.x, y - man.position.y), a = Math.atan2(y - man.position.y, x - man.position.x) + (srand() - 0.5) * 0.24;
@@ -3761,6 +3786,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       p.flightDist = dist; p.altFrom = from; p.altTo = to;
     };
     const heightOf = (u: Unit) => u.type === UnitType.ZEPPELIN ? ZEPPELIN_ALT : u.type === UnitType.AIRBORNE ? dropAltitude(simNow() - (u.spawnTime || 0), 0.5) : ALTITUDE[u.type] ?? 0;
+    // @lat: [[lat.md/combat#Combat#Air Command and anti-air]]
     // What there is to shoot at in the sky within `range`: aircraft, men under their
     // canopies, and the planes that bring strikes. LEAD those: a plane crosses at fly.speed
     // px/tick and rounds are stepped twice per tick, so aiming at where it IS guarantees a
@@ -3807,6 +3833,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     // point-blank range. Air units fly above the smoke and are unaffected.
     const inSmoke = (x: number, y: number) =>
       smokesRef.current.some(s => (x - s.x) ** 2 + (y - s.y) ** 2 < s.radius * s.radius);
+    // @lat: [[lat.md/combat#Combat#Smoke screens]]
     const smokeBlocked = (shooter: Unit, o: Unit) => {
       const d2 = (o.position.x - shooter.position.x) ** 2 + (o.position.y - shooter.position.y) ** 2;
       // Ghillie rule rides the smoke rule: a camouflaged sniper is invisible to
@@ -4283,7 +4310,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       cratesRef.current.splice(i, 1);
     }
 
-    // @lat: [[lat.md/game-loop#Game loop#The gold train]]
+    // @lat: [[lat.md/battle-systems#Battle systems#The gold train]]
     // ── The gold train (goldTrain.ts) ───────────────────────────────────────
     if (trainOnRef.current && railRef.current) {
       const rail = railRef.current;
@@ -4381,7 +4408,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
-    // @lat: [[lat.md/game-loop#Game loop#The forces of nature]]
+    // @lat: [[lat.md/battle-systems#Battle systems#The forces of nature]]
     // ── The forces of nature (forces.ts) ────────────────────────────────────
     // What they and the landmark do to people
     const outdoors = (u: Unit) => u.health > 0 && !u.boarded && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK &&
@@ -4536,7 +4563,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     }
 
-    // @lat: [[lat.md/game-loop#Game loop#The landmarks]]
+    // @lat: [[lat.md/battle-systems#Battle systems#The landmarks]]
     // ── The landmark (landmarks.ts): what its fall does, tick by tick ───────
     const lm = landmarkRef.current;
     if (lm?.away && tickCountRef.current - lm.away < 260 && tickCountRef.current % 3 === 0) puff(lm.x, lm.y, 7, ['#e7e5e4', '#a8a29e', '#fdba74', '#78716c'], 4.6, 0.7, 13);
@@ -5178,7 +5205,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     };
 
-    // @lat: [[lat.md/game-loop#Game loop#The bosses]]
+    // @lat: [[lat.md/battle-systems#Battle systems#The bosses]]
     // ── The bosses (bosses.ts) ──────────────────────────────────────────────
     const isMark = (u: Unit) => u.health > 0 && !u.boarded && !buried(u) && u.type !== UnitType.NAPALM && u.type !== UnitType.MINE_PERSONAL && u.type !== UnitType.MINE_TANK;
     // The small guns look for work of their own
@@ -5516,6 +5543,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (terrainRef.current.some(r => r.type === 'river' && !r.frozen && !!r.width && Math.abs(r.y - at.y) <= 11 && Math.min(x, at.x) < r.x + r.width / 2 + 4 && Math.max(x, at.x) > r.x - r.width / 2 - 4)) return false;
       return !unitsRef.current.some(o => o.team === unit.team && o.id !== unit.id && !o.boarded && o.health > 0 && (Math.hypot((o.post ?? o.position).x - at.x, (o.post ?? o.position).y - at.y) < CRAFT.room));
     };
+    // @lat: [[lat.md/movement#Movement model#Fieldcraft]]
     // What a man on foot does about an enemy near him (fieldcraft.ts): the step he
     // takes this tick, or null when he goes on as ordered. He chooses on search
     // ticks and walks on every one of them; steering only when he chose left three
@@ -7176,7 +7204,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       breakThrough(unit);
     });
 
-    // @lat: [[lat.md/game-loop#Game loop#Special operations]]
+    // @lat: [[lat.md/modes#Modes#Special operations]]
     // ── Special operations (operations.ts) ──────────────────────────────────
     // The director looks a few times a second; what it answers is put on the field.
     if (opRef.current && !opRef.current.over && !gameOverRef.current && tickCountRef.current % LOOK_TICKS === 1) lookAtOp();
@@ -7470,6 +7498,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       particlesRef.current.push({ id: generateId(), position: { x: c.x, y: c.y }, life: 900, color: '#1c1917', size: 16, isGroundDecal: true });
     }
 
+    // @lat: [[lat.md/combat#Combat#The single projectile resolver]]
     // Projectiles Logic — the ONE place a round moves and resolves (backwards:
     // loop splices). Everything a shot obeys lives here: cover and foxholes, the
     // anti-air multipliers, blast falloff, craters, bridges.
@@ -8036,6 +8065,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     unitsRef.current = unitsRef.current.filter(u => u.health > 0 && !u.boarded);
 
+    // @lat: [[lat.md/cpu-ai#CPU opponent#What it buys]]
     // CPU AI — strategic commander for either side (or both, in spectator mode)
     for (const ME of cpuRef.current.teams) {
       const FOE = ME === Team.EAST ? Team.WEST : Team.EAST;

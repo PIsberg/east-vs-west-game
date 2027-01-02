@@ -170,6 +170,7 @@ const ShakeRig = ({ shake, children }: { shake?: React.MutableRefObject<number>,
 // the effects stay MOUNTED at weight 0 — swapping composer passes mid-battle
 // causes hitches.
 interface ShockFx { chroma: ChromaticAberrationEffect; grade: GradeEffect; hue: HueSaturationEffect; vig: VignetteEffect }
+// @lat: [[lat.md/rendering#Rendering performance#The grade and low effects]]
 // <EffectComposer> forces the renderer to NoToneMapping while it is mounted, and
 // nothing put a tone curve back: the high-FX path clipped every highlight at 1.0
 // and left the midtones where raw linear lighting put them, which is why the
@@ -201,6 +202,7 @@ const makeShockFx = (): ShockFx => ({
     hue: new HueSaturationEffect({ saturation: GRADE_SATURATION }),
     vig: new VignetteEffect({ offset: 0.32, darkness: GRADE_VIGNETTE }),
 });
+// @lat: [[lat.md/interface#Interface#Shell shock]]
 const ShockDriver = ({ shock, fx }: { shock?: React.MutableRefObject<number>, fx: ShockFx }) => {
     useFrame(({ invalidate }) => {
         const s = shock?.current || 0;
@@ -408,6 +410,7 @@ Object.values(MODEL_URL).forEach(u => useGLTF.preload(u));
 
 const TEAM_TINT_WEST = '#4a93ff';
 const TEAM_TINT_EAST = '#ff5a4d';
+// @lat: [[lat.md/interface#Interface#Colorblind assist]]
 // Colorblind-assist: East's identity color becomes amber. Set synchronously in
 // the GameScene body before children render; the Canvas remounts on toggle so
 // every tinted clone and flag re-evaluates.
@@ -476,6 +479,7 @@ const restBones = (o: THREE.Object3D): boolean => {
     return holds;
 };
 
+// @lat: [[lat.md/unit-models#Unit models#The soldier file]]
 function useTintedClone(url: string, rules: TintRule[], template?: THREE.Object3D) {
     const { scene } = useGLTF(url);
     const src = template ?? scene;
@@ -645,6 +649,7 @@ const TMP_FACE = new THREE.Quaternion();
 const climb = (u: Unit, way: number) => { const { x, y } = u.position, dx = Math.cos(way) * 5, dy = Math.sin(way) * 5; return (RELIEF.swell(x + dx, y + dy) - RELIEF.swell(x - dx, y - dy)) / 10; };
 const ACROSS = new THREE.Vector3(0, 0, 1);
 /** Turns `hull` to the unit's heading, seated on the slope, and returns the gun's angle against the hull. */
+// @lat: [[lat.md/unit-models#Unit models#Facing and animation]]
 const useBearing = (unit: Unit, hull: React.RefObject<THREE.Group>): { current: number } => {
     const gunYaw = useRef(0);
     const at = useRef<{ hull: number, gun: number, lean: number } | null>(null);
@@ -703,6 +708,7 @@ const MUZZLE_ALT = new Map<string, number>(), MUZZLE_OUT = new Map<string, numbe
 // A sniper gone to ground among the trees: what is left of his side's colour
 const HIDDEN_PAINT = 0.22;
 const REST_MS = 2600;     // stood this long with nothing to do, he takes a knee
+// @lat: [[lat.md/unit-models#Unit models#Troopers]]
 const Trooper = ({ unit, role, flash = 1, flashColor }: { unit: Unit, role: Role, flash?: number, flashColor?: string }) => {
     const scale = TROOPER_SCALE(unit.type);
     const { scene, animations } = useGLTF(MODEL_URL.soldier);
@@ -904,6 +910,7 @@ const SWING: Partial<Record<UnitType, number>> = { [UnitType.HELICOPTER]: 2.6, [
 // Where they are drawn meanwhile: STRAYS.
 const STRAYS = new Map<string, { x: number; y: number }>();
 const EIGHT: Partial<Record<UnitType, { r: number; dive: number; rate: number }>> = { [UnitType.FIGHTER]: { r: 34, dive: 11, rate: 3.4 }, [UnitType.DRONE]: { r: 5, dive: 2, rate: 1.5 } };
+// @lat: [[lat.md/unit-models#Unit models#Aircraft and mines]]
 const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode }) => {
     const ref = useRef<THREE.Group>(null!), eight = EIGHT[unit.type];
     const f = useRef({ yaw: NaN, now: SIM_NOW, x: unit.position.x, y: unit.position.y, vx: 0, vy: 0, stay: 0, t: 0, along: 0, ox: 0, oy: 0, dip: 0, pitch: 0 }).current;
@@ -939,6 +946,7 @@ const Airframe = ({ unit, children }: { unit: Unit, children: React.ReactNode })
     });
     return <group ref={ref}>{children}</group>;
 };
+// @lat: [[lat.md/unit-models#Unit models#Machines]]
 const MachineModel = ({ unit, design, gunYaw, scale = 1 }: { unit: Unit, design: Design, gunYaw: { current: number }, scale?: number }) => {
     const grade = unit.grade ?? 0, m = useMemo(() => assemble(planOf(design, unit.team === Team.WEST ? 'W' : 'E', grade), tintedMaterial(STEEL, STEEL_COAT(unit.team), true), DEPTH.skinned), [design, unit.team, grade]);
     useMemo(() => (m.bones.Rotor ?? (m.bones.Prop0 && m.bones.Body))?.add(rotorDisc(unit.type, unit.team === Team.WEST ? 'W' : 'E')), [m]);
@@ -1050,6 +1058,7 @@ const CALM = new Set<UnitType>([
     UnitType.TANK, UnitType.MAMMOTH, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER, UnitType.JEEP, UnitType.TRANSPORT, UnitType.APC, UnitType.ANTI_AIR, UnitType.TESLA, UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER, UnitType.DRONE, UnitType.MINE_PERSONAL, UnitType.MINE_TANK,
 ]);
 let restless = 0;
+// @lat: [[lat.md/rendering#Rendering performance#A unit's body]]
 // Everything UnitBody and the models in it read off a calm unit while rendering,
 // in one string: while it stays the same, React has nothing to do but move the
 // unit. Where he looks and points, his clip and his flash run in useFrame.
@@ -1669,6 +1678,7 @@ const isTrap = (u: Unit) => u.type === UnitType.MINE_PERSONAL || u.type === Unit
 // unit's field position to the screen.
 export type Marquee = { x1: number, y1: number, x2: number, y2: number } | null;
 
+// @lat: [[lat.md/interface#Interface#Selecting and clicking]]
 const BoxSelect = ({ units, selectTeam, disabled, onBoxSelect, onMarquee, onDragStart }: {
     units: Unit[],
     selectTeam?: Team | null,
@@ -2243,6 +2253,7 @@ const Seated = (props: TerrainItemProps) => {
     );
 };
 
+// @lat: [[lat.md/rendering#Rendering performance#Memoized parts and lights]]
 // Terrain only changes on state/health transitions — memoize aggressively.
 // Fire is <Flame> anchors animated on the GPU, so what burns does not opt out.
 const TerrainItem = React.memo(TerrainItemInner, (prev, next) =>
@@ -2604,6 +2615,7 @@ const homeDistance = (aspect: number): number => {
     return Math.min(1250, need);
 };
 
+// @lat: [[lat.md/interface#Interface#The camera]]
 // Applies the framing on mount and again when the window changes shape, unless
 // the player has moved the camera since.
 const HomeFrame = ({ controls }: { controls: React.MutableRefObject<any> }) => {
@@ -2756,6 +2768,7 @@ const ChaseCam = ({ chase, units, terrain, controls }: { chase: React.MutableRef
     );
 };
 
+// @lat: [[lat.md/rendering#Rendering performance#Drawn on demand]]
 // The picture is drawn on demand: once for every time the scene is rendered, which
 // the tick does while the battle runs, and whenever the camera moves (OrbitControls
 // asks for its own frames). Behind the menu, on pause and under the end screen
@@ -2780,6 +2793,7 @@ const steadyClock = (clock: THREE.Clock) => {
     };
 };
 
+// @lat: [[lat.md/rendering#Rendering performance#The renderer]]
 export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, windRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;

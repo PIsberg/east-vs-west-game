@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Landmarks up close]]
 import { HORIZON_Y } from '../constants';
 import type { Channel } from './channels';
 import { railX, type Rail } from '../goldTrain';

@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#App and the HUD]]
 import './src-tailwind.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';

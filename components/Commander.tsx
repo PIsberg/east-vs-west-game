@@ -1,3 +1,4 @@
+// @lat: [[lat.md/interface#Interface#Commanders on the radio]]
 import React, { useEffect, useRef, useState } from 'react';
 import { Team, type GameState } from '../types';
 import { COMMANDERS, LINE_MS, listen, newRadio, verdict, type CommanderId, type Mood } from '../commanders';

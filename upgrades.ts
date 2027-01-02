@@ -1,3 +1,4 @@
+// @lat: [[lat.md/units#Units#Upgrades]]
 import { Team, UnitType } from './types';
 import { UNIT_CONFIG } from './constants';
 

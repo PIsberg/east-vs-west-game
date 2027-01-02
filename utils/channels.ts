@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#The river]]
 import type { TerrainObject } from '../types';
 
 // ── Channels ────────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+// @lat: [[lat.md/scenery#Scenery#Sky, light and rain]]
 import React, { useEffect, useMemo, useRef } from 'react';
 import { extend, useFrame, useThree } from '@react-three/fiber';
 import { shaderMaterial } from '@react-three/drei';

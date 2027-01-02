@@ -1,3 +1,4 @@
+// @lat: [[lat.md/battle-systems#Battle systems#Depots]]
 // Depots: a flag you hold is where your next men arrive. Supplies come up to it
 // one load at a time, fewer the further it is from home, none while the enemy
 // stands beside it or holds a flag behind it, and what lies there goes up when it

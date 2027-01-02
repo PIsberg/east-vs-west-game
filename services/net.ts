@@ -1,3 +1,4 @@
+// @lat: [[lat.md/online-play#Online multiplayer (lockstep netcode)#Transport]]
 // Online 1v1 transport layer (plan.md §3).
 //
 // One tiny interface, two implementations:
