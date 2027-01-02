@@ -78,6 +78,7 @@
  * the archipelago's coast: no hole in the land, straits that open into the sea, surf where the beach is (smoke83),
  * an online battle at the pace of a local one, on fast and slow machines (smoke84),
  * a railway with crossings whose bars say what the rules do, an engine that burns, and a line that is mended after a derailment (smoke85),
+ * headquarters that lose stones where the enemy came through, with guards and doors (smoke86),
  * the Mammoth: two guns in turn, and a launcher that minds the sky meanwhile (smoke87),
  * the rocket launcher: six rockets one sees fly, a rack one can count, and nothing up close (smoke88),
  * tank obstacles: round a row, through a wall, and nobody but the enemy's vehicles held (smoke89),

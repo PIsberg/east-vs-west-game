@@ -31,7 +31,7 @@ import { Baked, SceneryLayer, settle } from './Scenery';
 import { DEPTH } from './kit';
 import { Derailment, GoldHeap, Railway, Train, TrainWreck } from './Railway';
 import { Crossings } from './Crossings';
-import { Headquarters } from './Headquarters';
+import { Headquarters, type Guard, type Seen } from './Headquarters';
 import { Wildlife } from './Wildlife';
 import { Atmosphere, Clouds, Precipitation, SkyDome, type WeatherKind } from './Weather';
 import { railX, type GoldTrain } from '../goldTrain';
@@ -75,7 +75,7 @@ interface GameSceneProps {
     throes?: Throes[]; // bosses on their way down (bosses.ts)
     smokes?: SmokeZone[];
     selectedIds?: string[];
-    hq?: { west: number, east: number }; // how far each headquarters is gone, 0..4 (Headquarters.tsx)
+    hq?: { west: number, east: number, share: [number, number] }; // how far each headquarters is gone, 0..4, and what share of a win the enemy of the West and of the East has (Headquarters.tsx)
     finale?: Team | null; // the battle is over: watch this side's headquarters go up
     chase?: React.MutableRefObject<Chase | null>; // somebody is driving a unit: the camera rides along (wheel.ts)
     // Imperative camera controls for the on-screen zoom/scroll buttons
@@ -845,6 +845,19 @@ const Strongpoints = (props: { terrain: TerrainObject[], units: Unit[], particle
         return m;
     };
     return <Houses {...props} ground={groundAt} men={{ W: man(Team.WEST), E: man(Team.EAST) }} scale={SOLDIER_SCALE} flash={{ geometry: GEO_FLASH_LIGHT, material: flashMaterial('orange') }} paint={t => t === Team.WEST ? '#3b82f6' : eastColor('#ef4444')} />;
+};
+
+// Those who stand guard at a headquarters as well, all of them this time, at ease and with the gun up
+const GUARDS = new Map<string, Guard>();
+const Bases = ({ hq, mapType, cb, seen }: { hq?: { west: number, east: number, share: [number, number] }, mapType: MapType, cb: boolean, seen: React.MutableRefObject<Seen> }) => {
+    const { scene, animations } = useGLTF(MODEL_URL.soldier);
+    const guard = (team: Team): Guard => {
+        const side = team === Team.WEST ? 'W' : 'E', key = side + GROUND + teamTint(team);
+        let g = GUARDS.get(key);
+        if (!g) { const t = trooper(scene, animations, 'rifleman', side, GROUND); GUARDS.set(key, g = { geometry: { calm: statueOf(t, 'Stand', -9), ready: statueOf(t, 'Fire', -9) }, material: tintedMaterial(UNIFORM, { materials: ['*'], color: teamTint(team), strength: 0.8, rim: 0.7, camo: 7 }, false) }); }
+        return g;
+    };
+    return <>{([Team.WEST, Team.EAST] as const).map((t, i) => <Headquarters key={t + mapType} team={t} stage={(i ? hq?.east : hq?.west) ?? 0} share={Math.round((hq?.share[i] ?? 0) * 100) / 100} mapType={mapType} cb={cb} seen={seen} guard={guard(t)} scale={SOLDIER_SCALE} ground={groundAt} />)}</>;
 };
 
 const TMP_AHEAD = new THREE.Vector3();
@@ -2770,6 +2783,7 @@ const steadyClock = (clock: THREE.Clock) => {
 export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, particles, terrain, flyovers, missiles, lasers, crates, trainRef, windRef, forceRef, lmRef, onLandmark, tickRef, throes, smokes, onCanvasClick, selectTeam, onBoxSelect, onMarquee, onDragStart, targetingInfo, weather, fx = 'high', cb = false, mapType, shake, shock, fogGrid, capture, flanks, mines, flagGrid, depots, banners, onUnitClick, focusIds, selectedIds, onCameraApi, chase, hq, finale, simNow }) => {
     // Must be set before children render — teamTint/eastColor read it
     CB_MODE = cb;
+    const seen = useRef<Seen>({ units, particles }); seen.current.units = units; seen.current.particles = particles;
     AIRLESS = airless(mapType);
     GROUND = GROUND_OF[mapType];
     setPlainLand(fx === 'low');
@@ -2921,8 +2935,7 @@ export const GameScene: React.FC<GameSceneProps> = ({ units, projectiles, partic
                     {stateOfBanner(b) !== 'home' && <FlagMark x={b.x} y={b.y} color={teamTint(b.team)} />}
                 </React.Fragment>)}
 
-                <Headquarters team={Team.WEST} stage={hq?.west ?? 0} mapType={mapType} cb={!!cb} />
-                <Headquarters team={Team.EAST} stage={hq?.east ?? 0} mapType={mapType} cb={!!cb} />
+                <Bases hq={hq} mapType={mapType} cb={!!cb} seen={seen} />
                 <Railway terrain={terrain} mapType={mapType} fx={fx} />
                 {trainRef && <Train trainRef={trainRef} />}
                 {trainRef && <Derailment key={`derail-${mapType}`} trainRef={trainRef} mapType={mapType} rail={RELIEF.rail} ground={groundAt} />}
