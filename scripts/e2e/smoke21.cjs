@@ -5,12 +5,13 @@
  *  - The shared rearm clock: if the spawnUnit veto stops firing, strike
  *    chains come back (and if it fires but still charges, players lose money
  *    for nothing — the veto path must return false BEFORE any charge).
- *  - AA interception: the lead calculation encodes the double-step projectile
- *    quirk (rounds advance twice per tick). If either the quirk or the lead
- *    math changes without the other, AA quietly reverts to decorative tracer
- *    fire — every round misses behind the plane and no test that merely
- *    "fires at flyovers" would notice. So the assertion here is END TO END:
- *    a real plane must actually fall out of a real sky.
+ *  - AA interception: a gun aims where the plane will be when its round gets
+ *    there. If the lead and the speed of a round part ways, every round misses
+ *    behind the plane (or before it), and no test that merely "fires at
+ *    flyovers" would notice. So the assertion here is END TO END: a real plane
+ *    must actually fall out of a real sky. And it takes two guns: a round hits
+ *    within 35 px, which forgives half the lead up to some 300 px. The one far
+ *    off does not forgive it.
  *
  * All probes run early in the match, before the CPUs' own strike logic can
  * lock the clocks we assert on.
@@ -23,8 +24,10 @@
  * assertion would flake. At speed 1 the cap can never bite.
  */
 const puppeteer = require('puppeteer-core');
-// Of 20. With the lead 14 or 15 of 15 come down, without it none (measured with one gun at y 280 and at 330).
+// Of 20, for each gun. With the right lead 18 or 19 come down at either distance. With half of it
+// (until January 2027) 19 at 245 px and none at 365; with no lead at all none at 245 either.
 const SKY_LIMIT = 12;
+const GUNS = { near: 300, far: 420 }; // their y; the planes cross at 55
 const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
 
 (async () => {
@@ -92,9 +95,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   const counted = locks.some((v, i) => i > 0 && v < locks[i - 1]);
 
   // 3. Interception: twenty strikes past one gun on a bare plain, nobody else on
-  //    the field, ticked through fastForward. The gun stands 245 off the line of
-  //    flight: nearer to it a plane flies into rounds aimed at where it is, and
-  //    three guns under it bring down 56 of 60 with no lead at all. It used to be
+  //    the field, ticked through fastForward, and the same for a second gun in the
+  //    lowest lane. The near one stands 245 off the line of flight: nearer to it a
+  //    plane flies into rounds aimed at where it is, and three guns under it bring
+  //    down 56 of 60 with no lead at all. The far one stands 365 off. It used to be
   //    three guns in the battle of the two computers, often dead before the plane
   //    came (red without a bug), or with planes enough for a lucky hit (green
   //    without the lead, 4 runs of 5).
@@ -110,28 +114,30 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   await plain.goto(BASE + '?seed=1', { waitUntil: 'load', timeout: 60000 });
   await (await plain.waitForFunction(() => [...document.querySelectorAll('button')].find(x => x.textContent.includes('DEPLOY FORCES')), { timeout: 60000 })).evaluate(x => x.click());
   await plain.waitForFunction(() => window.__ewDebug?.fastForward, { timeout: 60000 });
-  const sky = await plain.evaluate(async () => {
+  const past = y => plain.evaluate(async y => {
     const go = n => __ewDebug.fastForward(n);
     __ewDebug.flatten(); go(5);
+    const before = __ewDebug.fxStats.planesDown;
     let sent = 0;
     for (let k = 0; k < 20; k++) {
       __ewDebug.kill('WEST'); __ewDebug.kill('EAST'); go(3);
       __ewDebug.stance('WEST', 'hold');
-      __ewDebug.spawn('WEST', 'ANTI_AIR', 300, 300);
+      __ewDebug.spawn('WEST', 'ANTI_AIR', 300, y);
       go(60);
       for (let i = 0; i < 200; i++) { if (__ewDebug.spawn('EAST', 'AIRSTRIKE', 300, 260)) { sent++; break; } go(15); } // the rearm clock
       go(600); await new Promise(r => setTimeout(r, 5));
     }
     await new Promise(r => setTimeout(r, 400)); go(10); // the counters follow the clock on the wall
-    return { sent, down: __ewDebug.fxStats.planesDown };
-  });
+    return { sent, down: __ewDebug.fxStats.planesDown - before };
+  }, y);
+  const sky = { near: await past(GUNS.near), far: await past(GUNS.far) };
   await b.close();
 
   console.log(`sim rate              : ${Math.round(tickRate)} ticks/s (expect ~75 = 60 x tempo 1.25 at speed 1)`);
   console.log(`first strike accepted : ${cd.first}`);
   console.log(`second strike vetoed  : ${cd.second === false}`);
   console.log(`rearm ticks after use : ${locks.join(' -> ')} (must start >0 and fall at least once)`);
-  console.log(`planes shot down      : ${sky.down} of ${sky.sent}`);
+  for (const g in sky) console.log(`shot down, ${g.padEnd(4)} gun   : ${sky[g].down} of ${sky[g].sent}`);
 
   const fail = [];
   if (tickRate < 68 || tickRate > 83) fail.push(`sim rate ${Math.round(tickRate)} ticks/s outside 68-83 — GAME_TEMPO or its tick carry is off (60 = tempo lost entirely)`);
@@ -139,8 +145,10 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   if (cd.second !== false) fail.push('second strike accepted immediately — the shared rearm veto is dead');
   if (!(lock0 > 0)) fail.push('airOps ticks not set after a launch');
   if (!counted) fail.push('airOps ticks never counted down across 5 samples');
-  if (sky.sent < 20) fail.push(`only ${sky.sent} of 20 strikes took off`);
-  if (sky.down < SKY_LIMIT) fail.push(`${sky.down} of ${sky.sent} strikes shot down by a gun off their line of flight — interception/lead is not connecting`);
+  for (const g in sky) {
+    if (sky[g].sent < 20) fail.push(`only ${sky[g].sent} of 20 strikes took off past the ${g} gun`);
+    if (sky[g].down < SKY_LIMIT) fail.push(`${sky[g].down} of ${sky[g].sent} strikes shot down by the ${g} gun — interception/lead is not connecting`);
+  }
   if (errors.length) fail.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
 
   if (fail.length) { console.error('FAIL\n - ' + fail.join('\n - ')); process.exit(1); }

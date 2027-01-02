@@ -69,12 +69,14 @@ the gunboat water check); the CPU checks `airReady` before rolling strike tactic
 spawnUnit's return before deducting (it used to charge itself unconditionally). HUD:
 `GameState.airOpsReadyIn` (seconds) disables strike buttons with a countdown badge
 (`data-testid="airops-lock"`); `handleSpawnRequest` guards hotkeys. **AA interception is real
-counterplay**: ANTI_AIR leads flyovers (`skyMark`). The lead still counts two steps of a round a
-tick, from when there were two resolvers, so it aims half as far ahead as it should; the 35 px in
-which a round hits a plane hide that (smoke21 counts how many of twenty planes one gun off their
-line of flight brings down: 19 with this lead, 19 with the right one, none with no lead at all;
-issue #139), and a downed plane takes any unfired payload with it (event feed reports it; nukes get
-a special INTERCEPTED line). `__ewDebug.airOps/flyovers/lastEvents` expose it all.
+counterplay**: ANTI_AIR and the Mammoth's launcher lead flyovers (`skyMark`): they aim where the
+plane will be when the round gets there, at `roundSpeed(ANTI_AIR)` a tick. **The lead and the speed
+in `launch` have to agree.** A round hits a plane within 35 px, and that forgives half the lead up
+to some 300 px off its path: until January 2027 the lead counted two steps of a round a tick, from
+when there were two resolvers, and a gun 365 px off hit none of twenty planes, while one at 245 px
+hit 19. So smoke21 counts for a near gun and a far one. A downed plane takes any unfired payload
+with it (event feed reports it; nukes get a special INTERCEPTED line).
+`__ewDebug.airOps/flyovers/lastEvents` expose it all.
 
 ## Firing signatures
 
