@@ -42,17 +42,18 @@ const SHEET = [...src.match(/UNIT_SHEET = \[([\s\S]*?)\]/)[1].matchAll(/UnitType
       const [x, y] = type === 'GUNBOAT' ? [boat.x, boat.y] : [row ? 740 : 60, 300];
       const spots = type === 'SOLDIER' ? [[0, 0], [-9, -8], [-10, 9]] : [[0, 0]];
       for (const [dx, dy] of spots) __ewDebug.spawn(team, type, x + (row ? -dx : dx), y + dy);
-      if (type === 'BUNKER') __ewDebug.fastForward(900); // the concrete has to set
+      if (type === 'BUNKER' || type === 'OBSTACLE') __ewDebug.fastForward(900); // the concrete has to set
       await wait(2000); // he comes to a halt
-      const units = __ewDebug.unitList.filter(u => u.type === type && u.team === team).slice(-spots.length);
+      const laid = type === 'OBSTACLE'; // terrain, and one mesh for all of them: nothing else of it may stand on the field
+      const units = laid ? [] : __ewDebug.unitList.filter(u => u.type === type && u.team === team).slice(-spots.length);
       // By name, not by place: a drone is long gone from where the last snapshot had it
-      const groups = units.map(u => __ewScene.getObjectByName('hull:' + u.id)?.parent).filter(Boolean);
+      const groups = laid ? [__ewScene.getObjectByName('obstacles')] : units.map(u => __ewScene.getObjectByName('hull:' + u.id)?.parent).filter(Boolean);
       if (!groups.length) throw new Error('cannot find ' + team + ' ' + type);
       const homes = groups.map(o => o.parent);
       groups.forEach(o => stage.add(o));
-      const at = groups[0].position, far = 420;
+      const at = laid ? { x, y: 0, z: y } : groups[0].position, far = 420;
       // From the side for the tank: head on, its gun lies over the far track, blue on blue
-      const [ahead, up] = type === 'TANK' ? [0.2, 0.36] : type === 'SNIPER' ? [0.55, 0.62] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
+      const [ahead, up] = type === 'TANK' || type === 'MAMMOTH' ? [0.2, 0.36] : type === 'SNIPER' ? [0.55, 0.62] : [0.72, 0.52], dir = [(row ? -1 : 1) * ahead, up, 1.0];
       const labels = []; groups.forEach(q => q.traverse(o => { if (o.isSprite && o.visible) { o.visible = false; labels.push(o); } }));
       cam.clearViewOffset(); cam.fov = 22; cam.aspect = gl.domElement.width / gl.domElement.height; cam.near = 1; cam.far = 2000; cam.updateProjectionMatrix();
       cam.position.set(at.x + dir[0] * far, at.y + 8 + dir[1] * far, at.z + dir[2] * far); cam.lookAt(at.x, at.y + 8, at.z); cam.updateMatrixWorld(true);

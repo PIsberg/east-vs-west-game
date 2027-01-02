@@ -35,6 +35,8 @@
   .uc-east { --uc-lit: #f6e3dd; --uc-dim: #bd8a80; }
   .uc-cb { --uc-lit: #fbf1d6; --uc-dim: #c2a263; }
   .uc-special { box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.75), 0 2px 4px rgba(0, 0, 0, 0.45); }
+  .uc-upgrade { filter: saturate(0.55); box-shadow: inset 0 0 0 1px rgba(252, 211, 77, 0.45), 0 2px 4px rgba(0, 0, 0, 0.45); }
+  .uc-upgrade:hover:not(:disabled) { filter: none; }
   .uc-armed { box-shadow: inset 0 0 0 2px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.8); }
   .unit-card:not(:disabled):active { transform: scale(0.94); }
   @keyframes intel-in { 0% { opacity: 0; } 100% { opacity: 1; } }

@@ -73,6 +73,7 @@ export function peerMayIssue(cmd: SimCommand | null | undefined, team: string): 
   switch (cmd.kind) {
     case 'spawn': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type) && finitePoint(cmd.absolutePos) && oneOf(cmd.lane, [undefined, 'top', 'mid', 'bot']) && oneOf(cmd.front, [undefined, true, false]);
     case 'command': return cmd.cmd === 'rally' || cmd.cmd === 'income';
+    case 'upgrade': return typeof cmd.type === 'string' && Object.hasOwn(UNIT_CONFIG, cmd.type);
     case 'order': return Array.isArray(cmd.ids) && cmd.ids.every(id => typeof id === 'string')
       && oneOf(cmd.order, [undefined, null, ...STANCES]) && oneOf(cmd.ability, [undefined, 'overdrive', 'c4', 'sell', 'charge']);
     case 'stance': return oneOf(cmd.stance, STANCES);

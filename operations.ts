@@ -89,6 +89,7 @@ export interface Operation {
   lineMin?: number;                // down to this the column falls back and the battle is lost, the headquarters is not; 0 if left out
   cards?: WarCardId[];             // the West's, in play from the start
   army?: { type: UnitType; kills: number }[];
+  gear?: Partial<Record<UnitType, number>>; // what has been upgraded on the way (upgrades.ts)
   landmarks?: boolean;             // the map has its landmark (landmarks.ts)
   // It is yours to look after: their guns are on it, and yours cannot harm it. What the panel says about it
   guard?: { name: string; icon: string; text: string };

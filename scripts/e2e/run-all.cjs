@@ -77,6 +77,10 @@
  * hills with ledges one stands on, wheels that spin on the way up, stones that come down and a telescope for whoever holds the crown (smoke82),
  * the archipelago's coast: no hole in the land, straits that open into the sea, surf where the beach is (smoke83),
  * an online battle at the pace of a local one, on fast and slow machines (smoke84),
+ * the Mammoth: two guns in turn, and a launcher that minds the sky meanwhile (smoke87),
+ * the rocket launcher: six rockets one sees fly, a rack one can count, and nothing up close (smoke88),
+ * tank obstacles: round a row, through a wall, and nobody but the enemy's vehicles held (smoke89),
+ * upgrades: every step at its price, for those there and those to come, measured gun by gun (smoke90),
  * and the victory-screen battle timeline (timeline-test).
  *
  * Notes for writing new tests (hard-won):
@@ -111,11 +115,11 @@ let failed = 0;
 const run = t => new Promise(done => {
   const t0 = Date.now(), p = spawn(process.execPath, [path.join(dir, t + '.cjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', late = false;
-  const timer = setTimeout(() => { late = true; p.kill(); }, 900000);
+  const timer = setTimeout(() => { late = true; p.kill(); }, 1800000); // smoke81 and smoke82 take eleven minutes alone, and more beside another one
   for (const s of [p.stdout, p.stderr]) s.on('data', d => { out += d; });
   p.on('close', code => {
     clearTimeout(timer);
-    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (a quarter of an hour and no end)' : ''}`);
+    console.log(`${t.padEnd(16)} ${code === 0 ? 'PASS' : 'FAIL'}  ${Math.round((Date.now() - t0) / 1000)}s${late ? '  (half an hour and no end)' : ''}`);
     if (code !== 0) {
       failed++;
       // Edge's shutdown chatter would otherwise push the test's own message out

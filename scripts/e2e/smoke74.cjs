@@ -15,7 +15,9 @@ field({
     const out = {}, all = () => __ewScene.getObjectByName('bridges')?.userData.bridges ?? [];
     await until(() => all().length, 9000);
     out.drawn = [all().length, __ewDebug.bridges.filter(b => !b.natural).length];
-    let b = all()[0], skin = b.bits.filter(o => o.p.skin); const t = b.t, home = o => o.mode === 0, wood = async (dx, dz = 0) => { const p = await snap(t.x + dx, t.y + dz, 0, 2.5); return p.filter(c => c[0] > c[2] + 15).length / p.length; };
+    let b = all()[0], skin = b.bits.filter(o => o.p.skin); const t = b.t, home = o => o.mode === 0,
+      // How much wood there is across the middle, at most of five places: a single plank adrift says nothing
+      wood = async (dz = 0) => { const r = []; for (const dx of [-16, -8, 0, 8, 16]) { const p = await snap(t.x + dx, t.y + dz, 0, 2.5); r.push(p.filter(c => c[0] > c[2] + 15).length / p.length); } return r.sort((a, b) => a - b)[2]; };
     for (const o of all()) if (o !== b) o.t.health = 320;
 
     // Everybody goes up on one side and down on the other, and the planks give under a tank
@@ -39,7 +41,8 @@ field({
 
     // Shells take the planks they land beside, and the river takes those along
     await look(t.x, t.y, [0.2, 0.8, 1], 150);
-    out.deck = await wood(0);
+    __ewDebug.fastForward(600); await frame(); await frame(); // the smoke of whoever has just been killed there hangs over it
+    out.deck = await wood();
     const boom = async (x, y) => { const n = __ewDebug.fxStats.fireballs; __ewDebug.plant('barrel', x, y); __ewDebug.ignite(x, y); await until(() => __ewDebug.fxStats.fireballs > n, 9000); await frame(); await frame(); };
     await boom(t.x + 28, t.y - 26); t.health = Math.min(t.health, 210); // what a real shell would have left
     await until(() => skin.some(o => !home(o)), 9000); await wait(200);
@@ -58,7 +61,8 @@ field({
     for (let i = 0; i < 25; i++) { await skip(1); out.fall.push(at(hull(v.id))[1]); if (out.fall.at(-1) < 0.3) break; }
     out.fallen = out.fall.at(-1); out.fall = out.fall.length;
     await clear(); await until(() => b.fell > 1.2 && !skin.some(o => o.mode === 1 || o.mode === 2 && Math.abs(o.pos.z) < 14), 15000);
-    out.gap = await wood(0, -6); out.left = skin.filter(home).length;
+    __ewDebug.fastForward(600); await frame(); await frame();
+    out.gap = await wood(-10); out.left = skin.filter(home).length;
     // Other effects build the scene anew, and what has fallen does not fall a second time
     const switchFx = async () => {
       const old = b; document.querySelector('button[title*="graphics"]').click();

@@ -34,14 +34,14 @@ const NO_SEAT = new Set<UnitType>([UnitType.DRONE, UnitType.TESLA, UnitType.MINE
 /** Guns that fire where the driver aims. Everybody else with a seat (medic, engineer, flamer, anti-air) works by himself. */
 export const HAND_AIMED = new Set<UnitType>([
   UnitType.SOLDIER, UnitType.AIRBORNE, UnitType.SPECIAL_FORCES, UnitType.SNIPER, UnitType.MORTAR,
-  UnitType.TANK, UnitType.APC, UnitType.JEEP, UnitType.TRANSPORT, UnitType.ARTILLERY,
+  UnitType.TANK, UnitType.MAMMOTH, UnitType.APC, UnitType.JEEP, UnitType.TRANSPORT, UnitType.ARTILLERY, UnitType.ROCKET_LAUNCHER,
   UnitType.BUNKER, UnitType.GUNBOAT, UnitType.HELICOPTER, UnitType.FIGHTER,
 ]);
 export const canDrive = (u: Unit, now: number): boolean =>
   !NO_SEAT.has(u.type) && u.health > 0 && !u.boarded && !u.scored && !u.buildUntil && !(u.type === UnitType.AIRBORNE && now - (u.spawnTime || 0) < 3000);
 
 const FUN: Partial<Record<UnitType, number>> = {
-  [UnitType.TANK]: 6, [UnitType.HELICOPTER]: 5, [UnitType.APC]: 4, [UnitType.FIGHTER]: 4, [UnitType.JEEP]: 3.5, [UnitType.SPECIAL_FORCES]: 3.5, [UnitType.GUNBOAT]: 2, [UnitType.SNIPER]: 2,
+  [UnitType.MAMMOTH]: 7, [UnitType.TANK]: 6, [UnitType.HELICOPTER]: 5, [UnitType.APC]: 4, [UnitType.ROCKET_LAUNCHER]: 4, [UnitType.FIGHTER]: 4, [UnitType.JEEP]: 3.5, [UnitType.SPECIAL_FORCES]: 3.5, [UnitType.GUNBOAT]: 2, [UnitType.SNIPER]: 2,
 };
 /** The seat to offer when nobody was picked: the best machine near the front, or the next one after `after`. */
 export function pickSeat(units: Unit[], team: Team, now: number, after?: string | null): Unit | null {

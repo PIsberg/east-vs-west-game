@@ -29,7 +29,7 @@ import { fileReport, graduate, loadCareer, saveCareer, type BattleReport, type D
 import { Team, GameState, UnitType, MapType, GameMode, Stance, TeamCommand } from './types';
 import { CTF, flagBattle } from './ctf';
 import { UNIT_CONFIG, INITIAL_MONEY, HORIZON_Y, BASE_HP, INCOME_UPGRADE_BASE_COST, INCOME_UPGRADE_MAX, RALLY_COST, factionAllowed, canPlace, TARGETED_TYPES } from './constants';
-import { Package, Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, Map as MapIcon } from 'lucide-react';
+import { Package, Sword, Shield, Target, Zap, FileText, Wind, MapPin, RotateCcw, Flame, Crosshair, Radio, Skull, Plane, Cpu, Pause, Play, FastForward, Rocket, Satellite, Volume2, VolumeX, Music, Cloud, TrendingUp, Megaphone, BookOpen, Sparkles, Eye, Undo2, Layers, ChevronsUp, ShoppingCart, Map as MapIcon } from 'lucide-react';
 import { soundService } from './services/audio';
 import { crazyAds } from './services/crazyAds';
 import { OnlineSession, type OnlineSnapshot } from './services/online';
@@ -101,7 +101,7 @@ const CHALLENGES: Challenge[] = [
 // Foot units allowed under the Boots Only restriction
 const INFANTRY_ALLOWED = new Set([
   UnitType.SOLDIER, UnitType.SNIPER, UnitType.SPECIAL_FORCES, UnitType.FLAMETHROWER,
-  UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MINE_PERSONAL,
+  UnitType.MEDIC, UnitType.ENGINEER, UnitType.MORTAR, UnitType.MINE_PERSONAL, UnitType.OBSTACLE,
 ]);
 // Air-delivered ordnance sharing the Air Command rearm clock (mirrors the engine set)
 const AIR_OPS_UI = new Set([
@@ -139,7 +139,7 @@ const App: React.FC = () => {
   const [adsReady, setAdsReady] = useState(false);
   const [spawnQueue, setSpawnQueue] = useState<{ team: Team, type: UnitType, absolutePos?: { x: number, y: number }, lane?: 'top' | 'mid' | 'bot', front?: boolean }[]>([]);
   const [laneChoice, setLaneChoice] = useState<Record<Team, 'random' | 'top' | 'mid' | 'bot'>>({ [Team.WEST]: 'random', [Team.EAST]: 'random' });
-  const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand }[]>([]);
+  const [commandQueue, setCommandQueue] = useState<{ team: Team, cmd: TeamCommand | 'upgrade', type?: UnitType }[]>([]);
   const [orderQueue, setOrderQueue] = useState<{ team: Team, ids: string[], order?: Stance | null, ability?: 'overdrive' | 'c4' | 'sell' | 'charge' | 'wheel' }[]>([]);
   // Service record (career.ts), and what the battle just fought added to it
   const [career, setCareer] = useState(loadCareer);
@@ -244,6 +244,8 @@ const App: React.FC = () => {
   });
   const toggleDepots = () => setDepots(v => { const n = !v; try { localStorage.setItem('ewv-depots', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   // Where the next purchase turns up: at the front if a depot has something, or always at home
+  // What the cards of a panel sell: units, or the next upgrade of each kind (upgrades.ts)
+  const [shop, setShop] = useState<Record<Team, 'buy' | 'upgrade'>>({ [Team.WEST]: 'buy', [Team.EAST]: 'buy' });
   const [arrive, setArrive] = useState<Record<Team, 'front' | 'base'>>({ [Team.WEST]: 'front', [Team.EAST]: 'front' });
   const toggleForces = () => setForces(v => { const n = !v; try { localStorage.setItem('ewv-forces', n ? '1' : '0'); } catch { /* ignore */ } return n; });
   const toggleWarCards = () => setWarCards(v => { const n = !v; try { localStorage.setItem('ewv-cards', n ? '1' : '0'); } catch { /* ignore */ } return n; });
@@ -613,7 +615,7 @@ const App: React.FC = () => {
     setAdCashBonus(false);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setShop({ [Team.WEST]: 'buy', [Team.EAST]: 'buy' }); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setWeather('clear'); setPaused(false);
   };
 
   // ── Campaign actions ─────────────────────────────────────────────────────
@@ -635,7 +637,7 @@ const App: React.FC = () => {
     setCampaignReturn(null);
     setGameKey(prev => prev + 1);
     setGameState({ units: [], projectiles: [], particles: [], score: { [Team.WEST]: 0, [Team.EAST]: 0 }, money: { [Team.WEST]: INITIAL_MONEY, [Team.EAST]: INITIAL_MONEY }, weather: 'clear' }); setWeather('clear');
-    setSpawnQueue([]); setCommandQueue([]); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
+    setSpawnQueue([]); setCommandQueue([]); setShop({ [Team.WEST]: 'buy', [Team.EAST]: 'buy' }); setOrderQueue([]); setCardQueue([]); setSelection(null); setTargetingInfo(null); setPaused(false);
     handleStartClick();
   };
 
@@ -780,6 +782,12 @@ const App: React.FC = () => {
     }
   };
 
+  const handleUpgradeRequest = (team: Team, type: UnitType) => {
+    if (team === cpuTeam || drill) return;
+    if (activeChallenge?.infantryOnly && team === playerSide && !INFANTRY_ALLOWED.has(type)) return;
+    setCommandQueue(prev => [...prev, { team, cmd: 'upgrade', type }]); // the sim knows the price, and whether there is another step
+  };
+
   const handleSpawnRequest = (team: Team, type: UnitType) => {
     if (team === cpuTeam) return; // CPU-controlled side is off-limits to the player
     if (activeChallenge?.infantryOnly && team === playerSide && !INFANTRY_ALLOWED.has(type)) return; // Boots Only
@@ -831,6 +839,8 @@ const App: React.FC = () => {
   // listener stable while handleSpawnRequest is recreated every render.
   const spawnReqRef = useRef(handleSpawnRequest);
   spawnReqRef.current = handleSpawnRequest;
+  const upgradeReqRef = useRef(handleUpgradeRequest);
+  upgradeReqRef.current = handleUpgradeRequest;
   useEffect(() => {
     if (showSplash) return; // armed once the battle starts
     const onKey = (e: KeyboardEvent) => {
@@ -845,7 +855,7 @@ const App: React.FC = () => {
       const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
       const type = digit ? SPAWN_HOTKEYS[digit] : undefined;
       if (!type) return;
-      spawnReqRef.current(playerSide, type);
+      if (e.shiftKey) upgradeReqRef.current(playerSide, type); else spawnReqRef.current(playerSide, type);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1006,6 +1016,18 @@ const App: React.FC = () => {
             </div>
           );
         })()}
+        {/* Units, or what makes them better. Boot Camp has enough to explain as it is */}
+        {!drill && <div className="flex gap-0.5 justify-center">
+          {([['buy', 'Buy', <ShoppingCart />, 'Send units to the front'], ['upgrade', 'Upgrade', <ChevronsUp />, 'Make one kind of unit better, those in the field as well, until the battle is over. Shift and a number key does it too']] as const).map(([key, name, icon, title]) => (
+            <button
+              key={key} data-testid={`shop-${team}-${key}`} aria-pressed={shop[team] === key} title={title} disabled={cpuTeam === team}
+              onClick={() => { setShop(prev => ({ ...prev, [team]: key })); if (key === 'upgrade') setTargetingInfo(t => t?.team === team ? null : t); }}
+              className={`flex-1 flex items-center justify-center gap-1 rounded border transition-colors disabled:opacity-30 font-display font-bold uppercase leading-none ${compact ? 'py-1 text-[7px] [&>svg]:w-2.5 [&>svg]:h-2.5' : 'py-1.5 text-[9px] [&>svg]:w-3 [&>svg]:h-3'} ${shop[team] === key ? 'border-amber-400 bg-amber-900/70 text-amber-300' : 'border-stone-700 text-stone-400 hover:text-white'}`}
+            >
+              {icon}{name}
+            </button>
+          ))}
+        </div>}
         <UnitCatalogue
           groups={[
             { title: 'Infantry', units: [
@@ -1022,11 +1044,14 @@ const App: React.FC = () => {
               { type: UnitType.JEEP, label: "JEEP" },
               { type: UnitType.TRANSPORT, label: "TRUCK" },
               { type: UnitType.TANK, label: "TANK" },
+              { type: UnitType.MAMMOTH, label: "MAMMOTH", special: true },
               { type: UnitType.TESLA, label: "TESLA", special: true },
               { type: UnitType.APC, label: "APC" },
               { type: UnitType.ARTILLERY, label: "ARTY" },
+              { type: UnitType.ROCKET_LAUNCHER, label: "ROCKETS" },
               { type: UnitType.ANTI_AIR, label: "ANTI-AIR" },
               { type: UnitType.MINE_TANK, label: "T.MINE" },
+              { type: UnitType.OBSTACLE, label: "OBSTACLE" },
               { type: UnitType.BUNKER, label: "BUNKER" },
               { type: UnitType.GUNBOAT, label: "GUNBOAT" }
             ] },
@@ -1049,7 +1074,8 @@ const App: React.FC = () => {
           team={team} cb={cb} compact={compact} money={money} hotkeys={team === playerSide ? HOTKEY_OF : {}}
           armed={targetingInfo?.team === team ? targetingInfo.type : null} airWait={t => AIR_OPS_UI.has(t) ? airWait : 0}
           isLocked={t => cpuTeam === team || (activeChallenge?.infantryOnly === true && team === playerSide && !INFANTRY_ALLOWED.has(t)) || (banned?.[team]?.includes(t) ?? false)}
-          onBuy={t => handleSpawnRequest(team, t)}
+          levels={gameState.upgrades?.[team] ?? {}} upgrading={!drill && shop[team] === 'upgrade'}
+          onBuy={t => shop[team] === 'upgrade' && !drill ? handleUpgradeRequest(team, t) : handleSpawnRequest(team, t)}
         />
       </div>
     );

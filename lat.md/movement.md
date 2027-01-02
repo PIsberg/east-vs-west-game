@@ -21,6 +21,12 @@ Vehicles treat trees/rocks/props as solid; infantry only avoids buildings
 steering. **Never reintroduce a radial push-away here** — pushing a unit back
 along its own heading is what used to wedge tanks against buildings.
 
+Tank obstacles (`obstacles.ts`) are the one thing that does hold a vehicle, and only
+the enemy's. `wayRound` gives him the end of the row to steer for, or null, and then
+`shoulder` takes the part of the move that goes into them where the move is committed,
+and he wears them down until they break. He is not stuck meanwhile, so the watchdog
+leaves him alone. Covered by smoke89.
+
 Men on foot do not slide, they cut the corner: straight for `cornerOf` the house
 (the corner that sticks out furthest as they see it), and they keep to their side
 until they are round it. A heading that sways must not have a say in which corner

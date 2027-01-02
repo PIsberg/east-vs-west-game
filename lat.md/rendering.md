@@ -94,7 +94,12 @@ bones move.
 one skinned mesh in which wheels, track links, turret, barrel and hatch all move.
 
 `MachineModel` in `GameScene.tsx` works out what the unit does in every frame and
-`run()` puts it into the joints; React has no part in it. Each side has its own
+`run()` puts it into the joints; React has no part in it. The Mammoth has a second gun
+of its own kind: `Duty.pod` turns and tilts the launcher on its roof while the turret
+follows `aim` (smoke87). On the rocket launcher `Duty.salvo` and `Duty.charge` say how many
+rockets one sees in the rack (smoke88). What has been upgraded ([[game-loop#Upgrades]]) is
+a plan of its own per level: `fitOut` finds the sides and the roof of any machine with a ray and
+bolts plates, muzzles and exhausts on, `decorate` does it for the men (smoke90). Each side has its own
 design, a wreck is the same plan burnt out, and smoke71 watches the joints. What
 sinks or falls out of the sky is shown a moment longer than the rules know it
 (`Downed`); smoke72 has a river for that. Aircraft turn inside `Airframe`, which also
@@ -142,6 +147,7 @@ and one a boss drives over leaves a heap. smoke73 watches them.
 ## Crates and barrels
 
 `components/Stores.tsx` draws them as loose pieces with something inside, and `burst` throws those about when the rules call a prop broken.
+`components/Obstacles.tsx` does the same for tank obstacles, which also lean and make way.
 
 A barrel's fuse shows for the moment [[game-loop#Chain reactions]] gives it, then its drum goes up
 in flames and lies burst where it rolled to. The rules forget debris after twelve seconds, the

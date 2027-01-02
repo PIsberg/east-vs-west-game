@@ -10,7 +10,7 @@ const field = require('./field.cjs');
 const rolls = (r, who, check) => check(r && Math.abs(r.wheel - r.on) < r.on * 0.15, `${who} slides: its wheels did not turn as far as it went: ${JSON.stringify(r)}`);
 
 field({
-  tank: async ({ wait, until, men, hull, bone, clear, rolls }) => {
+  tank: async ({ wait, skip, until, men, hull, bone, clear, rolls }) => {
     __ewDebug.flatten(); // nobody up a hill, nobody hidden
     const tank = {}, rest = (id, n) => bone(id, n).position.x;
     tank.west = await rolls('WEST', 'TANK', 'Road2', 2.1); await clear();
@@ -33,7 +33,7 @@ field({
     tank.whole = track();
     __ewDebug.lame('WEST', 2500);
     tank.off = !!await until(() => track() === '0,1,1', 4000);
-    tank.on = !!await until(() => track() === '1,1,0', 12000);
+    for (let i = 0; i < 40 && !(tank.on = track() === '1,1,0'); i++) await skip(10); // not by the clock: on a slow machine these 2.5 seconds last a minute
     // Dead: the same machine, its turret off the ring
     const ring = bone(W.id, 'Turret').position.y;
     __ewDebug.kill('WEST'); __ewDebug.kill('EAST');
@@ -116,7 +116,8 @@ field({
       await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return taken(u.id) === 4; }, 12000);
       k.full = [taken(u.id), 4 - men(team, 'ENGINEER').length];
       await until(() => { k.gate = Math.max(k.gate, bone(u.id, 'Gate').rotation.z); return k.gate > 2; }, 3000);
-      k.shut = !!await until(() => bone(u.id, 'Gate').rotation.z < 0.1, 9000);
+      k.shut = false; // by ticks: a slow machine takes over half a minute for these seconds
+      for (let i = 0; i < 80 && !(k.shut = bone(u.id, 'Gate').rotation.z < 0.1); i++) await skip(10);
       await clear();
     }
     return out;

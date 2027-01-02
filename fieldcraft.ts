@@ -29,6 +29,7 @@ export const shelters = (o: TerrainObject, man: Pick<Unit, 'team'>): boolean => 
   switch (o.type) {
     case 'tree': return o.state !== 'broken' && o.state !== 'burning' && o.state !== 'burnt';
     case 'rock': case 'wreck': case 'crater': return true;
+    case 'obstacle': return o.state !== 'broken';
     // A house with room in it takes him in (the garrison pass); its corners are for whoever finds it full
     case 'building': return !o.landmark && o.state !== 'burning' && (o.state === 'burnt' || !o.occupiable || (o.occupant === man.team && (o.garrisonUnits?.length ?? 0) >= (o.capacity ?? 0)));
     default: return false;
@@ -86,10 +87,10 @@ export const pickCover = (man: Unit, things: TerrainObject[], look: Look): { o: 
 // Nothing is reckoned for it: a round flies into whatever stands in its way, so a
 // man in the shadow of a hull is as safe from flat fire as he looks. From the
 // side, and from a shell or a grenade that comes down among them, he is not.
-export const SHIELDS = new Set<UnitType>([UnitType.TANK, UnitType.APC]);
+export const SHIELDS = new Set<UnitType>([UnitType.TANK, UnitType.MAMMOTH, UnitType.APC]);
 /** Who walks behind one. A marksman and a mortar have no business that far up. */
 export const FOLLOWS = new Set<UnitType>([UnitType.SOLDIER, UnitType.SPECIAL_FORCES, UnitType.AIRBORNE, UnitType.FLAMETHROWER, UnitType.ENGINEER, UnitType.MEDIC]);
-export const seats = (hull: Unit): number => hull.colossus ? CRAFT.colossus : CRAFT.file;
+export const seats = (hull: Unit): number => hull.colossus || hull.type === UnitType.MAMMOTH ? CRAFT.colossus : CRAFT.file;
 /** Place number `n` behind it, seen from the enemy: two files, the second one half a step back. */
 export const placeBehind = (hull: Unit, foe: Vector2D, n: number): Vector2D => {
   const dx = hull.position.x - foe.x, dy = hull.position.y - foe.y, d = Math.hypot(dx, dy) || 1;

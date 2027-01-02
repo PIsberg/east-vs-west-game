@@ -173,7 +173,7 @@ export interface Outfit {
     drill: Record<string, Drill>;
 }
 
-const tailored = (base: Rig, outfit: Outfit, side: Side, ground: Ground): { scene: THREE.Object3D, clips: THREE.AnimationClip[] } => {
+const tailored = (base: Rig, outfit: Outfit, side: Side, ground: Ground, grade = 0): { scene: THREE.Object3D, clips: THREE.AnimationClip[] } => {
     const scene = base.scene.clone(true); // skeletons are bound again below
     let old!: THREE.SkinnedMesh;
     scene.traverse((o: any) => { if (o.isSkinnedMesh) old = o; });
@@ -241,6 +241,7 @@ const tailored = (base: Rig, outfit: Outfit, side: Side, ground: Ground): { scen
     const t = new Tailor(b => { const i = names.indexOf(b.replace(/[._]/g, '')); if (i < 0) throw new Error('no such bone: ' + b); return i; }, widen);
     outfit.kit(t, side, ground);
     outfit.gun(t, side);
+    if (grade) decorate(t, outfit, grade);
     for (let i = 0; i < (outfit.hose?.links ?? 0); i++) outfit.hose!.link(t, 'Link' + i);
     for (const [name, tool] of Object.entries(outfit.tools ?? {})) tool.make(t, 'Tool' + name);
     const whole = mergeBufferGeometries([body, ...t.parts], false)!;
@@ -1212,15 +1213,27 @@ export const OUTFITS = { rifleman: RIFLEMAN, sniper: SNIPER, commando: COMMANDO,
 export type Role = keyof typeof OUTFITS;
 
 const READY = new WeakMap<THREE.Object3D, Map<string, Trooper>>();
-/** The model with its kit on and its drill learned, made once per role and side */
-export const trooper = (scene: THREE.Object3D, animations: THREE.AnimationClip[], role: Role, side: Side, ground: Ground = 'green'): Trooper => {
+/** What an upgrade (upgrades.ts) looks like on him: plates, then a heavier muzzle, then shin guards and a gilded armband */
+const decorate = (t: Tailor, { bore }: Outfit, grade: number) => {
+    t.box('Chest', [0.25, 0.2, 0.034], HUE.steel, 0.45, [0, 1.385, 0.136], [-0.1, 0, 0]).box('Chest', [0.15, 0.03, 0.012], HUE.bright, 0, [0, 1.44, 0.15], [-0.1, 0, 0]);
+    for (const s of [1, -1]) {
+        const S = s > 0 ? 'L' : 'R';
+        t.ball('UpperArm.' + S, [0.075, 0.058, 0.082], HUE.cloth, 0.55, [s * 0.165, 1.5, -0.005]).ball('UpperArm.' + S, [0.022, 0.016, 0.022], HUE.bright, 0, [s * 0.165, 1.553, -0.005]);
+        if (grade > 2) t.box('LowerLeg.' + S, [0.1, 0.24, 0.035], HUE.steel, 0.3, [s * 0.095, 0.36, 0.07], [0.06, 0, 0]).box('LowerLeg.' + S, [0.104, 0.03, 0.04], HUE.gold, 0, [s * 0.095, 0.47, 0.068], [0.06, 0, 0])
+            .put('UpperArm.' + S, new THREE.CylinderGeometry(0.062, 0.062, 0.035, 12, 1, true), HUE.gold, 0, [s * 0.235, 1.455, -0.005], [0, 0, PI / 2]);
+    }
+    if (grade > 1) t.tube('Gun', 0.03, 0.03, 0.09, HUE.steel, 0, [bore[0], bore[1], bore[2] - 0.05], [0, 0, 0], 10).tube('Gun', 0.034, 0.034, 0.03, HUE.gold, 0, [bore[0], bore[1], bore[2] - 0.115], [0, 0, 0], 10);
+};
+/** The model with its kit on and its drill learned, made once per role, side and upgrade */
+export const trooper = (scene: THREE.Object3D, animations: THREE.AnimationClip[], role: Role, side: Side, ground: Ground = 'green', grade = 0): Trooper => {
     let made = READY.get(scene);
     if (!made) READY.set(scene, made = new Map());
-    const outfit: Outfit = OUTFITS[role], key = role + side + (outfit.local || ground === 'vac' ? ground : '');
+    const outfit: Outfit = OUTFITS[role], key = role + side + (outfit.local || ground === 'vac' ? ground : '') + (grade || '');
     let t = made.get(key);
     if (!t) {
-        const cut = tailored(leanRig(scene, animations, GRIP), outfit, side, ground);
-        made.set(key, t = drilled(cut.scene, cut.clips, outfit));
+        const cut = tailored(leanRig(scene, animations, GRIP), outfit, side, ground, grade);
+        // His drill is the same, and working it out is most of the work
+        made.set(key, t = grade ? { ...trooper(scene, animations, role, side, ground), scene: cut.scene } : drilled(cut.scene, cut.clips, outfit));
     }
     return t;
 };

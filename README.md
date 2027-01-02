@@ -14,7 +14,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
 ### Objective
 The first team to reach **100 Points** wins.
-- **Tanks** score **3 Points**.
+- **Tanks** score **3 Points**, a **Mammoth** scores **6**.
 - **All other units** score **1 Point**, and so does every man still riding along.
 - An **APC** puts its three riflemen down by mid-field at the latest. The vehicle and each of them score a point, so a whole load that gets through brings in **4 Points**.
 - Points are scored by units reaching the far edge of the map. Every score lands with a team-colored burst on the line and a bugle call; a tank's 3-point run gets the bigger one.
@@ -39,6 +39,13 @@ Three times a battle both sides are dealt three cards and keep one for the rest 
 - The chips under the scoreboard show what each side has in play. Hover one to read it.
 - **Hard choices.** Twice a battle, between the good hands, all three cards on the table are bad, for both sides, and you keep one. They hurt in different places, so look at your army and your purse first: **Sabotage** takes a quarter of the health of every machine you have or buy and means little if you fight with riflemen, **Desertion** sends every third man home, a **War Levy** takes $400 even if you have to owe it, and what breakthroughs pay back, **Mined Roads** put enemy mines in your half and go on doing so, and there are ten more. You have 15 seconds; after that the first card is yours. The computer looks at what it has and takes what hurts it least, except on Easy, where it shuts its eyes.
 - Turn the whole thing off with **Cards ON/OFF** on the menu. Challenges are always played without cards; online, the host decides.
+
+### Upgrades
+For money you make one kind of unit better for the rest of the battle: those already in the field, those in lorries and houses, and everyone you buy after that. Press **Upgrade** at the top of your panel and the cards sell upgrades instead of units; **Shift** and a number key does it without switching.
+- Everything you can buy has **three steps**, each with a name and an effect, and the tip on the card lists them. Most get armor (+30% health), then better rounds (+25% damage), then drill or a new engine (faster reloading, more speed). Others get what suits them: a wider and longer smoke screen, longer rows of tank obstacles, a medic who heals more, supplies for whoever gets out of a lorry, Air Command ready sooner after a strike, shelters that keep your own alive under your own nuke.
+- The dearer the unit, the dearer the step: $55, $75 and $95 for riflemen, $95, $135 and $170 for tanks, $170, $240 and $305 for the Mammoth. It pays if you go on building that kind, and not if you change your mind.
+- You see it: armor plates, then a heavier muzzle with a gold ring, then exhausts on the machines or shin guards on the men, and one golden chevron at its feet per step, on both sides.
+- The computer upgrades what it builds most of, except on Easy. On the Long March upgrades stay with your column, and the road map lists them. Boot Camp has none.
 
 ### Special Operations
 Ten battles with an order of their own, on the menu beside the Grand Campaign. You play the West. Nobody commands the East: it comes in waves, behind a barrage that shells whoever waits at its edge, and everything that breaks through damages your headquarters. A clear field brings the next wave sooner. Each operation has three stars; two are open from the start, and every one you win opens another.
@@ -182,7 +189,7 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Flamer** | Short-range cone of fire that ignores cover and burns garrisons out of houses. | Tanks, Special Forces. |
 | **Medic** | Heals nearby wounded troops. Unarmed. | Everything that shoots. |
 | **P. Mine** | Hidden trap. Explodes on contact. | Engineers, Luck. |
-| **Engineer** | Detects & defuses enemy mines, repairs bridges, welds damaged vehicles & bunkers back to health anywhere on the map, and puts a thrown track back on. Unarmed. | Everything that shoots. |
+| **Engineer** | Detects & defuses enemy mines, cuts up their tank obstacles, repairs bridges, welds damaged vehicles & bunkers back to health anywhere on the map, and puts a thrown track back on. Unarmed. | Everything that shoots. |
 | **Mortar** | Indirect splash fire at long range. Stops to shoot. | Any vehicle that reaches it. |
 
 ### Vehicles
@@ -191,11 +198,14 @@ Challenges, Endless, Boot Camp, Flags and most Special Operations are played wit
 | **Jeep** | **Fast recon**. Rapid MG, races ahead of the column. Has **one seat** — it will pick up a foot soldier in your half and run him to the front (the quickest way to get a slow Engineer to the armor that needs him). | Helicopters, Tanks, Mines. |
 | **Truck** | **Troop transport**. Scoops up 6 foot soldiers in your half, delivers them to the front. Unarmed; survivors bail out if it dies. | Everything. |
 | **Tank** | **Heavy Armor**. High HP & Damage. The backbone of any push. Each side builds its own. | Helicopters, Drones, Anti-Tank Mines. |
+| **Mammoth** | **The biggest thing money can buy.** Two guns that fire in turn, more than twice the armor of a tank, and a launcher on the roof that shoots at aircraft by itself, two missiles at a time, while the guns go on with what is on the ground. Slow. Worth 6 points across the line. | Drones in numbers, Anti-Tank Mines, Missile strikes. |
 | **Tesla** | Chain-lightning vehicle. The bolt jumps through up to six men, ignores vehicles entirely. | Tanks, Jeeps, Helicopters. |
 | **APC** | Armored fighting vehicle with 3 riflemen aboard. They get out when an enemy is near, when it is badly hit, or at mid-field. Worth 4 points if everybody gets through. | Helicopters, Mines. |
 | **Artillery** | **Siege Unit**. Massive range & Splash damage. Stationary when firing. | Tanks, APCs, Special Forces up close. |
+| **Rocket Launcher** | Six rockets, one after the other, high over everybody's head. You see each of them fly and count in the rack how many are left. Lands them on the thickest knot of enemies: deadly for whoever stands still, and it aims ahead of whoever walks. Cannot hit anything closer than 120, and drives away from it instead. | Tanks, Jeeps, Helicopters, anybody who gets close. |
 | **Anti-Air** | **Air Defense**. Essential vs Drones & Helicopters. | Tanks, Jeeps, Infantry. |
 | **T. Mine** | Anti-Tank trap. High damage massive explosion. | Infantry (trigger radius). |
+| **Obstacle** | A row of three, in your own half: steel hedgehogs for West, concrete teeth for East. Enemy vehicles go round the row if there is a way round, and push through if there is none (a tank in 3 seconds, a jeep in 5). Your own vehicles and everybody on foot walk past. Infantry takes cover behind them. At most 12 pieces at a time. | Shells, rockets, missiles, Engineers, the Mammoth. |
 | **Bunker** | Static strongpoint placed anywhere on your half. | Artillery, being bypassed. |
 | **Gunboat** | Naval gun platform — station it on a river or channel to guard the crossings. | Artillery, aircraft. |
 

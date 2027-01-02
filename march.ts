@@ -6,6 +6,7 @@ import { barredCards, WAR_CARDS, type WarCardId } from './warCards';
 import { BOSSES, type BossType } from './bosses';
 import { bossOrder, KINDS, onMoon, spend, type Kind } from './endless';
 import { holdOut, type Operation, type Wave } from './operations';
+import { stepsOf, UPGRADE } from './upgrades';
 
 // The Long March: eight stages to their capital, by a road of your own choosing,
 // with one headquarters, one purse, one deck of War Cards and one army. Whoever
@@ -107,6 +108,7 @@ export interface March {
   cash: number;
   cards: WarCardId[];
   army: Veteran[];
+  gear?: Partial<Record<UnitType, number>>; // what has been upgraded, and how far (upgrades.ts)
   places: number;
   alarm: number;                   // times what the next battle brings
   kills: number;
@@ -144,19 +146,21 @@ export function goTo(m: March, row: number): March {
 }
 
 // ── The army ────────────────────────────────────────────────────────────────
-const MARCHES = new Set([T.SOLDIER, T.SNIPER, T.SPECIAL_FORCES, T.FLAMETHROWER, T.MEDIC, T.ENGINEER, T.MORTAR, T.JEEP, T.TANK, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.HELICOPTER]);
-const MACHINES = new Set([T.JEEP, T.TANK, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.HELICOPTER]);
+const MARCHES = new Set([T.SOLDIER, T.SNIPER, T.SPECIAL_FORCES, T.FLAMETHROWER, T.MEDIC, T.ENGINEER, T.MORTAR, T.JEEP, T.TANK, T.MAMMOTH, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.ROCKET_LAUNCHER, T.HELICOPTER]);
+const MACHINES = new Set([T.JEEP, T.TANK, T.MAMMOTH, T.APC, T.TRANSPORT, T.ANTI_AIR, T.ARTILLERY, T.ROCKET_LAUNCHER, T.HELICOPTER]);
 /** Concrete, coils, boats and mines stay where they are */
 export const canMarch = (type: UnitType) => MARCHES.has(type);
 export const isMachine = (type: UnitType) => MACHINES.has(type);
-export const roomOf = (army: Veteran[]) => army.reduce((n, v) => n + (isMachine(v.type) ? 3 : 1), 0);
+/** Places it takes up: one man is one, a machine three, and a Mammoth two machines */
+const bulk = (type: UnitType) => type === T.MAMMOTH ? 6 : isMachine(type) ? 3 : 1;
+export const roomOf = (army: Veteran[]) => army.reduce((n, v) => n + bulk(v.type), 0);
 const worth = (v: Veteran) => UNIT_CONFIG[v.type].cost / (v.type === T.SOLDIER ? 3 : 1) * (1 + Math.min(12, v.kills) / 6);
 /** The best of them, as many as there is room for */
 export function best(army: Veteran[], places: number): Veteran[] {
   const out: Veteran[] = [];
   let room = places;
   for (const v of [...army].sort((a, b) => worth(b) - worth(a))) {
-    const need = isMachine(v.type) ? 3 : 1;
+    const need = bulk(v.type);
     if (need <= room) { out.push(v); room -= need; }
   }
   return out;
@@ -221,7 +225,7 @@ export function battleOf(m: March): Operation | null {
     brief: main.sub, goal: `Beat back ${count} waves`, tip: '', stars: ['', '', ''],
     cash: 550 + 35 * stage + m.cash, crowd: CROWD, income: at.twist === 'lean' ? 0.5 : 1, line: lineOf(m), lineNow: m.line, lineMin: sworn(m, 'last') ? 0 : Math.max(0, m.line - WOUND),
     trains: 80, forces: true, landmarks: true, grounded: at.twist === 'grounded', ...(at.twist === 'guns' ? { shells: 440 } : {}),
-    cards: m.cards.filter(id => !moon || !FLIES.includes(id)), army: m.army.filter(v => !benched(m.army, map).includes(v)),
+    cards: m.cards.filter(id => !moon || !FLIES.includes(id)), army: m.army.filter(v => !benched(m.army, map).includes(v)), gear: m.gear,
     wave: n => waves[n] ?? null, waves: count,
     judge: (s, run, op) => holdOut(s, run, op, capital ? 'Their capital is yours' : 'The road is open'),
   };
@@ -232,7 +236,7 @@ const KIND_NAME: Record<StopKind, string> = { battle: 'Battle', elite: 'Hard roa
 export const stopName = (s: Stop) => s.kind === 'event' ? EVENTS[s.event!].name : KIND_NAME[s.kind];
 
 /** What the engine says about a battle on the way */
-export interface Fought { won: boolean; line: number; cash: number; army: Veteran[]; kills: number; sec: number }
+export interface Fought { won: boolean; line: number; cash: number; army: Veteran[]; gear?: March['gear']; kills: number; sec: number }
 export function fought(m: March, f: Fought): March {
   const at = stopOf(m);
   if (m.phase !== 'stop' || !at || !isBattle(at.kind)) return m;
@@ -240,7 +244,7 @@ export function fought(m: March, f: Fought): March {
   if (!f.won && f.line <= 0) return { ...after, phase: 'over', won: false, line: 0, army: [] };
   const all = [...f.army.filter(v => canMarch(v.type)), ...benched(m.army, at.map!)], army = best(all, m.places);
   const left = all.length - army.length;
-  const on = { ...after, line: Math.max(1, Math.min(lineOf(m), f.line)), cash: sworn(m, 'pockets') ? 0 : Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army };
+  const on = { ...after, line: Math.max(1, Math.min(lineOf(m), f.line)), cash: sworn(m, 'pockets') ? 0 : Math.min(CARRY, Math.max(0, Math.floor(f.cash))), army, gear: f.gear ?? m.gear };
   // Driven back to where the road forks: nothing gained, and every way is open again
   if (!f.won) return { ...on, alarm: BLED, phase: 'road', stage: m.stage - 1, been: m.been.slice(0, -1), said: `Driven back. ${army.length ? `${army.length} got away` : 'Nobody got away but the staff'}, and the headquarters is down to ${on.line}.` };
   return {
@@ -361,6 +365,7 @@ export function loadMarch(): March | null {
     const ok = m?.v === 1 && num(m.seed) && num(m.line) && num(m.cash) && num(m.places) && num(m.alarm) && num(m.stage) && ['company', 'road', 'stop', 'spoils', 'over'].includes(m.phase)
       && Array.isArray(m.been) && m.been.length === m.stage + 1 && m.stage < STAGES && m.been.every((r: unknown, i: number) => num(r) && !!PLAN[i][r])
       && Array.isArray(m.cards) && m.cards.every((c: string) => c in WAR_CARDS) && Array.isArray(m.army) && m.army.every((v: Veteran) => v && canMarch(v.type) && num(v.kills))
+      && (m.gear === undefined || (typeof m.gear === 'object' && m.gear !== null && Object.entries(m.gear).every(([t, n]) => !!stepsOf(t as UnitType) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= UPGRADE.max)))
       && (m.oaths === undefined || (Array.isArray(m.oaths) && m.oaths.every((o: string) => o in OATHS)));
     return ok ? m : null;
   } catch { return null; }

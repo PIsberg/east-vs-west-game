@@ -157,8 +157,9 @@ const BASE = process.env.EW_URL || 'http://localhost:3000/east-vs-west-game/';
   check((await p.$$('[data-testid=march-stop][data-open=true]')).length === 2, 'not two roads after the first stage');
 
   // ── The next battle has what is left, not what there was ──
-  await board(`M => { let m = M.enlist(M.newMarch(8), 'guard'); m = M.goTo(m, 0); m = M.fought(m, { won: true, line: 7, cash: 90, army: [{ type: 'SOLDIER', kills: 12 }, { type: 'HELICOPTER', kills: 0 }], kills: 9, sec: 60 }); return M.take(m, 0); }`);
-  const seen = await p.evaluate(() => ({ line: document.querySelector('[data-testid=march-line]').dataset.line, army: document.querySelector('[data-testid=march-army]').dataset.n, ace: !!document.querySelector('[data-unit-type=SOLDIER][data-rank="3"]') }));
+  await board(`M => { let m = M.enlist(M.newMarch(8), 'guard'); m = M.goTo(m, 0); m = M.fought(m, { won: true, line: 7, cash: 90, army: [{ type: 'SOLDIER', kills: 12 }, { type: 'HELICOPTER', kills: 0 }], gear: { TANK: 2, SOLDIER: 0 }, kills: 9, sec: 60 }); return M.take(m, 0); }`);
+  const seen = await p.evaluate(() => ({ line: document.querySelector('[data-testid=march-line]').dataset.line, army: document.querySelector('[data-testid=march-army]').dataset.n, ace: !!document.querySelector('[data-unit-type=SOLDIER][data-rank="3"]'), gear: document.querySelector('[data-testid=march-gear]')?.textContent }));
+  check(seen.gear === 'Upgraded: tank ▲▲', `the upgrades on the board: ${seen.gear}`);
   check(seen.line === '7' && seen.army === '2' && seen.ace, `the board: ${JSON.stringify(seen)}`);
   await p.evaluate(() => { const M = __ewMarch, m = M.loadMarch(), i = M.openRoads(m).findIndex(s => M.isBattle(s.kind)); document.querySelectorAll('[data-testid=march-stop][data-open=true]')[i].click(); });
   await click('[data-testid=march-go]');
